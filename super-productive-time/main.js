@@ -23,6 +23,8 @@ const {
 const { createEngine, mergeSettings, PERIODICITIES } = require('./engine.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
+const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
+const REFRESH_ALL_COMMAND_ID = 'refresh-all';
 const BACKFILL_COMMAND_ID = 'super-productive-time:backfill';
 
 const PERIOD_LABELS = {
@@ -68,6 +70,18 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       id: REFRESH_COMMAND_ID,
       name: 'Refresh tracked hours (this note)',
       callback: () => this.refreshActiveNote(),
+    });
+
+    this.addCommand({
+      id: REFRESH_TODAY_COMMAND_ID,
+      name: 'Refresh tracked hours (all periods for today)',
+      callback: () => this.refreshPeriods('refreshToday'),
+    });
+
+    this.addCommand({
+      id: REFRESH_ALL_COMMAND_ID,
+      name: 'Refresh all period notes',
+      callback: () => this.refreshPeriods('refreshAll'),
     });
 
     this.addCommand({
@@ -126,6 +140,16 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       if (outcome.notice) new Notice(outcome.notice);
     } catch {
       new Notice('Super Productive Time: the hours block could not be refreshed.');
+    }
+  }
+
+  /** Runs a bulk engine operation and shows the one Notice it returns. */
+  async refreshPeriods(operation) {
+    try {
+      const outcome = await this.engine[operation]();
+      if (outcome.notice) new Notice(outcome.notice);
+    } catch {
+      new Notice('Super Productive Time: the period notes could not be refreshed.');
     }
   }
 
