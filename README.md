@@ -227,6 +227,9 @@ one before it. On mobile, wait for sync.
 **Weeks look shifted** — weeks follow the app's week start and week numbering, which
 Calendar Plus sets (`weekStart: locale` by default). The monthly breakdown labels weeks
 by date range instead of number, so the label and the week key can never disagree.
+Recognition reads a weekly filename format exactly as Calendar Plus does: when the
+format mixes week tokens with month or day tokens (`YYYY-MM-[W]ww`), the month/day
+tokens are stripped for the retry, and only the last `/` segment of a format is used.
 
 **Windows and macOS backup detection is implemented but unverified.** The candidate
 locations come from Super Productivity's source (roaming `%APPDATA%`, the MSIX

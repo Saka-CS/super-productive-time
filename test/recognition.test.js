@@ -72,6 +72,35 @@ test('notes outside every period folder or with unparseable titles are not perio
   );
 });
 
+test('a weekly format mixing week and month tokens is read the way Calendar Plus reads it', () => {
+  const cp = weeklyOnlyConfig();
+  cp.weekly.format = 'YYYY-MM-[W]ww';
+  const { env } = createEnv({ cp });
+
+  const result = createEngine(env).recognizeNote(
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-12-W51.md',
+  );
+
+  assert.equal(result.recognized, true);
+  assert.equal(result.key, '2026-12-W51');
+  assert.equal(result.startDate, '2026-12-13');
+  assert.equal(result.endDate, '2026-12-19');
+});
+
+test('a weekly format containing a slash is parsed from its last segment', () => {
+  const cp = weeklyOnlyConfig();
+  cp.weekly.format = '2026/gggg-[W]ww';
+  const { env } = createEnv({ cp });
+
+  const result = createEngine(env).recognizeNote(
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md',
+  );
+
+  assert.equal(result.recognized, true);
+  assert.equal(result.key, '2026-W51');
+  assert.equal(result.startDate, '2026-12-13');
+});
+
 test('the longest matching folder wins when period folders are nested', () => {
   const cp = fivePeriodConfig();
   cp.monthly.folder = `${WEEKLY_FOLDER}/Monthly`;

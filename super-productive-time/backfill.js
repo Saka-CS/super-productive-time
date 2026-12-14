@@ -362,9 +362,9 @@ async function ensureParentFolders(env, path) {
   }
 }
 
-function parseNoteDate(moment, key, format, recognition) {
-  const parsed = moment(key, format, true);
-  if (parsed.isValid()) return parsed;
+function parseNoteDate(moment, key, series, format, recognition) {
+  const parsed = periods.parsePeriodKey(moment, key, series, format);
+  if (parsed) return parsed;
   return moment(recognition.startDate, 'YYYY-MM-DD', true);
 }
 
@@ -486,7 +486,13 @@ async function executeBackfill(env, selection) {
           });
 
           if (note.state === 'create') {
-            const date = parseNoteDate(env.moment, note.key, options.format, recognition);
+            const date = parseNoteDate(
+              env.moment,
+              note.key,
+              row.period,
+              options.format,
+              recognition,
+            );
             const content = contentForCreate(
               block,
               mode,

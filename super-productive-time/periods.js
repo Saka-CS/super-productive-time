@@ -53,6 +53,54 @@ function isInsideFolder(path, folder) {
   return path.startsWith(`${folder}/`);
 }
 
+function removeEscapedCharacters(format) {
+  return String(format || '').replace(/\[[^\]]*\]/g, '');
+}
+
+/**
+ * Calendar Plus parses the last `/` segment of a format, because a filename
+ * cannot contain one. Recognition must read the same segment or a format with
+ * a slash would name a note the plugin cannot recognise.
+ */
+function effectiveFormat(format) {
+  const value = String(format || '');
+  return value.split('/').pop() || value;
+}
+
+/**
+ * A weekly format that names both a week and a month/day is ambiguous to
+ * moment: it silently ignores the week tokens. Calendar Plus re-parses with
+ * the month/day tokens stripped, and recognition must do exactly the same or
+ * the plugin and Calendar Plus would disagree about which week a note is.
+ */
+function isAmbiguousWeeklyFormat(format, series) {
+  if (series !== 'weekly') return false;
+  const clean = removeEscapedCharacters(format);
+  return (
+    /w{1,2}/i.test(clean) &&
+    (/M{1,4}/.test(clean) || /D{1,4}/.test(clean))
+  );
+}
+
+/**
+ * The date a period key names, mirroring Calendar Plus' `getDateFromFilename`.
+ * Returns null when the key does not parse.
+ */
+function parsePeriodKey(moment, key, series, format) {
+  const pattern = effectiveFormat(format);
+  if (!pattern) return null;
+
+  const parsed = moment(key, pattern, true);
+  if (!parsed.isValid()) return null;
+
+  if (isAmbiguousWeeklyFormat(pattern, series)) {
+    const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
+    return moment(key, stripped, false);
+  }
+
+  return parsed;
+}
+
 /**
  * Resolves the live Calendar Plus configuration into the periods this plugin
  * may decorate. Returns both the usable periods and why the others are not.
@@ -180,8 +228,8 @@ function recognizeNote(env, path) {
   const moment = env.moment;
   for (const entry of candidates) {
     if (!entry.format) continue;
-    const parsed = moment(key, entry.format, true);
-    if (!parsed.isValid() || parsed.format(entry.format) !== key) continue;
+    const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+    if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
 
     const unit = UNIT_BY_SERIES[entry.series];
     const start = parsed.clone().startOf(unit);
@@ -209,6 +257,8 @@ module.exports = {
   normalizeFolder,
   basenameOf,
   parentOf,
+  effectiveFormat,
+  parsePeriodKey,
   resolvePeriods,
   periodStatus,
   recognizeNote,
