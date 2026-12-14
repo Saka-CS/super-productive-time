@@ -159,3 +159,24 @@ test('a second daily series sharing the daily folder is ambiguous and skipped', 
   assert.equal(secondDaily.configured, false);
   assert.equal(secondDaily.reason, 'same-folder-as-daily');
 });
+
+test('all five configured periods are recognised with their own keys and spans', () => {
+  const { env } = createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) });
+  const engine = createEngine(env);
+
+  const cases = [
+    ['99 - Meta/01 - Periodic Notes/Daily/2026-12-14.md', 'daily', '2026-12-14', '2026-12-14'],
+    ['99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md', 'weekly', '2026-W51', '2026-12-19'],
+    ['99 - Meta/01 - Periodic Notes/Monthly/2026-12.md', 'monthly', '2026-12', '2026-12-31'],
+    ['99 - Meta/01 - Periodic Notes/Quarterly/2026-Q4.md', 'quarterly', '2026-Q4', '2026-12-31'],
+    ['99 - Meta/01 - Periodic Notes/Yearly/2026.md', 'yearly', '2026', '2026-12-31'],
+  ];
+
+  for (const [path, periodicity, key, lastDay] of cases) {
+    const result = engine.recognizeNote(path);
+    assert.equal(result.recognized, true, path);
+    assert.equal(result.periodicity, periodicity);
+    assert.equal(result.key, key);
+    assert.equal(result.days[result.days.length - 1], lastDay);
+  }
+});

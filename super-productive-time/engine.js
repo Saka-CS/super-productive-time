@@ -52,7 +52,7 @@
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
- *   The app's moment instance (`require('obsidian').moment`). Week start and
+ *   The app's moment instance (the one Obsidian exposes). Week start and
  *   week-numbering come from its locale, which Calendar Plus configures; the
  *   engine never invents a second week convention.
  *

@@ -163,3 +163,23 @@ test('numbers use the configured decimals', async () => {
   assert.match(content, /\*\*Total: 4\.5 h\*\*/);
   assert.match(content, /\| Draw A Box \| 3\.0 h \| 67% \|/);
 });
+
+test('project titles cannot break the table with pipes or newlines', async () => {
+  const { env, readFile } = createEnv({
+    now: NOW,
+    cp: weeklyOnlyConfig(),
+    files: {
+      [WEEKLY_NOTE]: '',
+      [SNAPSHOT_PATH]: JSON.stringify(
+        snapshot({
+          days: { '2026-12-14': { 'Line\nBreak | Pipe': 3600000 } },
+        }),
+      ),
+    },
+  });
+  const engine = createEngine(env);
+
+  await engine.refreshNote(WEEKLY_NOTE);
+
+  assert.match(readFile(WEEKLY_NOTE), /\| Line Break \\\| Pipe \| 1\.00 h \| 100% \|/);
+});
