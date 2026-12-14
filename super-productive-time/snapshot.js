@@ -28,13 +28,18 @@ function validSnapshot(value) {
 }
 
 /**
+/**
  * The backups capability for the directory a build should read. When the
  * environment exposes discovery, the engine resolves the effective directory
  * itself (manual setting first, then detection) so settings, tests and the
  * adapter share one rule. The legacy pre-bound capability remains the fallback
  * for environments that only provide `env.backups()`.
  */
-async function backupsReader(env) {
+async function backupsReader(env, capability) {
+  if (typeof env.isDesktop === 'function' && !env.isDesktop()) {
+    return { capability: null, reason: 'no-filesystem' };
+  }
+
   const discovery = discoveryOf(env);
 
   if (discovery) {
@@ -55,19 +60,34 @@ async function backupsReader(env) {
     };
   }
 
-  const capability = typeof env.backups === 'function' ? env.backups() : null;
   if (!capability) return { capability: null, reason: 'no-filesystem' };
   return { capability, reason: null };
 }
 
 /**
+ * The backups capability, or null when this platform cannot reach one.
+ *
+ * Mobile has no desktop filesystem, so the shared rendering path must not even
+ * ask for the capability there. `isDesktop` is supplied by the adapter from
+ * Obsidian's desktop check; when an older environment omits it the existing
+ * `backups()` contract still applies.
+ */
+function backupsCapability(env) {
+  if (typeof env.isDesktop === 'function' && !env.isDesktop()) return null;
+  return typeof env.backups === 'function' ? env.backups() : null;
+}
+
+/**
  * Builds and writes the snapshot. Resolves to
  * `{ok, reason, snapshot, path, ageMs}` and never throws.
+ *
+ * A capability resolved by the caller is reused, so the filesystem is never
+ * asked twice for the same operation.
  */
-async function buildSnapshot(env) {
+async function buildSnapshot(env, capability = backupsCapability(env)) {
   let reader;
   try {
-    reader = await backupsReader(env);
+    reader = await backupsReader(env, capability);
   } catch {
     return { ok: false, reason: 'discovery-failed', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
   }
@@ -182,6 +202,7 @@ module.exports = {
   SNAPSHOT_FOLDER,
   SNAPSHOT_PATH,
   serialize,
+  backupsCapability,
   buildSnapshot,
   readSnapshot,
   trackedDayCount,

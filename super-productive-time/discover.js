@@ -204,16 +204,6 @@ function discoveryOf(env) {
   }
 }
 
-/** Whether this environment can reach a local filesystem at all. */
-function hasFilesystem(env) {
-  if (discoveryOf(env)) return true;
-  try {
-    return Boolean(typeof env.backups === 'function' && env.backups());
-  } catch {
-    return false;
-  }
-}
-
 function failure(reason, candidates = []) {
   return {
     ok: false,
@@ -347,7 +337,6 @@ module.exports = {
   candidateDirectories,
   discoverBackups,
   backupsStatus,
-  hasFilesystem,
   discoveryOf,
   joinPath,
   REASON_TEXT,

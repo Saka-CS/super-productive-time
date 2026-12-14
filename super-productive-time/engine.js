@@ -48,12 +48,18 @@
  *   @typedef {Object} DiscoveryCapability
  *   @property {'linux'|'darwin'|'win32'|string} platform
  *   @property {string} home  the person's home directory
- *   @property {Record<string, string|undefined>} env  process.env-shaped
+ *   @property {Record<string, string|undefined>} env  environment-variable map
  *   @property {(directory: string) => Promise<string[]>} listDir
  *     entry names in an absolute directory; rejects when unreadable
  *   @property {(directory: string, name: string) => Promise<string>} [readFile]
  *   @property {(directory: string, name: string) => Promise<{mtimeMs: number}>} [stat]
  *     optional; mtime is only a tie-breaker when filenames cannot order
+ *
+ * @property {() => boolean} isDesktop
+ *   Whether Obsidian runs as a desktop app (`Platform.isDesktopApp`). Shared
+ *   rendering asks this before ever touching `backups`, so mobile never calls
+ *   into a filesystem capability at all. Optional for older environments: when
+ *   absent, `backups()` remains the signal.
  *
  * @property {() => object|null} calendarPlus
  *   Live `app.plugins.plugins['calendar-plus'].options`, or null when the
@@ -147,6 +153,32 @@
  *
  * Both rebuild the snapshot once on desktop before rendering, never throw, and
  * explain a missing or unconfigured Calendar Plus without writing anything.
+ *
+ * ---------------------------------------------------------------------------
+ * Backfill operations
+ * ---------------------------------------------------------------------------
+ *
+ * `planBackfill()`      read-only plan for the backfill command. On desktop it
+ *                        refreshes the snapshot first, like a render; it never
+ *                        writes a period note or creates a folder. Resolves to
+ *                        {rows, totals, summary, snapshot, trackedDays, notice}.
+ *                        Each row is
+ *                        {periodicity, label, configured, reason, reasonText,
+ *                         create, modify, skip, createMode, templateConfigured,
+ *                         notes} and is present only when that periodicity has
+ *                         tracked days. Unconfigured periods carry zero counts
+ *                        and a human-readable reason and cannot be selected.
+ *                        `summary` is "Creates N notes, modifies M notes".
+ * `executeBackfill(selection)`
+ *                        writes exactly the selected rows. `selection` is an
+ *                        array of {periodicity, createMode} where createMode is
+ *                        'template'|'block-only'. Creates missing notes (and
+ *                        their parent folders), inserts into existing notes
+ *                        without markers, and skips notes that already have a
+ *                        complete block. Resolves to
+ *                        {created, modified, skipped, failed, periods, errors,
+ *                         snapshot, notice}; per-note failures never abort the
+ *                         rest and never throw.
  */
 
 const periods = require('./periods.js');
@@ -154,6 +186,7 @@ const settingsModule = require('./settings.js');
 const snapshotModule = require('./snapshot.js');
 const renderModule = require('./render.js');
 const discoverModule = require('./discover.js');
+const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
 
@@ -226,6 +259,14 @@ function createEngine(env) {
 
     backupsStatus() {
       return discoverModule.backupsStatus(env);
+    },
+
+    planBackfill() {
+      return backfillModule.planBackfill(env);
+    },
+
+    executeBackfill(selection) {
+      return backfillModule.executeBackfill(env, selection);
     },
   };
 }

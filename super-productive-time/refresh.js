@@ -12,7 +12,7 @@ const {
   normalizePath,
   basenameOf,
 } = require('./periods.js');
-const { buildSnapshot, readSnapshot, formatAge } = require('./snapshot.js');
+const { buildSnapshot, readSnapshot, formatAge, backupsCapability } = require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = require('./decorate.js');
 
 /** The five period series "all periods for today" covers. */
@@ -67,7 +67,7 @@ function configuredPeriods(env) {
 async function prepareSnapshot(env) {
   let capability = null;
   try {
-    capability = typeof env.backups === 'function' ? env.backups() : null;
+    capability = backupsCapability(env);
   } catch {
     capability = null;
   }
@@ -75,7 +75,7 @@ async function prepareSnapshot(env) {
   let build = null;
   if (capability) {
     try {
-      build = await buildSnapshot(env);
+      build = await buildSnapshot(env, capability);
     } catch {
       build = { ok: false, reason: 'snapshot-build-failed', snapshot: null, ageMs: null };
     }
