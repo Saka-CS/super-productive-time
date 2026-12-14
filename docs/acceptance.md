@@ -11,8 +11,10 @@ Run of the plugin the way a person installs and uses it, against a throwaway vau
   i.e. the app's own global convention, which Calendar Plus configures.
 - **Plugin source:** `super-productive-time/` copied into
   `<vault>/.obsidian/plugins/super-productive-time/` and enabled through
-  `<vault>/.obsidian/community-plugins.json`. No `data.json` was pre-written: the first run created
-  defaults in memory and wrote no settings file.
+  `<vault>/.obsidian/community-plugins.json`. `main.js` is the self-contained bundle
+  generated from `src/` by `npm run build`; the run copies the folder exactly as a
+  person would. No `data.json` was pre-written: the first run created defaults in memory
+  and wrote no settings file.
 - **Super Productivity data:** synthetic only. A fake home directory under the run root holds
   `<fake-home>/.config/superProductivity/backups/2026-12-14_084455.json` (and later, newer backups),
   so backup discovery runs through the real adapter code without ever scanning the machine.
@@ -141,6 +143,25 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
   or setting was read or written.** All fixtures are synthetic; the real Flatpak backups were not
   consulted for any assertion.
 
+## Real Obsidian load check — 2026-12-14
+
+The behavioral run above stubs Obsidian for determinism. Loading was therefore also
+checked against a real Obsidian build: **1.15.1** (Electron 43, Linux/Wayland), driving
+an isolated profile over the DevTools protocol against a disposable test vault.
+
+- **Before the fix:** Obsidian found the manifest and enabled the plugin, but
+  `app.plugins.plugins` stayed empty and the Notice read *Failed to load plugin
+  “super-productive-time”*. The console carried the real cause:
+  `Error: Cannot find module './engine.js'`. Obsidian evaluates a plugin's `main.js`
+  with its own `require`, which resolves `obsidian` and Node built-ins but **not**
+  relative paths, so a multi-file adapter can never load. The stub had used Node's
+  `Module._load`, where relative requires do resolve, which is why the suite was green.
+- **After bundling:** the same real Obsidian loaded the plugin, registered all four
+  commands (`refresh-this-note`, `refresh-today`, `refresh-all`, `backfill`) and the
+  settings tab, and showed only the expected *Calendar Plus is not installed* Notice.
+  The plugin was verified both as the whole folder and as `main.js` + `manifest.json`
+  alone (the shape the community installer uses).
+
 ## Manual GUI checklist
 
 For a person with Obsidian installed. Items marked **automated** are also proven by
@@ -174,8 +195,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 
 ## Gaps and notes
 
-- Obsidian itself is stubbed: the run proves the adapter's wiring against the documented API surface,
-  not against a real Obsidian build. The manual checklist above covers the remainder.
+- Obsidian behavior is stubbed for the deterministic run above; loading was additionally
+  verified against a real Obsidian 1.15.1 build (see **Real Obsidian load check**). The
+  remaining manual GUI steps still need a human and a real window.
 - Backup discovery for Windows and macOS is implemented from Super Productivity's source but remains
   **unverified** on those platforms; only Linux Flatpak/XDG/snap paths have been exercised.
 - The acceptance run found one inconsistency: the backfill command id was written with the plugin id

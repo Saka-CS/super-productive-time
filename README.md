@@ -22,8 +22,9 @@ phone — reads only that snapshot. On a phone the snapshot is whatever sync del
 
 Period configuration is not duplicated here: folders, filename formats, templates and
 which periods are active all come from **Calendar Plus**, read live on every
-operation. This plugin has no build step and no stylesheet; it is plain JavaScript
-loaded by Obsidian.
+operation. The plugin has no stylesheet. It ships one self-contained `main.js`,
+generated from the modules in `src/` by `npm run build`, because Obsidian's plugin
+loader does not resolve relative `require()` calls.
 
 ## Installation
 
@@ -33,8 +34,10 @@ loaded by Obsidian.
    <your vault>/.obsidian/plugins/super-productive-time/
    ```
 
-   The folder must contain `manifest.json`, `main.js` and the `*.js` modules that sit
-   next to it. There is no build step and nothing to compile.
+   The folder must contain `manifest.json` and `main.js`. `main.js` is already
+   built and self-contained; the `src/` directory beside it is the source the
+   bundle was generated from and is not loaded by Obsidian. There is nothing to
+   compile before installing.
 
 2. In Obsidian, open **Settings → Community plugins** (turn off Restricted mode if it
    is on) and enable **Super Productive Time**.
@@ -260,9 +263,16 @@ XDG and snap paths have been exercised on a real machine.
 
 ```
 npm install
-npm test            # the engine test suite
+npm test            # engine, packaging and bundle tests
 npm run acceptance  # installs the plugin into a throwaway vault and drives it
+npm run build       # regenerates super-productive-time/main.js from src/
 ```
+
+Obsidian loads a plugin's `main.js` with its own `require()`, which resolves
+`obsidian` and Node built-ins but never relative paths. The modules therefore live
+in `super-productive-time/src/` for testing, and `scripts/build-plugin.js` inlines
+them into the committed `main.js`. A test fails if the committed bundle is stale, so
+run `npm run build` after changing anything in `src/`.
 
 The acceptance run builds a disposable vault under the temporary workspace
 (`/tmp/opencode/...` on Linux), copies this plugin folder into its

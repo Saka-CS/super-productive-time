@@ -144,7 +144,7 @@ function createEnv(options = {}) {
     backups: () => backupsCapability,
     isDesktop: () => desktop,
     calendarPlus: () => cp,
-    settings: () => settings || require('../super-productive-time/settings.js').createDefaultSettings(),
+    settings: () => settings || require('../super-productive-time/src/settings.js').createDefaultSettings(),
     now: () => mm(now),
   };
 

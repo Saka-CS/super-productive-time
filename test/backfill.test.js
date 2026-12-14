@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../super-productive-time/engine.js');
+const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../super-productive-time/src/engine.js');
 const {
   createEnv,
   fivePeriodConfig,

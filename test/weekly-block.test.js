@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../super-productive-time/engine.js');
+const { createEngine } = require('../super-productive-time/src/engine.js');
 const { createEnv, weeklyOnlyConfig } = require('./helpers.js');
 
 const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
@@ -147,7 +147,7 @@ test('numbers use the configured decimals', async () => {
     now: NOW,
     cp: weeklyOnlyConfig(),
     settings: {
-      ...require('../super-productive-time/settings.js').createDefaultSettings(),
+      ...require('../super-productive-time/src/settings.js').createDefaultSettings(),
       decimals: 1,
     },
     files: {

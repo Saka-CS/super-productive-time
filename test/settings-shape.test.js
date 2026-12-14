@@ -13,7 +13,7 @@ const {
   createEngine,
   createDefaultSettings,
   mergeSettings,
-} = require('../super-productive-time/engine.js');
+} = require('../super-productive-time/src/engine.js');
 const { createEnv, fivePeriodConfig, weeklyOnlyConfig } = require('./helpers.js');
 
 const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';

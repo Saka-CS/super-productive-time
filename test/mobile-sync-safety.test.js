@@ -10,7 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../super-productive-time/engine.js');
+const { createEngine } = require('../super-productive-time/src/engine.js');
 const { createEnv, fivePeriodConfig, backup, task } = require('./helpers.js');
 
 const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';

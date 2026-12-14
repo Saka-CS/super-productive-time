@@ -9,7 +9,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../super-productive-time/engine.js');
+const { createEngine } = require('../super-productive-time/src/engine.js');
 const {
   WEEKLY_FOLDER,
   MONTHLY_FOLDER,

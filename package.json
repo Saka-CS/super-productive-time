@@ -4,6 +4,7 @@
   "private": true,
   "description": "Test harness for the Super Productive Time Obsidian plugin",
   "scripts": {
+    "build": "node scripts/build-plugin.js",
     "test": "node --test test/",
     "acceptance": "node test/acceptance/run.js"
   },

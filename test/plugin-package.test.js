@@ -4,21 +4,66 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const Module = require('node:module');
 
 const PLUGIN_DIR = path.join(__dirname, '..', 'super-productive-time');
+const SOURCE_DIR = path.join(PLUGIN_DIR, 'src');
+const BUNDLE = path.join(PLUGIN_DIR, 'main.js');
 
 const FILESYSTEM_MODULES = ['fs', 'path', 'os', 'child_process'];
 const ENGINE_MODULES = fs
-  .readdirSync(PLUGIN_DIR)
+  .readdirSync(SOURCE_DIR)
   .filter((name) => name.endsWith('.js') && name !== 'main.js')
   .sort();
 
 function read(name) {
-  return fs.readFileSync(path.join(PLUGIN_DIR, name), 'utf8');
+  return fs.readFileSync(path.join(SOURCE_DIR, name), 'utf8');
+}
+
+/**
+ * A minimal `obsidian` module, enough for the adapter to evaluate. The loader is
+ * the point: Obsidian hands plugin code its own `require`, which resolves only
+ * `obsidian` and Node built-ins. Relative paths throw, exactly as they do in the
+ * app, so a multi-file main.js cannot slip through here again.
+ */
+function createObsidianStub() {
+  return {
+    Plugin: class Plugin {},
+    PluginSettingTab: class PluginSettingTab {
+      constructor(app, plugin) {
+        this.app = app;
+        this.plugin = plugin;
+      }
+    },
+    Setting: class Setting {},
+    Modal: class Modal {},
+    Notice: class Notice {},
+    TFile: class TFile {},
+    TFolder: class TFolder {},
+    Platform: { isDesktopApp: true },
+    normalizePath: (value) => String(value == null ? '' : value).replace(/^\/+|\/+$/g, ''),
+    moment: () => ({}),
+  };
+}
+
+/** Loads `entry` the way Obsidian does: `obsidian` resolves, relative paths do not. */
+function loadAsObsidian(entry, stub) {
+  const original = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === 'obsidian') return stub;
+    if (request.startsWith('.')) throw new Error(`Cannot find module '${request}'`);
+    return original.call(this, request, parent, isMain);
+  };
+  try {
+    delete require.cache[require.resolve(entry)];
+    return require(entry);
+  } finally {
+    Module._load = original;
+  }
 }
 
 test('the plugin manifest declares the agreed identity and packaging', () => {
-  const manifest = JSON.parse(read('manifest.json'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'manifest.json'), 'utf8'));
 
   assert.equal(manifest.id, 'super-productive-time');
   assert.equal(manifest.name, 'Super Productive Time');
@@ -38,7 +83,7 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
   assert.ok(ENGINE_MODULES.includes('discover.js'));
 
   for (const name of ENGINE_MODULES) {
-    const fullPath = path.join(PLUGIN_DIR, name);
+    const fullPath = path.join(SOURCE_DIR, name);
     const source = read(name);
 
     assert.doesNotMatch(source, /require\(\s*['"]obsidian['"]\s*\)/, name);
@@ -53,7 +98,7 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
     assert.ok(require(fullPath), `${name} should load`);
   }
 
-  const discoverySource = fs.readFileSync(path.join(PLUGIN_DIR, 'discover.js'), 'utf8');
+  const discoverySource = fs.readFileSync(path.join(SOURCE_DIR, 'discover.js'), 'utf8');
   assert.doesNotMatch(discoverySource, /process\.(platform|env)|os\.homedir\s*\(/);
 });
 
@@ -82,7 +127,7 @@ test('filesystem access is gated by Platform.isDesktopApp in the adapter and the
     'the desktop check must come before any filesystem access',
   );
 
-  const { desktopOnly } = require(path.join(PLUGIN_DIR, 'platform.js'));
+  const { desktopOnly } = require(path.join(SOURCE_DIR, 'platform.js'));
 
   let opened = 0;
   const create = () => {
@@ -98,4 +143,42 @@ test('filesystem access is gated by Platform.isDesktopApp in the adapter and the
 
   assert.deepEqual(desktopOnly({ isDesktop: true, create }), { kind: 'capability' });
   assert.equal(opened, 1);
+});
+
+test('main.js is a self-contained bundle of src/, with no relative requires', () => {
+  const bundle = fs.readFileSync(BUNDLE, 'utf8');
+
+  assert.doesNotMatch(
+    bundle,
+    /(?<![\w$.])require\(\s*['"]\.\//,
+    'Obsidian cannot resolve relative requires, so the bundle must not contain any',
+  );
+  assert.match(bundle, /module\.exports = __require\('main\.js'\)/, 'the bundle needs an entry point');
+
+  // The committed file must be exactly what the build script produces; otherwise
+  // an edit to src/ would silently ship stale behaviour.
+  const { buildPlugin } = require(path.join(__dirname, '..', 'scripts', 'build-plugin.js'));
+  assert.equal(bundle, buildPlugin(), 'super-productive-time/main.js is stale; run `npm run build`');
+});
+
+test('the committed main.js loads under Obsidian\'s require rules', () => {
+  const stub = createObsidianStub();
+  const PluginClass = loadAsObsidian(BUNDLE, stub);
+
+  assert.equal(typeof PluginClass, 'function');
+  assert.ok(
+    PluginClass.prototype instanceof stub.Plugin,
+    'the entry point must export the plugin class itself',
+  );
+});
+
+test('a multi-file adapter is rejected by the same loader, proving the test discriminates', () => {
+  const stub = createObsidianStub();
+  const adapter = path.join(SOURCE_DIR, 'main.js');
+
+  assert.throws(
+    () => loadAsObsidian(adapter, stub),
+    /Cannot find module '\.\/engine\.js'/,
+    'this is the exact failure Obsidian reported for the unbundled plugin',
+  );
 });
