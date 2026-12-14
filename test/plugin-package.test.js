@@ -28,6 +28,7 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
     'snapshot.js',
     'render.js',
     'decorate.js',
+    'refresh.js',
     'settings.js',
   ];
 
