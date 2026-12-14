@@ -26,7 +26,9 @@ const { backupsCapability } = require('./platform.js');
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
 const REFRESH_ALL_COMMAND_ID = 'refresh-all';
-const BACKFILL_COMMAND_ID = 'super-productive-time:backfill';
+// Obsidian itself prefixes every command id with the plugin id, so the raw id
+// stays short and the four commands stay consistent.
+const BACKFILL_COMMAND_ID = 'backfill';
 
 const PERIOD_LABELS = {
   daily: 'Daily notes',
