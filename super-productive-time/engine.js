@@ -77,6 +77,7 @@
 
 const periods = require('./periods.js');
 const settingsModule = require('./settings.js');
+const snapshotModule = require('./snapshot.js');
 
 function createEngine(env) {
   return {
@@ -87,11 +88,20 @@ function createEngine(env) {
     periodStatus() {
       return periods.periodStatus(env);
     },
+
+    buildSnapshot() {
+      return snapshotModule.buildSnapshot(env);
+    },
+
+    readSnapshot() {
+      return snapshotModule.readSnapshot(env);
+    },
   };
 }
 
 module.exports = {
   createEngine,
+  SNAPSHOT_PATH: snapshotModule.SNAPSHOT_PATH,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
 };
