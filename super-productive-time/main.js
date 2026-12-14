@@ -12,6 +12,7 @@ const {
   Notice,
   PluginSettingTab,
   Setting,
+  Modal,
   Platform,
   TFile,
   TFolder,
@@ -25,6 +26,7 @@ const { backupsCapability } = require('./platform.js');
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
 const REFRESH_ALL_COMMAND_ID = 'refresh-all';
+const BACKFILL_COMMAND_ID = 'super-productive-time:backfill';
 
 const PERIOD_LABELS = {
   daily: 'Daily notes',
@@ -81,6 +83,12 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       id: REFRESH_ALL_COMMAND_ID,
       name: 'Refresh all period notes',
       callback: () => this.refreshPeriods('refreshAll'),
+    });
+
+    this.addCommand({
+      id: BACKFILL_COMMAND_ID,
+      name: 'Backfill tracked hours',
+      callback: () => this.openBackfill(),
     });
 
     // Register inside onLayoutReady so the vault's startup scan does not look
@@ -143,6 +151,35 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       if (outcome.notice) new Notice(outcome.notice);
     } catch {
       new Notice('Super Productive Time: the period notes could not be refreshed.');
+    }
+  }
+
+  async openBackfill() {
+    let plan;
+    try {
+      plan = await this.engine.planBackfill();
+    } catch {
+      new Notice('Super Productive Time: the backfill plan could not be prepared.');
+      return;
+    }
+
+    if (!plan || !plan.rows || plan.rows.length === 0) {
+      new Notice(
+        (plan && plan.notice) ||
+          'Super Productive Time: there are no tracked hours to backfill.',
+      );
+      return;
+    }
+
+    new BackfillModal(this.app, plan, (selection) => this.runBackfill(selection)).open();
+  }
+
+  async runBackfill(selection) {
+    try {
+      const result = await this.engine.executeBackfill(selection);
+      if (result.notice) new Notice(result.notice);
+    } catch {
+      new Notice('Super Productive Time: the backfill could not be completed.');
     }
   }
 
@@ -467,6 +504,97 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         );
       }
     }
+  }
+}
+
+/**
+ * The backfill warning. It only presents the engine's plan and forwards the
+ * confirmation; every count, token and write belongs to the engine.
+ */
+class BackfillModal extends Modal {
+  constructor(app, plan, onConfirm) {
+    super(app);
+    this.plan = plan;
+    this.onConfirm = onConfirm;
+    this.rows = new Map();
+  }
+
+  onOpen() {
+    const { contentEl, titleEl } = this;
+    titleEl.setText('Backfill tracked hours');
+
+    contentEl.createEl('p', { text: this.plan.summary });
+
+    for (const row of this.plan.rows) {
+      const state = {
+        checked: row.configured === true,
+        createMode: row.createMode || 'block-only',
+      };
+      this.rows.set(row.periodicity, state);
+
+      const setting = new Setting(contentEl)
+        .setName(row.label)
+        .setDesc(this.rowText(row))
+        .addToggle((toggle) =>
+          toggle
+            .setValue(state.checked)
+            .setDisabled(!row.configured)
+            .onChange((value) => {
+              state.checked = value;
+            }),
+        );
+
+      if (row.configured) {
+        setting.addDropdown((dropdown) =>
+          dropdown
+            .addOption('template', 'from template')
+            .addOption('block-only', 'block only')
+            .setValue(state.createMode)
+            .onChange((value) => {
+              state.createMode = value === 'template' ? 'template' : 'block-only';
+            }),
+        );
+      }
+    }
+
+    new Setting(contentEl)
+      .addButton((button) =>
+        button
+          .setButtonText('Backfill')
+          .setCta()
+          .onClick(() => {
+            const selection = [];
+            for (const row of this.plan.rows) {
+              if (!row.configured) continue;
+              const state = this.rows.get(row.periodicity);
+              if (!state || !state.checked) continue;
+              selection.push({
+                periodicity: row.periodicity,
+                createMode: state.createMode,
+              });
+            }
+            this.close();
+            this.onConfirm(selection);
+          }),
+      )
+      .addButton((button) =>
+        button.setButtonText('Cancel').onClick(() => this.close()),
+      );
+  }
+
+  rowText(row) {
+    if (!row.configured) {
+      return `${row.reasonText || 'not configured'} — nothing will be written.`;
+    }
+
+    const notes = (count) => `${count} note${count === 1 ? '' : 's'}`;
+    let text = `Creates ${notes(row.create)}, modifies ${notes(row.modify)}`;
+    if (row.skip > 0) text += `, skips ${notes(row.skip)}`;
+    return text;
+  }
+
+  onClose() {
+    this.contentEl.empty();
   }
 }
 

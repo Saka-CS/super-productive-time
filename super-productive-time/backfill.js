@@ -1,0 +1,549 @@
+'use strict';
+
+// Backfill: writing history into period notes behind a warning.
+//
+// Planning is derived entirely from the live snapshot and the live Calendar
+// Plus configuration. It counts what would happen to every period key that
+// carries tracked hours and writes nothing but the refreshed derived snapshot
+// on desktop. Execution writes exactly the rows a person selected, never
+// rewriting a note that already has a complete hours block.
+//
+// Template expansion mirrors Calendar Plus (`applyTemplateTokens`, main.js).
+// It is deliberately a small copy of the three pure pieces that Calendar Plus
+// does not export: the note path, the template text and its tokens.
+
+const { PERIODICITIES } = require('./settings.js');
+const periods = require('./periods.js');
+const snapshotModule = require('./snapshot.js');
+const { markerState, renderBlock, applyBlock } = require('./render.js');
+
+const NOTICE_PREFIX = 'Super Productive Time: ';
+
+const LABELS = {
+  daily: 'Daily notes',
+  weekly: 'Weekly notes',
+  monthly: 'Monthly notes',
+  quarterly: 'Quarterly notes',
+  yearly: 'Yearly notes',
+};
+
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+const DAYS_OF_WEEK = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+];
+
+/** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
+function noteCount(count) {
+  return `${count} note${count === 1 ? '' : 's'}`;
+}
+
+function summaryFor(totals) {
+  return `Creates ${noteCount(totals.create)}, modifies ${noteCount(totals.modify)}`;
+}
+
+function emptyTotals() {
+  return { create: 0, modify: 0, skip: 0 };
+}
+
+/** The snapshot's tracked days, chronological. Zero days never count. */
+function trackedDays(snapshot) {
+  const days = snapshot && snapshot.days;
+  if (!days || typeof days !== 'object' || Array.isArray(days)) return [];
+
+  const result = [];
+  for (const day of Object.keys(days)) {
+    if (!DAY_KEY.test(day)) continue;
+    const projects = days[day];
+    if (!projects || typeof projects !== 'object') continue;
+    let dayMs = 0;
+    for (const value of Object.values(projects)) {
+      const ms = Number(value);
+      if (Number.isFinite(ms) && ms > 0) dayMs += ms;
+    }
+    if (dayMs > 0) result.push(day);
+  }
+  return result.sort();
+}
+
+/**
+ * Groups tracked days by the period key Calendar Plus would put in the
+ * filename. Formatting through the same moment instance means the key can
+ * never disagree with the note's name.
+ */
+function groupByKey(moment, days, format) {
+  const groups = new Map();
+  for (const day of days) {
+    const date = moment(day, 'YYYY-MM-DD', true);
+    if (!date.isValid()) continue;
+    const key = date.format(format);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(day);
+  }
+  return groups;
+}
+
+function notePath(folder, key) {
+  return periods.normalizePath(`${periods.normalizeFolder(folder)}/${key}.md`);
+}
+
+function snapshotInfo(read) {
+  if (!read.snapshot) return null;
+  return {
+    generatedAt: read.snapshot.generatedAt,
+    sourceBackup: read.snapshot.sourceBackup,
+    ageMs: read.ageMs,
+  };
+}
+
+/**
+ * Desktop rebuilds the snapshot before planning/executing, exactly as a
+ * render does; mobile uses whatever sync delivered. A failed rebuild keeps
+ * the previous snapshot, and is not fatal.
+ */
+async function refreshSnapshotIfDesktop(env) {
+  const capability = typeof env.backups === 'function' ? env.backups() : null;
+  if (!capability) return;
+  try {
+    await snapshotModule.buildSnapshot(env);
+  } catch {
+    // Keep the snapshot that is already in the vault.
+  }
+}
+
+/**
+ * Read-only plan for the backfill modal.
+ *
+ * One row per periodicity that has tracked hours. Rows carry
+ * `{periodicity, label, configured, reason, reasonText, create, modify,
+ * skip, createMode, templateConfigured, notes}`; `notes` is the per-key
+ * detail used by execution. Unconfigured periods appear with zero counts and
+ * a human-readable reason; they can never be selected.
+ *
+ * Planning writes no period note and creates no folder. On desktop it does
+ * refresh the derived snapshot file, like every other render.
+ *
+ * @returns {Promise<{rows: object[], totals: object, summary: string,
+ *   snapshot: object|null, trackedDays: number, notice: string|null}>}
+ */
+async function planBackfill(env) {
+  const plan = {
+    rows: [],
+    totals: emptyTotals(),
+    summary: summaryFor(emptyTotals()),
+    snapshot: null,
+    trackedDays: 0,
+    notice: null,
+  };
+
+  try {
+    await refreshSnapshotIfDesktop(env);
+    const read = await snapshotModule.readSnapshot(env);
+    plan.snapshot = snapshotInfo(read);
+
+    const days = trackedDays(read.snapshot);
+    plan.trackedDays = days.length;
+    if (days.length === 0) {
+      plan.summary = summaryFor(plan.totals);
+      plan.notice = `${NOTICE_PREFIX}there are no tracked hours to backfill.`;
+      return plan;
+    }
+
+    const cpOptions = env.calendarPlus();
+    const statusBySeries = new Map(
+      periods.periodStatus(env).map((entry) => [entry.series, entry]),
+    );
+
+    for (const periodicity of PERIODICITIES) {
+      const status = statusBySeries.get(periodicity);
+      const options = cpOptions && cpOptions[periodicity];
+      const hasOptions = Boolean(options && typeof options === 'object');
+      const configured = Boolean(
+        status &&
+          status.configured &&
+          hasOptions &&
+          typeof options.format === 'string' &&
+          options.format.length > 0,
+      );
+
+      const row = {
+        periodicity,
+        label: LABELS[periodicity],
+        configured,
+        reason: null,
+        reasonText: null,
+        create: 0,
+        modify: 0,
+        skip: 0,
+        createMode: 'block-only',
+        templateConfigured: false,
+        notes: [],
+      };
+
+      if (!configured) {
+        if (status && status.configured && hasOptions) {
+          row.reason = 'empty-format';
+          row.reasonText = 'no filename format is set in Calendar Plus';
+        } else if (status) {
+          row.reason = status.reason || 'not-configured';
+          row.reasonText = status.reasonText || 'not configured';
+        } else {
+          row.reason = 'not-configured';
+          row.reasonText = 'not configured';
+        }
+        plan.rows.push(row);
+        continue;
+      }
+
+      const template = typeof options.template === 'string' ? options.template : '';
+      row.templateConfigured = template.trim() !== '';
+      row.createMode = row.templateConfigured ? 'template' : 'block-only';
+
+      const groups = groupByKey(env.moment, days, options.format);
+      for (const key of groups.keys()) {
+        const path = notePath(options.folder, key);
+        const note = { key, path, state: 'create', reason: null };
+
+        const exists = await env.vault.exists(path);
+        if (!exists) {
+          row.create += 1;
+          row.notes.push(note);
+          continue;
+        }
+
+        let content = null;
+        try {
+          content = await env.vault.read(path);
+        } catch {
+          content = null;
+        }
+
+        if (typeof content !== 'string') {
+          // Unreadable is treated as absent: the note is created from scratch.
+          row.create += 1;
+          row.notes.push(note);
+          continue;
+        }
+
+        const markers = markerState(content);
+        if (markers.state === 'complete') {
+          note.state = 'skip';
+          note.reason = 'already-has-markers';
+          row.skip += 1;
+        } else if (markers.state === 'malformed') {
+          note.state = 'skip';
+          note.reason = 'malformed-markers';
+          row.skip += 1;
+        } else {
+          note.state = 'modify';
+          row.modify += 1;
+        }
+        row.notes.push(note);
+      }
+
+      plan.rows.push(row);
+    }
+
+    plan.totals = plan.rows.reduce(
+      (totals, row) => ({
+        create: totals.create + row.create,
+        modify: totals.modify + row.modify,
+        skip: totals.skip + row.skip,
+      }),
+      emptyTotals(),
+    );
+    plan.summary = summaryFor(plan.totals);
+    return plan;
+  } catch {
+    plan.rows = [];
+    plan.totals = emptyTotals();
+    plan.summary = summaryFor(plan.totals);
+    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared.`;
+    return plan;
+  }
+}
+
+function daysOfWeek(moment) {
+  const dow = moment.localeData().firstDayOfWeek();
+  return [...DAYS_OF_WEEK.slice(dow), ...DAYS_OF_WEEK.slice(0, dow)];
+}
+
+function dayOfWeekValue(moment, name) {
+  return daysOfWeek(moment).indexOf(String(name).toLowerCase());
+}
+
+/**
+ * Calendar Plus' template tokens, for the period being created. The same
+ * token set: {{date}}, {{title}}, {{time}}, {{date±N unit}},
+ * {{date±N unit:FORMAT}}, {{yesterday}}, {{tomorrow}} (daily), and
+ * {{monday:FORMAT}}…{{sunday:FORMAT}} (weekly).
+ */
+function applyTemplateTokens(contents, periodicity, date, format, moment, now) {
+  const filename = date.format(format);
+  let result = String(contents);
+
+  result = result.replace(
+    /{{\s*(date|time)\s*(([+-]\d+)([yqmwdhs]))?\s*(:.+?)?}}/gi,
+    (_match, which, calc, timeDelta, unit, momentFormat) => {
+      // A bare {{time}} is the clock, not the period date; leave it for the
+      // plain replacement below. Calendar Plus documents this token as
+      // moment().format("HH:mm").
+      if (String(which).toLowerCase() === 'time' && !calc && !momentFormat) {
+        return _match;
+      }
+      const currentDate = date.clone().set({
+        hour: now.hour(),
+        minute: now.minute(),
+        second: now.second(),
+      });
+      if (calc && timeDelta && unit) {
+        currentDate.add(parseInt(timeDelta, 10), unit);
+      }
+      if (momentFormat) {
+        return currentDate.format(momentFormat.substring(1).trim());
+      }
+      return currentDate.format(format);
+    },
+  );
+
+  result = result.replace(/{{\s*date\s*}}/gi, filename);
+  result = result.replace(/{{\s*time\s*}}/gi, now.format('HH:mm'));
+  result = result.replace(/{{\s*title\s*}}/gi, filename);
+
+  if (periodicity === 'daily') {
+    result = result.replace(
+      /{{\s*yesterday\s*}}/gi,
+      date.clone().subtract(1, 'day').format(format),
+    );
+    result = result.replace(
+      /{{\s*tomorrow\s*}}/gi,
+      date.clone().add(1, 'day').format(format),
+    );
+  }
+
+  if (periodicity === 'weekly') {
+    result = result.replace(
+      /{{\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s*:(.*?)}}/gi,
+      (_match, dayOfWeek, momentFormat) =>
+        date.clone().weekday(dayOfWeekValue(moment, dayOfWeek)).format(momentFormat.trim()),
+    );
+  }
+
+  return result;
+}
+
+async function readTemplate(env, template) {
+  const path = periods.normalizePath(String(template || ''));
+  if (!path) return '';
+  try {
+    const contents = await env.vault.read(path);
+    return typeof contents === 'string' ? contents : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Creates every missing ancestor folder, root first. Idempotent. */
+async function ensureParentFolders(env, path) {
+  const segments = periods.normalizePath(path).split('/');
+  segments.pop();
+  let accumulated = '';
+  for (const segment of segments) {
+    accumulated = accumulated ? `${accumulated}/${segment}` : segment;
+    if (!accumulated) continue;
+    await env.vault.createFolder(accumulated);
+  }
+}
+
+function parseNoteDate(moment, key, format, recognition) {
+  const parsed = moment(key, format, true);
+  if (parsed.isValid()) return parsed;
+  return moment(recognition.startDate, 'YYYY-MM-DD', true);
+}
+
+function contentForCreate(
+  block,
+  mode,
+  templateContents,
+  insertion,
+  periodicity,
+  date,
+  format,
+  moment,
+  now,
+) {
+  if (mode !== 'template') return `${block}\n`;
+
+  const resolved = applyTemplateTokens(
+    templateContents,
+    periodicity,
+    date,
+    format,
+    moment,
+    now,
+  );
+  if (resolved.trim() === '') return `${block}\n`;
+  return applyBlock(resolved, block, insertion).content;
+}
+
+/**
+ * Writes the selected rows.
+ *
+ * @param {Array<{periodicity: string, createMode?: 'template'|'block-only'}>} selection
+ * @returns {Promise<{created: number, modified: number, skipped: number,
+ *   failed: number, periods: object[], errors: object[], snapshot: object|null,
+ *   notice: string}>}
+ */
+async function executeBackfill(env, selection) {
+  const result = {
+    created: 0,
+    modified: 0,
+    skipped: 0,
+    failed: 0,
+    periods: [],
+    errors: [],
+    snapshot: null,
+    notice: '',
+  };
+
+  const selected = new Map();
+  const requested = Array.isArray(selection)
+    ? selection
+    : selection && Array.isArray(selection.periods)
+      ? selection.periods
+      : [];
+  for (const item of requested) {
+    if (!item || !PERIODICITIES.includes(item.periodicity)) continue;
+    const mode =
+      item.createMode === 'template' || item.createMode === 'block-only'
+        ? item.createMode
+        : null;
+    selected.set(item.periodicity, mode);
+  }
+
+  if (selected.size === 0) {
+    result.notice = `${NOTICE_PREFIX}nothing was selected; no notes were written.`;
+    return result;
+  }
+
+  try {
+    const plan = await planBackfill(env);
+    result.snapshot = plan.snapshot;
+    const read = await snapshotModule.readSnapshot(env);
+    if (!read.snapshot) {
+      result.notice = `${NOTICE_PREFIX}no hours snapshot is available; nothing was written.`;
+      return result;
+    }
+
+    const snapshot = read.snapshot;
+    const settings = env.settings();
+    const insertion = settings.insertion || 'after-frontmatter';
+    const cpOptions = env.calendarPlus();
+    const now = env.now();
+
+    for (const row of plan.rows) {
+      if (!row.configured || !selected.has(row.periodicity)) continue;
+
+      const options = cpOptions && cpOptions[row.periodicity];
+      if (!options || typeof options.format !== 'string' || !options.format) continue;
+
+      const mode = selected.get(row.periodicity) || row.createMode;
+      const periodResult = {
+        periodicity: row.periodicity,
+        created: 0,
+        modified: 0,
+        skipped: 0,
+        failed: 0,
+      };
+      const templateContents =
+        mode === 'template' ? await readTemplate(env, options.template) : '';
+
+      for (const note of row.notes) {
+        if (note.state === 'skip') {
+          periodResult.skipped += 1;
+          result.skipped += 1;
+          continue;
+        }
+
+        try {
+          const recognition = periods.recognizeNote(env, note.path);
+          if (!recognition.recognized) {
+            periodResult.failed += 1;
+            result.failed += 1;
+            result.errors.push({ path: note.path, reason: recognition.reason });
+            continue;
+          }
+
+          const block = renderBlock(recognition, snapshot, settings, {
+            moment: env.moment,
+          });
+
+          if (note.state === 'create') {
+            const date = parseNoteDate(env.moment, note.key, options.format, recognition);
+            const content = contentForCreate(
+              block,
+              mode,
+              templateContents,
+              insertion,
+              row.periodicity,
+              date,
+              options.format,
+              env.moment,
+              now,
+            );
+            await ensureParentFolders(env, note.path);
+            await env.vault.write(note.path, content);
+            periodResult.created += 1;
+            result.created += 1;
+            continue;
+          }
+
+          const content = await env.vault.read(note.path);
+          if (typeof content !== 'string') throw new Error('note disappeared');
+
+          const applied = applyBlock(content, block, insertion);
+          if (!applied.changed) {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+
+          await env.vault.write(note.path, applied.content);
+          periodResult.modified += 1;
+          result.modified += 1;
+        } catch {
+          periodResult.failed += 1;
+          result.failed += 1;
+          result.errors.push({ path: note.path, reason: 'write-failed' });
+        }
+      }
+
+      result.periods.push(periodResult);
+    }
+  } catch {
+    result.notice = `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written.`;
+    return result;
+  }
+
+  const counts = `created ${noteCount(result.created)}, modified ${noteCount(
+    result.modified,
+  )}, skipped ${noteCount(result.skipped)}`;
+  const failedClause = result.failed > 0 ? `; ${noteCount(result.failed)} could not be written` : '';
+  const age = result.snapshot
+    ? `snapshot ${snapshotModule.formatAge(result.snapshot.ageMs)}`
+    : 'no hours snapshot available';
+  result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.`;
+  return result;
+}
+
+module.exports = {
+  planBackfill,
+  executeBackfill,
+};
