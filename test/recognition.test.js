@@ -180,3 +180,29 @@ test('all five configured periods are recognised with their own keys and spans',
     assert.equal(result.days[result.days.length - 1], lastDay);
   }
 });
+
+test('titles must round-trip through the configured format, not merely look like a date', () => {
+  const { env } = createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) });
+  const engine = createEngine(env);
+
+  const nearMisses = [
+    '99 - Meta/01 - Periodic Notes/Daily/2026-1-5.md',
+    '99 - Meta/01 - Periodic Notes/Daily/2026-13-01.md',
+    '99 - Meta/01 - Periodic Notes/Daily/2026-12-14-extra.md',
+    '99 - Meta/01 - Periodic Notes/Daily/2026-12-14 .md',
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-W1.md',
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-W53.md',
+    '99 - Meta/01 - Periodic Notes/Monthly/2026-1.md',
+    '99 - Meta/01 - Periodic Notes/Monthly/2026-13.md',
+    '99 - Meta/01 - Periodic Notes/Quarterly/2026-Q5.md',
+    '99 - Meta/01 - Periodic Notes/Yearly/02026.md',
+  ];
+
+  for (const path of nearMisses) {
+    assert.deepEqual(
+      engine.recognizeNote(path),
+      { recognized: false, reason: 'title-does-not-match-format' },
+      path,
+    );
+  }
+});
