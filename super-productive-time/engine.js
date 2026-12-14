@@ -78,6 +78,7 @@
 const periods = require('./periods.js');
 const settingsModule = require('./settings.js');
 const snapshotModule = require('./snapshot.js');
+const { decorateNote } = require('./decorate.js');
 
 function createEngine(env) {
   return {
@@ -95,6 +96,14 @@ function createEngine(env) {
 
     readSnapshot() {
       return snapshotModule.readSnapshot(env);
+    },
+
+    onNoteCreated(path) {
+      return decorateNote(env, path, 'create');
+    },
+
+    refreshNote(path) {
+      return decorateNote(env, path, 'refresh');
     },
   };
 }
