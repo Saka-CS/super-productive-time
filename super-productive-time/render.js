@@ -239,8 +239,10 @@ function frontmatterEnd(content) {
 
 function insertBlock(content, block, insertion = 'after-frontmatter') {
   if (insertion === 'end') {
-    const trimmed = content.replace(/\s+$/, '');
-    return trimmed.length > 0 ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+    // Preserve every original byte: append rather than trimming the tail.
+    if (content.length === 0) return `${block}\n`;
+    const separator = content.endsWith('\n') ? '\n' : '\n\n';
+    return `${content}${separator}${block}\n`;
   }
 
   const split = frontmatterEnd(content);
