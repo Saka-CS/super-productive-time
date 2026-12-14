@@ -90,15 +90,33 @@ function resolvePeriods(cpOptions, settings) {
 }
 
 /** Status of every period series, for reporting and the settings panel. */
+const PERIOD_REASON_TEXT = {
+  'calendar-plus-missing': 'Calendar Plus is not installed or enabled',
+  'disabled-in-calendar-plus': 'disabled in Calendar Plus',
+  'empty-folder': 'no folder is set in Calendar Plus',
+  'same-folder-as-daily': 'shares the daily notes folder',
+  'disabled-in-settings': 'switched off in this plugin',
+  'not-configured': 'not configured',
+};
+
+function withReasonText(entry) {
+  return {
+    ...entry,
+    reasonText: entry.reason ? PERIOD_REASON_TEXT[entry.reason] || entry.reason : null,
+  };
+}
+
 function periodStatus(env) {
   const cpOptions = env.calendarPlus();
   if (!cpOptions) {
-    return SERIES.map((series) => ({
-      series,
-      periodicity: series === 'secondDaily' ? 'daily' : series,
-      configured: false,
-      reason: 'calendar-plus-missing',
-    }));
+    return SERIES.map((series) =>
+      withReasonText({
+        series,
+        periodicity: series === 'secondDaily' ? 'daily' : series,
+        configured: false,
+        reason: 'calendar-plus-missing',
+      }),
+    );
   }
 
   const { configured, unconfigured } = resolvePeriods(cpOptions, env.settings());
@@ -106,14 +124,15 @@ function periodStatus(env) {
   for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
   for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
 
-  return SERIES.map(
-    (series) =>
+  return SERIES.map((series) =>
+    withReasonText(
       bySeries.get(series) || {
         series,
         periodicity: series === 'secondDaily' ? 'daily' : series,
         configured: false,
         reason: 'not-configured',
       },
+    ),
   );
 }
 

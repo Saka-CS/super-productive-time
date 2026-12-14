@@ -1,0 +1,378 @@
+'use strict';
+
+// The settings page's promises, observed as markdown in notes.
+//
+// Everything here drives the engine through its public operations: the plugin
+// settings are input, the note's text is output. The settings tab itself is
+// adapter code and is exercised by the acceptance run, not by these tests.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  createEngine,
+  createDefaultSettings,
+  mergeSettings,
+} = require('../super-productive-time/engine.js');
+const { createEnv, fivePeriodConfig, weeklyOnlyConfig } = require('./helpers.js');
+
+const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
+const NOW = '2026-12-14T10:44:55+03:00';
+const WEEKLY_NOTE = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';
+
+const PERIOD_NOTES = {
+  daily: '99 - Meta/01 - Periodic Notes/Daily/2026-12-14.md',
+  weekly: WEEKLY_NOTE,
+  monthly: '99 - Meta/01 - Periodic Notes/Monthly/2026-12.md',
+  quarterly: '99 - Meta/01 - Periodic Notes/Quarterly/2026-Q4.md',
+  yearly: '99 - Meta/01 - Periodic Notes/Yearly/2026.md',
+};
+
+// Whole-hour values so each decimals setting has an unambiguous answer.
+const DAYS = {
+  '2026-12-13': { 'Draw A Box': 7200000 },
+  '2026-12-14': { Inbox: 3600000 },
+};
+
+function snapshot(days = DAYS) {
+  return JSON.stringify({
+    generatedAt: NOW,
+    sourceBackup: '2026-12-14_104455.json',
+    days,
+  });
+}
+
+function block(body) {
+  return `<!-- sp-hours:start -->\n${body}\n<!-- sp-hours:end -->`;
+}
+
+const WEEKLY_BODY = `## Tracked hours
+
+**Total: 3.00 h**
+
+**Days worked: 2**
+
+| Project | Hours | Share |
+| :--- | ---: | ---: |
+| Draw A Box | 2.00 h | 67% |
+| Inbox | 1.00 h | 33% |`;
+
+function weeklyEnv(settings, content = '---\ntags: journal\n---\n# Week 51\n\nTemplate text.\n') {
+  return createEnv({
+    now: NOW,
+    cp: weeklyOnlyConfig(),
+    backups: null,
+    settings,
+    files: {
+      [WEEKLY_NOTE]: content,
+      [SNAPSHOT_PATH]: snapshot(),
+    },
+  });
+}
+
+test('heading text and level shape the block', async () => {
+  const settings = createDefaultSettings();
+  settings.heading = 'Hours so far';
+  settings.headingLevel = 3;
+  const { env, readFile } = weeklyEnv(settings);
+
+  await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  assert.equal(
+    readFile(WEEKLY_NOTE),
+    `---\ntags: journal\n---\n${block(
+      `### Hours so far
+
+**Total: 3.00 h**
+
+**Days worked: 2**
+
+| Project | Hours | Share |
+| :--- | ---: | ---: |
+| Draw A Box | 2.00 h | 67% |
+| Inbox | 1.00 h | 33% |`,
+    )}\n\n# Week 51\n\nTemplate text.\n`,
+  );
+});
+
+test('an empty heading text omits the heading line', async () => {
+  const settings = createDefaultSettings();
+  settings.heading = '';
+  const { env, readFile } = weeklyEnv(settings);
+
+  await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  assert.equal(
+    readFile(WEEKLY_NOTE),
+    `---\ntags: journal\n---\n${block(
+      `**Total: 3.00 h**\n\n**Days worked: 2**\n\n| Project | Hours | Share |\n| :--- | ---: | ---: |\n| Draw A Box | 2.00 h | 67% |\n| Inbox | 1.00 h | 33% |`,
+    )}\n\n# Week 51\n\nTemplate text.\n`,
+  );
+});
+
+test('zero decimals render whole hours', async () => {
+  const settings = createDefaultSettings();
+  settings.decimals = 0;
+  const { env, readFile } = weeklyEnv(settings);
+
+  await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  const content = readFile(WEEKLY_NOTE);
+  assert.match(content, /\*\*Total: 3 h\*\*/);
+  assert.match(content, /\| Draw A Box \| 2 h \| 67% \|/);
+  assert.match(content, /\| Inbox \| 1 h \| 33% \|/);
+});
+
+test('the share column can be switched off', async () => {
+  const settings = createDefaultSettings();
+  settings.showShare = false;
+  const { env, readFile } = weeklyEnv(settings);
+
+  await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  const content = readFile(WEEKLY_NOTE);
+  assert.doesNotMatch(content, /Share/);
+  assert.match(content, /\| Project \| Hours \|\n\| :--- \| ---: \|\n\| Draw A Box \| 2\.00 h \|/);
+});
+
+test('the block goes at the end of the note when the insertion point says so', async () => {
+  const settings = createDefaultSettings();
+  settings.insertion = 'end';
+  const { env, readFile } = weeklyEnv(settings);
+
+  await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  assert.equal(
+    readFile(WEEKLY_NOTE),
+    `---\ntags: journal\n---\n# Week 51\n\nTemplate text.\n\n${block(WEEKLY_BODY)}\n`,
+  );
+});
+
+test('after frontmatter remains the default insertion point', async () => {
+  const { env, readFile } = weeklyEnv(createDefaultSettings());
+
+  await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  assert.equal(
+    readFile(WEEKLY_NOTE),
+    `---\ntags: journal\n---\n${block(WEEKLY_BODY)}\n\n# Week 51\n\nTemplate text.\n`,
+  );
+});
+
+test('each period master switch off leaves its notes untouched and reports why', async () => {
+  for (const [periodicity, note] of Object.entries(PERIOD_NOTES)) {
+    const settings = createDefaultSettings();
+    settings.periods[periodicity].enabled = false;
+
+    const { env, readFile, writes } = createEnv({
+      now: NOW,
+      cp: fivePeriodConfig({ withQuarterly: true }),
+      backups: null,
+      settings,
+      files: { [note]: 'Existing text.\n', [SNAPSHOT_PATH]: snapshot() },
+    });
+    const engine = createEngine(env);
+
+    const refreshed = await engine.refreshNote(note);
+    assert.equal(refreshed.changed, false, periodicity);
+    assert.equal(refreshed.status, 'skipped', periodicity);
+
+    const created = await engine.onNoteCreated(note);
+    assert.equal(created.changed, false, periodicity);
+    assert.equal(created.status, 'skipped', periodicity);
+
+    assert.deepEqual(writes, [], periodicity);
+    assert.equal(readFile(note), 'Existing text.\n', periodicity);
+
+    const status = await engine.status();
+    const entry = status.periods.find((period) => period.series === periodicity);
+    assert.equal(entry.configured, false, periodicity);
+    assert.equal(entry.reason, 'disabled-in-settings', periodicity);
+  }
+});
+
+test('every applicable section can be switched off independently', async () => {
+  const absent = {
+    total: /\*\*Total:/,
+    daysWorked: /Days worked:/,
+    byProject: /\| Project \|/,
+    byWeek: /\| Week \|/,
+    byMonth: /\| Month \|/,
+  };
+
+  for (const [periodicity, note] of Object.entries(PERIOD_NOTES)) {
+    const applicable = createEngine(
+      createEnv({ now: NOW, cp: fivePeriodConfig({ withQuarterly: true }) }).env,
+    ).applicableSections(periodicity);
+
+    for (const section of applicable) {
+      const settings = createDefaultSettings();
+      settings.periods[periodicity].sections[section] = false;
+
+      const { env, readFile, writes } = createEnv({
+        now: NOW,
+        cp: fivePeriodConfig({ withQuarterly: true }),
+        backups: null,
+        settings,
+        files: { [note]: '', [SNAPSHOT_PATH]: snapshot() },
+      });
+
+      await createEngine(env).refreshNote(note);
+
+      const content = readFile(note);
+      assert.equal(writes.length, 1, `${periodicity}/${section} should render`);
+      assert.doesNotMatch(content, absent[section], `${periodicity}/${section} should be absent`);
+      if (section !== 'total') {
+        assert.match(content, /\*\*Total:/, `${periodicity}/${section} keeps the total`);
+      }
+    }
+  }
+});
+
+test('a section that defaults off can be switched on', async () => {
+  const settings = createDefaultSettings();
+  settings.periods.daily.sections.daysWorked = true;
+  const { env, readFile } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    settings,
+    files: { [PERIOD_NOTES.daily]: '', [SNAPSHOT_PATH]: snapshot() },
+  });
+
+  await createEngine(env).refreshNote(PERIOD_NOTES.daily);
+
+  assert.match(readFile(PERIOD_NOTES.daily), /\*\*Days worked: 1\*\*/);
+});
+
+test('sections belonging to another period are never offered and never render', async () => {
+  const engine = createEngine(
+    createEnv({ now: NOW, cp: fivePeriodConfig({ withQuarterly: true }) }).env,
+  );
+
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'daysWorked', 'byProject']);
+  assert.deepEqual(engine.applicableSections('weekly'), ['total', 'daysWorked', 'byProject']);
+  assert.deepEqual(engine.applicableSections('monthly'), [
+    'total',
+    'daysWorked',
+    'byProject',
+    'byWeek',
+  ]);
+  assert.deepEqual(engine.applicableSections('quarterly'), [
+    'total',
+    'daysWorked',
+    'byProject',
+    'byMonth',
+  ]);
+  assert.deepEqual(engine.applicableSections('yearly'), [
+    'total',
+    'daysWorked',
+    'byProject',
+    'byMonth',
+  ]);
+  assert.deepEqual(engine.applicableSections('hourly'), []);
+
+  const settings = createDefaultSettings();
+  settings.periods.daily.sections.byWeek = true;
+  settings.periods.daily.sections.byMonth = true;
+  settings.periods.monthly.sections.byMonth = true;
+  settings.periods.quarterly.sections.byWeek = true;
+  settings.periods.yearly.sections.byWeek = true;
+
+  const files = {
+    [PERIOD_NOTES.daily]: '',
+    [PERIOD_NOTES.monthly]: '',
+    [PERIOD_NOTES.quarterly]: '',
+    [PERIOD_NOTES.yearly]: '',
+    [SNAPSHOT_PATH]: snapshot(),
+  };
+  const { env, readFile } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig({ withQuarterly: true }),
+    backups: null,
+    settings,
+    files,
+  });
+  const renderer = createEngine(env);
+
+  for (const periodicity of ['daily', 'monthly', 'quarterly', 'yearly']) {
+    await renderer.refreshNote(PERIOD_NOTES[periodicity]);
+  }
+
+  assert.doesNotMatch(readFile(PERIOD_NOTES.daily), /\| Week \||\| Month \|/);
+  assert.doesNotMatch(readFile(PERIOD_NOTES.monthly), /\| Month \|/);
+  assert.doesNotMatch(readFile(PERIOD_NOTES.quarterly), /\| Week \|/);
+  assert.doesNotMatch(readFile(PERIOD_NOTES.yearly), /\| Week \|/);
+});
+
+test('the default settings round-trip through a saved data.json unchanged', () => {
+  const defaults = createDefaultSettings();
+
+  assert.deepEqual(mergeSettings(JSON.parse(JSON.stringify(defaults))), defaults);
+  assert.deepEqual(mergeSettings({}), defaults);
+  assert.deepEqual(mergeSettings(null), defaults);
+});
+
+test('a shaped settings file survives a reload byte for byte', () => {
+  const shaped = createDefaultSettings();
+  shaped.backupsDir = '/home/person/sp-backups';
+  shaped.heading = 'Hours';
+  shaped.headingLevel = 4;
+  shaped.decimals = 1;
+  shaped.showShare = false;
+  shaped.showZeroRows = true;
+  shaped.insertion = 'end';
+  shaped.periods.daily.enabled = false;
+  shaped.periods.monthly.sections.byWeek = false;
+  shaped.periods.yearly.sections.byMonth = false;
+
+  assert.deepEqual(mergeSettings(JSON.parse(JSON.stringify(shaped))), shaped);
+});
+
+test('partial and legacy settings files merge over the defaults', () => {
+  const defaults = createDefaultSettings();
+  const merged = mergeSettings({
+    decimals: 1,
+    periods: {
+      weekly: { sections: { byProject: false } },
+      monthly: { enabled: false },
+    },
+  });
+
+  assert.equal(merged.decimals, 1);
+  assert.equal(merged.heading, defaults.heading);
+  assert.equal(merged.headingLevel, defaults.headingLevel);
+  assert.equal(merged.insertion, defaults.insertion);
+  assert.equal(merged.backupsDir, '');
+  assert.equal(merged.periods.weekly.enabled, true);
+  assert.deepEqual(merged.periods.weekly.sections, {
+    total: true,
+    daysWorked: true,
+    byProject: false,
+    byWeek: false,
+    byMonth: false,
+  });
+  assert.equal(merged.periods.monthly.enabled, false);
+  assert.deepEqual(merged.periods.monthly.sections, defaults.periods.monthly.sections);
+});
+
+test('invalid decimals, heading level and insertion fall back safely', () => {
+  for (const decimals of [-1, 3, 1.5, '1', null, NaN]) {
+    assert.equal(mergeSettings({ decimals }).decimals, 2, String(decimals));
+  }
+  for (const headingLevel of [0, 7, 2.5, '2', null]) {
+    assert.equal(mergeSettings({ headingLevel }).headingLevel, 2, String(headingLevel));
+  }
+  for (const insertion of ['middle', '', null, 7]) {
+    assert.equal(
+      mergeSettings({ insertion }).insertion,
+      'after-frontmatter',
+      String(insertion),
+    );
+  }
+
+  assert.equal(mergeSettings({ decimals: 0 }).decimals, 0);
+  assert.equal(mergeSettings({ headingLevel: 1 }).headingLevel, 1);
+  assert.equal(mergeSettings({ headingLevel: 6 }).headingLevel, 6);
+  assert.equal(mergeSettings({ insertion: 'end' }).insertion, 'end');
+});

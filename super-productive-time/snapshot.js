@@ -96,8 +96,29 @@ async function readSnapshot(env) {
   return { snapshot, reason: null, ageMs };
 }
 
-/** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */
-function formatAge(ageMs) {
+/**
+ * How many days in the snapshot carry tracked hours. Snapshot days are
+ * expected to hold only positive values; counting the positive ones keeps a
+ * hand-edited or partially synced file honest.
+ */
+function trackedDayCount(snapshot) {
+  const days = snapshot && snapshot.days;
+  if (!days || typeof days !== 'object' || Array.isArray(days)) return 0;
+
+  let count = 0;
+  for (const projects of Object.values(days)) {
+    if (!projects || typeof projects !== 'object') continue;
+    let dayMs = 0;
+    for (const value of Object.values(projects)) {
+      const ms = Number(value);
+      if (Number.isFinite(ms) && ms > 0) dayMs += ms;
+    }
+    if (dayMs > 0) count += 1;
+  }
+  return count;
+}
+
+/** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */function formatAge(ageMs) {
   if (ageMs === null || ageMs === undefined || !Number.isFinite(ageMs)) return 'age unknown';
   if (ageMs < 60 * 1000) return 'just now';
 
@@ -117,5 +138,6 @@ module.exports = {
   serialize,
   buildSnapshot,
   readSnapshot,
+  trackedDayCount,
   formatAge,
 };

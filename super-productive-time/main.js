@@ -19,9 +19,40 @@ const {
   moment,
 } = require('obsidian');
 
-const { createEngine, mergeSettings } = require('./engine.js');
+const { createEngine, mergeSettings, PERIODICITIES } = require('./engine.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
+
+const PERIOD_LABELS = {
+  daily: 'Daily notes',
+  weekly: 'Weekly notes',
+  monthly: 'Monthly notes',
+  quarterly: 'Quarterly notes',
+  yearly: 'Yearly notes',
+};
+
+const SECTION_LABELS = {
+  total: 'Total',
+  daysWorked: 'Days worked',
+  byProject: 'By project',
+  byWeek: 'By week',
+  byMonth: 'By month',
+};
+
+const SERIES_LABELS = {
+  daily: 'Daily',
+  secondDaily: 'Second daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+const SNAPSHOT_REASON_TEXT = {
+  'no-snapshot': 'no snapshot has been written yet',
+  'invalid-snapshot': 'the snapshot file could not be read',
+  'snapshot-unreadable': 'the snapshot file could not be read',
+};
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -201,26 +232,213 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    this.statusEl = null;
+    this.statusRequest = 0;
   }
 
   display() {
     const { containerEl } = this;
     containerEl.empty();
+    this.statusEl = null;
 
+    this.renderData(containerEl);
+    this.renderDisplay(containerEl);
+    this.renderPeriods(containerEl);
+
+    this.refreshStatus();
+  }
+
+  /** Saves first, then redraws the status panel so it never shows stale facts. */
+  async persist(mutate) {
+    mutate();
+    try {
+      await this.plugin.saveSettings();
+    } catch {
+      new Notice('Super Productive Time: the settings could not be saved.');
+    }
+    await this.refreshStatus();
+  }
+
+  renderData(containerEl) {
     new Setting(containerEl).setName('Data').setHeading();
 
     new Setting(containerEl)
       .setName('Backups directory')
-      .setDesc('Super Productivity backup folder. Leave empty to disable reading backups.')
+      .setDesc(
+        'Super Productivity backup folder. Leave empty to use automatic detection, which is not available yet.',
+      )
       .addText((text) =>
         text
           .setPlaceholder('/path/to/backups')
           .setValue(this.plugin.settings.backupsDir)
-          .onChange(async (value) => {
-            this.plugin.settings.backupsDir = value.trim();
-            await this.plugin.saveSettings();
-          }),
+          .onChange((value) =>
+            this.persist(() => {
+              this.plugin.settings.backupsDir = value.trim();
+            }),
+          ),
       );
+
+    this.statusEl = containerEl.createDiv();
+  }
+
+  async refreshStatus() {
+    const target = this.statusEl;
+    if (!target) return;
+    const request = (this.statusRequest += 1);
+
+    let status = null;
+    try {
+      status = await this.plugin.engine.status();
+    } catch {
+      status = null;
+    }
+    if (request !== this.statusRequest || !this.statusEl) return;
+
+    target.empty();
+
+    new Setting(target).setName('Status').setHeading();
+
+    if (!status) {
+      target.createEl('p', { text: 'The status is unavailable.' });
+      return;
+    }
+
+    const paragraph = (text) => target.createEl('p', { text });
+
+    paragraph(`Snapshot: ${status.snapshotPath}`);
+    paragraph(
+      status.available
+        ? `Snapshot age: ${status.age}`
+        : `Snapshot age: not available (${SNAPSHOT_REASON_TEXT[status.reason] || status.reason}).`,
+    );
+    paragraph(`Tracked days: ${status.trackedDays}`);
+
+    new Setting(target).setName('Periods').setHeading();
+
+    for (const period of status.periods) {
+      const label = SERIES_LABELS[period.series] || period.series;
+      paragraph(
+        period.configured
+          ? `${label}: configured`
+          : `${label}: not configured (${period.reasonText || period.reason}).`,
+      );
+    }
+  }
+
+  renderDisplay(containerEl) {
+    const settings = this.plugin.settings;
+
+    new Setting(containerEl).setName('Display').setHeading();
+
+    new Setting(containerEl)
+      .setName('Heading text')
+      .setDesc('The heading above the hours block. Leave empty to omit it.')
+      .addText((text) =>
+        text
+          .setPlaceholder('Tracked hours')
+          .setValue(settings.heading)
+          .onChange((value) =>
+            this.persist(() => {
+              settings.heading = value;
+            }),
+          ),
+      );
+
+    new Setting(containerEl).setName('Heading level').addDropdown((dropdown) => {
+      for (let level = 1; level <= 6; level += 1) {
+        dropdown.addOption(String(level), `Heading ${level}`);
+      }
+      dropdown.setValue(String(settings.headingLevel)).onChange((value) =>
+        this.persist(() => {
+          settings.headingLevel = Number(value);
+        }),
+      );
+    });
+
+    new Setting(containerEl)
+      .setName('Decimal places')
+      .setDesc('How many decimals hours are shown with.')
+      .addDropdown((dropdown) => {
+        for (const decimals of [0, 1, 2]) {
+          dropdown.addOption(String(decimals), String(decimals));
+        }
+        dropdown.setValue(String(settings.decimals)).onChange((value) =>
+          this.persist(() => {
+            settings.decimals = Number(value);
+          }),
+        );
+      });
+
+    new Setting(containerEl)
+      .setName('Show share column')
+      .setDesc('Show each project as a percentage of the period total.')
+      .addToggle((toggle) =>
+        toggle.setValue(settings.showShare !== false).onChange((value) =>
+          this.persist(() => {
+            settings.showShare = value;
+          }),
+        ),
+      );
+
+    new Setting(containerEl)
+      .setName('Show zero-value rows')
+      .setDesc('Include weeks and months that have no tracked hours.')
+      .addToggle((toggle) =>
+        toggle.setValue(settings.showZeroRows === true).onChange((value) =>
+          this.persist(() => {
+            settings.showZeroRows = value;
+          }),
+        ),
+      );
+
+    new Setting(containerEl)
+      .setName('Insertion point')
+      .setDesc('Where a new block is placed in the note.')
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption('after-frontmatter', 'After frontmatter')
+          .addOption('end', 'End of note')
+          .setValue(settings.insertion)
+          .onChange((value) =>
+            this.persist(() => {
+              settings.insertion = value;
+            }),
+          ),
+      );
+  }
+
+  renderPeriods(containerEl) {
+    const settings = this.plugin.settings;
+
+    new Setting(containerEl).setName('Per period').setHeading();
+
+    for (const periodicity of PERIODICITIES) {
+      const period = settings.periods[periodicity];
+
+      new Setting(containerEl).setName(PERIOD_LABELS[periodicity]).setHeading();
+
+      new Setting(containerEl)
+        .setName('Tracked hours block')
+        .setDesc(`Write the hours block into ${periodicity} notes.`)
+        .addToggle((toggle) =>
+          toggle.setValue(period.enabled !== false).onChange((value) =>
+            this.persist(() => {
+              period.enabled = value;
+            }),
+          ),
+        );
+
+      // The engine owns which sections a period can carry; the tab only asks.
+      for (const section of this.plugin.engine.applicableSections(periodicity)) {
+        new Setting(containerEl).setName(SECTION_LABELS[section] || section).addToggle((toggle) =>
+          toggle.setValue(period.sections[section] === true).onChange((value) =>
+            this.persist(() => {
+              period.sections[section] = value;
+            }),
+          ),
+        );
+      }
+    }
   }
 }
 
