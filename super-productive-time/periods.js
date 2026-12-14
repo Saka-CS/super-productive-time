@@ -1,0 +1,196 @@
+'use strict';
+
+// Period recognition.
+//
+// Calendar Plus owns the period configuration. Nothing here caches it: the
+// engine asks `env.calendarPlus()` for the live options on every call and
+// `env.settings()` for the plugin's own per-period switches.
+//
+// A note is a period note only when
+//   1. its path sits inside that period's configured folder, and
+//   2. its basename round-trips through that period's configured moment format.
+// The longest (most specific) matching folder wins.
+
+const { PERIODICITIES, periodSettings } = require('./settings.js');
+
+const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+
+const UNIT_BY_SERIES = {
+  daily: 'day',
+  secondDaily: 'day',
+  weekly: 'week',
+  monthly: 'month',
+  quarterly: 'quarter',
+  yearly: 'year',
+};
+
+function normalizePath(path) {
+  return String(path || '')
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\//, '')
+    .replace(/\/$/, '');
+}
+
+function normalizeFolder(folder) {
+  return normalizePath(folder).replace(/^\/+/, '').replace(/\/+$/, '');
+}
+
+function basenameOf(path) {
+  const normalized = normalizePath(path);
+  const index = normalized.lastIndexOf('/');
+  return index === -1 ? normalized : normalized.slice(index + 1);
+}
+
+function parentOf(path) {
+  const normalized = normalizePath(path);
+  const index = normalized.lastIndexOf('/');
+  return index === -1 ? '' : normalized.slice(0, index);
+}
+
+function isInsideFolder(path, folder) {
+  return path.startsWith(`${folder}/`);
+}
+
+/**
+ * Resolves the live Calendar Plus configuration into the periods this plugin
+ * may decorate. Returns both the usable periods and why the others are not.
+ */
+function resolvePeriods(cpOptions, settings) {
+  const configured = [];
+  const unconfigured = [];
+  if (!cpOptions || typeof cpOptions !== 'object') {
+    return { configured, unconfigured };
+  }
+
+  const dailyFolder = normalizeFolder((cpOptions.daily || {}).folder);
+
+  for (const series of SERIES) {
+    const raw = cpOptions[series];
+    const periodicity = series === 'secondDaily' ? 'daily' : series;
+    const format = raw && typeof raw.format === 'string' ? raw.format : '';
+    const folder = raw ? normalizeFolder(raw.folder) : '';
+    const entry = { series, periodicity, format, folder };
+
+    let reason = null;
+    if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
+    else if (!folder) reason = 'empty-folder';
+    else if (series === 'secondDaily' && folder === dailyFolder) {
+      reason = 'same-folder-as-daily';
+    } else if (!periodSettings(settings, periodicity).enabled) {
+      reason = 'disabled-in-settings';
+    }
+
+    if (reason) unconfigured.push({ ...entry, reason });
+    else configured.push(entry);
+  }
+
+  return { configured, unconfigured };
+}
+
+/** Status of every period series, for reporting and the settings panel. */
+function periodStatus(env) {
+  const cpOptions = env.calendarPlus();
+  if (!cpOptions) {
+    return SERIES.map((series) => ({
+      series,
+      periodicity: series === 'secondDaily' ? 'daily' : series,
+      configured: false,
+      reason: 'calendar-plus-missing',
+    }));
+  }
+
+  const { configured, unconfigured } = resolvePeriods(cpOptions, env.settings());
+  const bySeries = new Map();
+  for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
+  for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
+
+  return SERIES.map(
+    (series) =>
+      bySeries.get(series) || {
+        series,
+        periodicity: series === 'secondDaily' ? 'daily' : series,
+        configured: false,
+        reason: 'not-configured',
+      },
+  );
+}
+
+function rangeDays(moment, parsed, unit) {
+  const start = parsed.clone().startOf(unit);
+  const end = parsed.clone().endOf(unit);
+  const days = [];
+  const cursor = start.clone();
+  while (cursor.isSameOrBefore(end, 'day')) {
+    days.push(cursor.format('YYYY-MM-DD'));
+    cursor.add(1, 'day');
+  }
+  return days;
+}
+
+/**
+ * Recognises `path` as a period note. The result carries the seven (or
+ * month/year) day keys, because every later operation aggregates by day.
+ */
+function recognizeNote(env, path) {
+  const normalized = normalizePath(path);
+  const cpOptions = env.calendarPlus();
+  if (!cpOptions) {
+    return { recognized: false, reason: 'calendar-plus-missing' };
+  }
+
+  if (!/\.md$/i.test(normalized)) {
+    return { recognized: false, reason: 'not-a-markdown-note' };
+  }
+
+  const { configured } = resolvePeriods(cpOptions, env.settings());
+  if (configured.length === 0) {
+    return { recognized: false, reason: 'no-configured-period' };
+  }
+
+  const key = basenameOf(normalized).replace(/\.md$/i, '');
+  const candidates = configured
+    .filter((entry) => isInsideFolder(normalized, entry.folder))
+    .sort((a, b) => b.folder.length - a.folder.length || SERIES.indexOf(a.series) - SERIES.indexOf(b.series));
+
+  if (candidates.length === 0) {
+    return { recognized: false, reason: 'not-in-period-folder' };
+  }
+
+  const moment = env.moment;
+  for (const entry of candidates) {
+    if (!entry.format) continue;
+    const parsed = moment(key, entry.format, true);
+    if (!parsed.isValid() || parsed.format(entry.format) !== key) continue;
+
+    const unit = UNIT_BY_SERIES[entry.series];
+    const start = parsed.clone().startOf(unit);
+    const end = parsed.clone().endOf(unit);
+    return {
+      recognized: true,
+      series: entry.series,
+      periodicity: entry.periodicity,
+      key,
+      format: entry.format,
+      folder: entry.folder,
+      startDate: start.format('YYYY-MM-DD'),
+      endDate: end.format('YYYY-MM-DD'),
+      days: rangeDays(moment, parsed, unit),
+    };
+  }
+
+  return { recognized: false, reason: 'title-does-not-match-format' };
+}
+
+module.exports = {
+  SERIES,
+  UNIT_BY_SERIES,
+  normalizePath,
+  normalizeFolder,
+  basenameOf,
+  parentOf,
+  resolvePeriods,
+  periodStatus,
+  recognizeNote,
+};
