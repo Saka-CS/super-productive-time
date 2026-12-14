@@ -53,7 +53,7 @@ test('a monthly note is split into Sunday-start weeks clipped to the month and l
   const outcome = await createEngine(env).refreshNote(MONTHLY_NOTE);
 
   assert.equal(outcome.status, 'written');
-  assert.equal(outcome.periodicity, 'monthly');
+  assert.equal(outcome.period, 'monthly');
   assert.equal(
     readFile(MONTHLY_NOTE),
     `<!-- sp-hours:start -->
@@ -120,7 +120,7 @@ test('a quarterly note is split by short month name, omitting months without hou
 
   const outcome = await createEngine(env).refreshNote(QUARTERLY_NOTE);
 
-  assert.equal(outcome.periodicity, 'quarterly');
+  assert.equal(outcome.period, 'quarterly');
   assert.equal(
     readFile(QUARTERLY_NOTE),
     `<!-- sp-hours:start -->
@@ -162,7 +162,7 @@ test('a yearly note splits by short month name, in order, and ignores other year
 
   const outcome = await createEngine(env).refreshNote(YEARLY_NOTE);
 
-  assert.equal(outcome.periodicity, 'yearly');
+  assert.equal(outcome.period, 'yearly');
   assert.equal(
     readFile(YEARLY_NOTE),
     `<!-- sp-hours:start -->
@@ -408,7 +408,7 @@ test('a period folder nested inside another is recognised as the more specific p
 
   const outcome = await engine.onNoteCreated(note);
 
-  assert.equal(outcome.periodicity, 'monthly');
+  assert.equal(outcome.period, 'monthly');
   assert.equal(outcome.key, '2026-12');
   assert.match(readFile(note), /\| Week \| Hours \|/);
   assert.match(readFile(note), /\| Dec 13–19 \| 3\.00 h \|/);
@@ -433,11 +433,11 @@ test('a second daily series in its own folder is decorated as a daily note', asy
 
   const secondDaily = engine.periodStatus().find((entry) => entry.series === 'secondDaily');
   assert.equal(secondDaily.configured, true);
-  assert.equal(secondDaily.periodicity, 'daily');
+  assert.equal(secondDaily.period, 'daily');
 
   const outcome = await engine.onNoteCreated(note);
 
-  assert.equal(outcome.periodicity, 'daily');
+  assert.equal(outcome.period, 'daily');
   assert.equal(outcome.key, '2026-12-14');
   assert.equal(
     readFile(note),
@@ -475,7 +475,7 @@ test('a second daily series sharing the daily folder is skipped, and the note is
 
   const outcome = await engine.onNoteCreated(note);
 
-  assert.equal(outcome.periodicity, 'daily');
+  assert.equal(outcome.period, 'daily');
   assert.equal(writes.length, 1);
   assert.match(readFile(note), /\*\*Total: 2\.00 h\*\*/);
   assert.equal(readFile(note).match(/sp-hours:start/g).length, 1);

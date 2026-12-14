@@ -7,7 +7,7 @@
 // through `settings()` on the injected environment.
 
 /** The five period kinds, in Calendar Plus order. */
-const PERIODICITIES = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
 /** Section switches available to each period. */
 const SECTIONS = ['total', 'daysWorked', 'byProject', 'byWeek', 'byMonth'];
@@ -72,14 +72,14 @@ function mergeSettings(stored = {}) {
     periods: { ...defaults.periods },
   };
 
-  for (const periodicity of PERIODICITIES) {
-    const storedPeriod = stored.periods && stored.periods[periodicity];
+  for (const period of PERIODS) {
+    const storedPeriod = stored.periods && stored.periods[period];
     if (storedPeriod && typeof storedPeriod === 'object') {
-      merged.periods[periodicity] = {
-        ...defaults.periods[periodicity],
+      merged.periods[period] = {
+        ...defaults.periods[period],
         ...storedPeriod,
         sections: {
-          ...defaults.periods[periodicity].sections,
+          ...defaults.periods[period].sections,
           ...(storedPeriod.sections || {}),
         },
       };
@@ -99,9 +99,9 @@ function mergeSettings(stored = {}) {
   return merged;
 }
 
-function periodSettings(settings, periodicity) {
+function periodSettings(settings, period) {
   const periods = (settings && settings.periods) || {};
-  const value = periods[periodicity] || periods.daily || {};
+  const value = periods[period] || periods.daily || {};
   return {
     enabled: value.enabled !== false,
     sections: value.sections || {},
@@ -109,7 +109,7 @@ function periodSettings(settings, periodicity) {
 }
 
 module.exports = {
-  PERIODICITIES,
+  PERIODS,
   SECTIONS,
   createDefaultSettings,
   mergeSettings,

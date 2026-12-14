@@ -12,7 +12,7 @@
 // It is deliberately a small copy of the three pure pieces that Calendar Plus
 // does not export: the note path, the template text and its tokens.
 
-const { PERIODICITIES } = require('./settings.js');
+const { PERIODS } = require('./settings.js');
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
 const { markerState, renderBlock, applyBlock } = require('./render.js');
@@ -121,8 +121,8 @@ async function refreshSnapshotIfDesktop(env) {
 /**
  * Read-only plan for the backfill modal.
  *
- * One row per periodicity that has tracked hours. Rows carry
- * `{periodicity, label, configured, reason, reasonText, create, modify,
+ * One row per period that has tracked hours. Rows carry
+ * `{period, label, configured, reason, reasonText, create, modify,
  * skip, createMode, templateConfigured, notes}`; `notes` is the per-key
  * detail used by execution. Unconfigured periods appear with zero counts and
  * a human-readable reason; they can never be selected.
@@ -161,9 +161,9 @@ async function planBackfill(env) {
       periods.periodStatus(env).map((entry) => [entry.series, entry]),
     );
 
-    for (const periodicity of PERIODICITIES) {
-      const status = statusBySeries.get(periodicity);
-      const options = cpOptions && cpOptions[periodicity];
+    for (const period of PERIODS) {
+      const status = statusBySeries.get(period);
+      const options = cpOptions && cpOptions[period];
       const hasOptions = Boolean(options && typeof options === 'object');
       const configured = Boolean(
         status &&
@@ -174,8 +174,8 @@ async function planBackfill(env) {
       );
 
       const row = {
-        periodicity,
-        label: LABELS[periodicity],
+        period,
+        label: LABELS[period],
         configured,
         reason: null,
         reasonText: null,
@@ -285,7 +285,7 @@ function dayOfWeekValue(moment, name) {
  * {{date±N unit:FORMAT}}, {{yesterday}}, {{tomorrow}} (daily), and
  * {{monday:FORMAT}}…{{sunday:FORMAT}} (weekly).
  */
-function applyTemplateTokens(contents, periodicity, date, format, moment, now) {
+function applyTemplateTokens(contents, period, date, format, moment, now) {
   const filename = date.format(format);
   let result = String(contents);
 
@@ -317,7 +317,7 @@ function applyTemplateTokens(contents, periodicity, date, format, moment, now) {
   result = result.replace(/{{\s*time\s*}}/gi, now.format('HH:mm'));
   result = result.replace(/{{\s*title\s*}}/gi, filename);
 
-  if (periodicity === 'daily') {
+  if (period === 'daily') {
     result = result.replace(
       /{{\s*yesterday\s*}}/gi,
       date.clone().subtract(1, 'day').format(format),
@@ -328,7 +328,7 @@ function applyTemplateTokens(contents, periodicity, date, format, moment, now) {
     );
   }
 
-  if (periodicity === 'weekly') {
+  if (period === 'weekly') {
     result = result.replace(
       /{{\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s*:(.*?)}}/gi,
       (_match, dayOfWeek, momentFormat) =>
@@ -373,7 +373,7 @@ function contentForCreate(
   mode,
   templateContents,
   insertion,
-  periodicity,
+  period,
   date,
   format,
   moment,
@@ -383,7 +383,7 @@ function contentForCreate(
 
   const resolved = applyTemplateTokens(
     templateContents,
-    periodicity,
+    period,
     date,
     format,
     moment,
@@ -396,7 +396,7 @@ function contentForCreate(
 /**
  * Writes the selected rows.
  *
- * @param {Array<{periodicity: string, createMode?: 'template'|'block-only'}>} selection
+ * @param {Array<{period: string, createMode?: 'template'|'block-only'}>} selection
  * @returns {Promise<{created: number, modified: number, skipped: number,
  *   failed: number, periods: object[], errors: object[], snapshot: object|null,
  *   notice: string}>}
@@ -420,12 +420,12 @@ async function executeBackfill(env, selection) {
       ? selection.periods
       : [];
   for (const item of requested) {
-    if (!item || !PERIODICITIES.includes(item.periodicity)) continue;
+    if (!item || !PERIODS.includes(item.period)) continue;
     const mode =
       item.createMode === 'template' || item.createMode === 'block-only'
         ? item.createMode
         : null;
-    selected.set(item.periodicity, mode);
+    selected.set(item.period, mode);
   }
 
   if (selected.size === 0) {
@@ -449,14 +449,14 @@ async function executeBackfill(env, selection) {
     const now = env.now();
 
     for (const row of plan.rows) {
-      if (!row.configured || !selected.has(row.periodicity)) continue;
+      if (!row.configured || !selected.has(row.period)) continue;
 
-      const options = cpOptions && cpOptions[row.periodicity];
+      const options = cpOptions && cpOptions[row.period];
       if (!options || typeof options.format !== 'string' || !options.format) continue;
 
-      const mode = selected.get(row.periodicity) || row.createMode;
+      const mode = selected.get(row.period) || row.createMode;
       const periodResult = {
-        periodicity: row.periodicity,
+        period: row.period,
         created: 0,
         modified: 0,
         skipped: 0,
@@ -492,7 +492,7 @@ async function executeBackfill(env, selection) {
               mode,
               templateContents,
               insertion,
-              row.periodicity,
+              row.period,
               date,
               options.format,
               env.moment,

@@ -274,7 +274,7 @@ async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes
     lastNotice: () => harness.notices[harness.notices.length - 1],
     clearNotices: () => harness.notices.splice(0),
     mdFiles: (folder) => markdownUnder(vaultRoot, folder),
-    periodPath: (periodicity, key = KEYS[periodicity]) => `${FOLDER[periodicity]}/${key}.md`,
+    periodPath: (period, key = KEYS[period]) => `${FOLDER[period]}/${key}.md`,
     command: (id) => plugin.commands.find((command) => command.id === id),
     calendarPlusOptions: fixture.calendarPlusOptions(),
     addBackup(variant) {
@@ -290,10 +290,10 @@ async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes
 }
 
 /** Creates a period note the way Calendar Plus would: template content, then the create event. */
-async function createPeriodNote(ctx, periodicity, key = KEYS[periodicity]) {
-  const options = ctx.calendarPlusOptions[periodicity];
-  const templateText = fixture.noteContentFor(periodicity, '2026-12-14', options.format);
-  const vaultPath = ctx.periodPath(periodicity, key);
+async function createPeriodNote(ctx, period, key = KEYS[period]) {
+  const options = ctx.calendarPlusOptions[period];
+  const templateText = fixture.noteContentFor(period, '2026-12-14', options.format);
+  const vaultPath = ctx.periodPath(period, key);
   await ctx.harness.vault.create(vaultPath, templateText);
   return { vaultPath, preDecoration: templateText, text: ctx.read(vaultPath) };
 }
@@ -348,12 +348,12 @@ async function scenarioA(runRoot) {
 
   const created = {};
 
-  for (const periodicity of PERIODS) {
-    const expectedPeriod = expected.periodsA[periodicity];
+  for (const period of PERIODS) {
+    const expectedPeriod = expected.periodsA[period];
 
-    await check(`the ${periodicity} note (${expectedPeriod.key}) gets the hand-computed block`, async () => {
-      const note = await createPeriodNote(ctx, periodicity);
-      created[periodicity] = note;
+    await check(`the ${period} note (${expectedPeriod.key}) gets the hand-computed block`, async () => {
+      const note = await createPeriodNote(ctx, period);
+      created[period] = note;
 
       const body = expectedPeriod.body;
       const outside = parts(note.text);
@@ -368,7 +368,7 @@ async function scenarioA(runRoot) {
   }
 
   await check('each period carries only its own sections', () => {
-    const has = (periodicity, needle) => created[periodicity].text.includes(needle);
+    const has = (period, needle) => created[period].text.includes(needle);
     assert.equal(has('daily', '**Days worked:'), false, 'daily has no days-worked row');
     assert.equal(has('daily', '| Week |'), false);
     assert.equal(has('daily', '| Month |'), false);
@@ -407,7 +407,7 @@ async function scenarioA(runRoot) {
   });
 
   facts.scenarioA = Object.fromEntries(
-    PERIODS.map((periodicity) => [periodicity, expected.periodsA[periodicity].totalHours]),
+    PERIODS.map((period) => [period, expected.periodsA[period].totalHours]),
   );
 
   return ctx;
@@ -522,7 +522,7 @@ async function scenarioC(runRoot) {
     facts.scenarioC = { promised: plan.totals, summary: plan.summary };
 
     const byPeriod = Object.fromEntries(
-      plan.rows.map((row) => [row.periodicity, { create: row.create, modify: row.modify, skip: row.skip }]),
+      plan.rows.map((row) => [row.period, { create: row.create, modify: row.modify, skip: row.skip }]),
     );
     assert.deepEqual(byPeriod, {
       daily: { create: 5, modify: 1, skip: 0 },
@@ -595,8 +595,8 @@ async function scenarioC(runRoot) {
     const before = treeHash(ctx.vaultRoot, folders);
     ctx.clearNotices();
     const result = await ctx.plugin.engine.executeBackfill([
-      { periodicity: 'daily', createMode: 'template' },
-      { periodicity: 'monthly', createMode: 'block-only' },
+      { period: 'daily', createMode: 'template' },
+      { period: 'monthly', createMode: 'block-only' },
     ]);
     assert.equal(
       result.notice,
@@ -612,7 +612,7 @@ async function scenarioC(runRoot) {
 
     const rest = plan.rows
       .filter((row) => row.configured)
-      .map((row) => ({ periodicity: row.periodicity, createMode: row.createMode }));
+      .map((row) => ({ period: row.period, createMode: row.createMode }));
     ctx.clearNotices();
     const filled = await ctx.plugin.engine.executeBackfill(rest);
     assert.equal(
@@ -631,8 +631,8 @@ async function scenarioC(runRoot) {
   });
 }
 
-function ctx_path(periodicity, key) {
-  return `${FOLDER[periodicity]}/${key}.md`;
+function ctx_path(period, key) {
+  return `${FOLDER[period]}/${key}.md`;
 }
 
 // ---------------------------------------------------------------------------
@@ -649,7 +649,7 @@ async function scenarioD(runRoot) {
     const plan = await ctx.plugin.engine.planBackfill();
     const selection = plan.rows
       .filter((row) => row.configured)
-      .map((row) => ({ periodicity: row.periodicity, createMode: row.createMode }));
+      .map((row) => ({ period: row.period, createMode: row.createMode }));
     const result = await ctx.plugin.engine.executeBackfill(selection);
     assert.equal(result.created, 15);
     assert.equal(ctx.mdFiles().filter((file) => PERIODS.some((p) => file.startsWith(`${FOLDER[p]}/`))).length, 15);

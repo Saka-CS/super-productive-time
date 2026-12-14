@@ -23,7 +23,7 @@ function emptyOutcome(action) {
   return {
     action,
     status: 'skipped',
-    periodicity: null,
+    period: null,
     key: null,
     changed: false,
     snapshot: null,
@@ -98,7 +98,7 @@ async function decorateNote(env, path, action, prepared = null) {
       return outcome;
     }
 
-    outcome.periodicity = recognition.periodicity;
+    outcome.period = recognition.period;
     outcome.key = recognition.key;
 
     // Desktop rebuilds before every render; mobile has no capability and uses

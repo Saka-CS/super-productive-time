@@ -160,9 +160,9 @@ test('after frontmatter remains the default insertion point', async () => {
 });
 
 test('each period master switch off leaves its notes untouched and reports why', async () => {
-  for (const [periodicity, note] of Object.entries(PERIOD_NOTES)) {
+  for (const [period, note] of Object.entries(PERIOD_NOTES)) {
     const settings = createDefaultSettings();
-    settings.periods[periodicity].enabled = false;
+    settings.periods[period].enabled = false;
 
     const { env, readFile, writes } = createEnv({
       now: NOW,
@@ -174,20 +174,20 @@ test('each period master switch off leaves its notes untouched and reports why',
     const engine = createEngine(env);
 
     const refreshed = await engine.refreshNote(note);
-    assert.equal(refreshed.changed, false, periodicity);
-    assert.equal(refreshed.status, 'skipped', periodicity);
+    assert.equal(refreshed.changed, false, period);
+    assert.equal(refreshed.status, 'skipped', period);
 
     const created = await engine.onNoteCreated(note);
-    assert.equal(created.changed, false, periodicity);
-    assert.equal(created.status, 'skipped', periodicity);
+    assert.equal(created.changed, false, period);
+    assert.equal(created.status, 'skipped', period);
 
-    assert.deepEqual(writes, [], periodicity);
-    assert.equal(readFile(note), 'Existing text.\n', periodicity);
+    assert.deepEqual(writes, [], period);
+    assert.equal(readFile(note), 'Existing text.\n', period);
 
     const status = await engine.status();
-    const entry = status.periods.find((period) => period.series === periodicity);
-    assert.equal(entry.configured, false, periodicity);
-    assert.equal(entry.reason, 'disabled-in-settings', periodicity);
+    const entry = status.periods.find((candidate) => candidate.series === period);
+    assert.equal(entry.configured, false, period);
+    assert.equal(entry.reason, 'disabled-in-settings', period);
   }
 });
 
@@ -200,14 +200,14 @@ test('every applicable section can be switched off independently', async () => {
     byMonth: /\| Month \|/,
   };
 
-  for (const [periodicity, note] of Object.entries(PERIOD_NOTES)) {
+  for (const [period, note] of Object.entries(PERIOD_NOTES)) {
     const applicable = createEngine(
       createEnv({ now: NOW, cp: fivePeriodConfig({ withQuarterly: true }) }).env,
-    ).applicableSections(periodicity);
+    ).applicableSections(period);
 
     for (const section of applicable) {
       const settings = createDefaultSettings();
-      settings.periods[periodicity].sections[section] = false;
+      settings.periods[period].sections[section] = false;
 
       const { env, readFile, writes } = createEnv({
         now: NOW,
@@ -220,10 +220,10 @@ test('every applicable section can be switched off independently', async () => {
       await createEngine(env).refreshNote(note);
 
       const content = readFile(note);
-      assert.equal(writes.length, 1, `${periodicity}/${section} should render`);
-      assert.doesNotMatch(content, absent[section], `${periodicity}/${section} should be absent`);
+      assert.equal(writes.length, 1, `${period}/${section} should render`);
+      assert.doesNotMatch(content, absent[section], `${period}/${section} should be absent`);
       if (section !== 'total') {
-        assert.match(content, /\*\*Total:/, `${periodicity}/${section} keeps the total`);
+        assert.match(content, /\*\*Total:/, `${period}/${section} keeps the total`);
       }
     }
   }
@@ -295,8 +295,8 @@ test('sections belonging to another period are never offered and never render', 
   });
   const renderer = createEngine(env);
 
-  for (const periodicity of ['daily', 'monthly', 'quarterly', 'yearly']) {
-    await renderer.refreshNote(PERIOD_NOTES[periodicity]);
+  for (const period of ['daily', 'monthly', 'quarterly', 'yearly']) {
+    await renderer.refreshNote(PERIOD_NOTES[period]);
   }
 
   assert.doesNotMatch(readFile(PERIOD_NOTES.daily), /\| Week \||\| Month \|/);

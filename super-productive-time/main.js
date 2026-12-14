@@ -20,7 +20,7 @@ const {
   moment,
 } = require('obsidian');
 
-const { createEngine, mergeSettings, PERIODICITIES } = require('./engine.js');
+const { createEngine, mergeSettings, PERIODS } = require('./engine.js');
 const { backupsCapability } = require('./platform.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
@@ -610,28 +610,28 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName('Per period').setHeading();
 
-    for (const periodicity of PERIODICITIES) {
-      const period = settings.periods[periodicity];
+    for (const period of PERIODS) {
+      const config = settings.periods[period];
 
-      new Setting(containerEl).setName(PERIOD_LABELS[periodicity]).setHeading();
+      new Setting(containerEl).setName(PERIOD_LABELS[period]).setHeading();
 
       new Setting(containerEl)
         .setName('Tracked hours block')
-        .setDesc(`Write the hours block into ${periodicity} notes.`)
+        .setDesc(`Write the hours block into ${period} notes.`)
         .addToggle((toggle) =>
-          toggle.setValue(period.enabled !== false).onChange((value) =>
+          toggle.setValue(config.enabled !== false).onChange((value) =>
             this.persist(() => {
-              period.enabled = value;
+              config.enabled = value;
             }),
           ),
         );
 
       // The engine owns which sections a period can carry; the tab only asks.
-      for (const section of this.plugin.engine.applicableSections(periodicity)) {
+      for (const section of this.plugin.engine.applicableSections(period)) {
         new Setting(containerEl).setName(SECTION_LABELS[section] || section).addToggle((toggle) =>
-          toggle.setValue(period.sections[section] === true).onChange((value) =>
+          toggle.setValue(config.sections[section] === true).onChange((value) =>
             this.persist(() => {
-              period.sections[section] = value;
+              config.sections[section] = value;
             }),
           ),
         );
@@ -663,7 +663,7 @@ class BackfillModal extends Modal {
         checked: row.configured === true,
         createMode: row.createMode || 'block-only',
       };
-      this.rows.set(row.periodicity, state);
+      this.rows.set(row.period, state);
 
       const setting = new Setting(contentEl)
         .setName(row.label)
@@ -699,10 +699,10 @@ class BackfillModal extends Modal {
             const selection = [];
             for (const row of this.plan.rows) {
               if (!row.configured) continue;
-              const state = this.rows.get(row.periodicity);
+              const state = this.rows.get(row.period);
               if (!state || !state.checked) continue;
               selection.push({
-                periodicity: row.periodicity,
+                period: row.period,
                 createMode: state.createMode,
               });
             }

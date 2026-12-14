@@ -11,7 +11,7 @@
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
 
-const { PERIODICITIES, periodSettings } = require('./settings.js');
+const { PERIODS, periodSettings } = require('./settings.js');
 
 const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -68,17 +68,17 @@ function resolvePeriods(cpOptions, settings) {
 
   for (const series of SERIES) {
     const raw = cpOptions[series];
-    const periodicity = series === 'secondDaily' ? 'daily' : series;
+    const period = series === 'secondDaily' ? 'daily' : series;
     const format = raw && typeof raw.format === 'string' ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
-    const entry = { series, periodicity, format, folder };
+    const entry = { series, period, format, folder };
 
     let reason = null;
     if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
     else if (!folder) reason = 'empty-folder';
     else if (series === 'secondDaily' && folder === dailyFolder) {
       reason = 'same-folder-as-daily';
-    } else if (!periodSettings(settings, periodicity).enabled) {
+    } else if (!periodSettings(settings, period).enabled) {
       reason = 'disabled-in-settings';
     }
 
@@ -112,7 +112,7 @@ function periodStatus(env) {
     return SERIES.map((series) =>
       withReasonText({
         series,
-        periodicity: series === 'secondDaily' ? 'daily' : series,
+        period: series === 'secondDaily' ? 'daily' : series,
         configured: false,
         reason: 'calendar-plus-missing',
       }),
@@ -128,7 +128,7 @@ function periodStatus(env) {
     withReasonText(
       bySeries.get(series) || {
         series,
-        periodicity: series === 'secondDaily' ? 'daily' : series,
+        period: series === 'secondDaily' ? 'daily' : series,
         configured: false,
         reason: 'not-configured',
       },
@@ -189,7 +189,7 @@ function recognizeNote(env, path) {
     return {
       recognized: true,
       series: entry.series,
-      periodicity: entry.periodicity,
+      period: entry.period,
       key,
       format: entry.format,
       folder: entry.folder,

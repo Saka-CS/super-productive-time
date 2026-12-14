@@ -99,15 +99,15 @@ test('mobile creating a note in each of the five periods writes the markers and 
   delete env.backups;
   const engine = createEngine(env);
 
-  for (const [periodicity, path] of Object.entries(PERIOD_NOTES)) {
+  for (const [period, path] of Object.entries(PERIOD_NOTES)) {
     const outcome = await engine.onNoteCreated(path);
 
-    assert.equal(outcome.status, 'written', periodicity);
-    assert.equal(outcome.periodicity, periodicity);
-    assert.match(outcome.notice, /no hours snapshot available/, periodicity);
-    assert.equal(readFile(path), `${NO_TIME_BLOCK}\n`, periodicity);
-    assert.match(readFile(path), /<!-- sp-hours:start -->/, periodicity);
-    assert.match(readFile(path), /No tracked time\./, periodicity);
+    assert.equal(outcome.status, 'written', period);
+    assert.equal(outcome.period, period);
+    assert.match(outcome.notice, /no hours snapshot available/, period);
+    assert.equal(readFile(path), `${NO_TIME_BLOCK}\n`, period);
+    assert.match(readFile(path), /<!-- sp-hours:start -->/, period);
+    assert.match(readFile(path), /No tracked time\./, period);
   }
 
   assert.deepEqual(
@@ -137,21 +137,21 @@ test('given the same snapshot, mobile and desktop render byte-identical blocks i
   const desktopEngine = createEngine(desktop.env);
   const mobileEngine = createEngine(mobile.env);
 
-  for (const [periodicity, path] of Object.entries(PERIOD_NOTES)) {
+  for (const [period, path] of Object.entries(PERIOD_NOTES)) {
     const onDesktop = await desktopEngine.onNoteCreated(path);
     const onMobile = await mobileEngine.onNoteCreated(path);
 
-    assert.equal(onDesktop.status, 'written', periodicity);
-    assert.equal(onMobile.status, 'written', periodicity);
-    assert.equal(mobile.readFile(path), desktop.readFile(path), periodicity);
+    assert.equal(onDesktop.status, 'written', period);
+    assert.equal(onMobile.status, 'written', period);
+    assert.equal(mobile.readFile(path), desktop.readFile(path), period);
 
     const content = mobile.readFile(path);
-    assert.match(content, /<!-- sp-hours:start -->/, periodicity);
-    assert.match(content, /\*\*Total:/, periodicity);
+    assert.match(content, /<!-- sp-hours:start -->/, period);
+    assert.match(content, /\*\*Total:/, period);
     assert.notEqual(
       content,
       `---\ntags: journal\n---\n${NO_TIME_BLOCK}\n`,
-      periodicity,
+      period,
     );
   }
 

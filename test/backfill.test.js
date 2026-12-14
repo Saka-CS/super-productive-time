@@ -76,8 +76,8 @@ const MONTHLY_BODY = `**Total: 2.00 h**
 
 function selectionFrom(plan, only = null) {
   return plan.rows
-    .filter((row) => row.configured && (!only || only.includes(row.periodicity)))
-    .map((row) => ({ periodicity: row.periodicity, createMode: row.createMode }));
+    .filter((row) => row.configured && (!only || only.includes(row.period)))
+    .map((row) => ({ period: row.period, createMode: row.createMode }));
 }
 
 test('the plan counts missing notes, marker-less notes and existing blocks per period', async () => {
@@ -96,11 +96,11 @@ test('the plan counts missing notes, marker-less notes and existing blocks per p
   const plan = await createEngine(env).planBackfill();
 
   assert.deepEqual(
-    plan.rows.map((row) => row.periodicity),
+    plan.rows.map((row) => row.period),
     ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'],
   );
 
-  const byPeriod = new Map(plan.rows.map((row) => [row.periodicity, row]));
+  const byPeriod = new Map(plan.rows.map((row) => [row.period, row]));
   assert.deepEqual(
     { create: byPeriod.get('daily').create, modify: byPeriod.get('daily').modify, skip: byPeriod.get('daily').skip },
     { create: 1, modify: 1, skip: 0 },
@@ -154,7 +154,7 @@ test('unconfigured periods are present but disabled with a reason and write noth
   const engine = createEngine(env);
 
   const plan = await engine.planBackfill();
-  const daily = plan.rows.find((row) => row.periodicity === 'daily');
+  const daily = plan.rows.find((row) => row.period === 'daily');
   assert.equal(daily.configured, false);
   assert.match(daily.reasonText, /disabled in Calendar Plus/);
   assert.equal(daily.create, 0);
@@ -162,7 +162,7 @@ test('unconfigured periods are present but disabled with a reason and write noth
 
   // Even a selection that names an unconfigured period cannot write it.
   const result = await engine.executeBackfill(
-    plan.rows.map((row) => ({ periodicity: row.periodicity, createMode: row.createMode })),
+    plan.rows.map((row) => ({ period: row.period, createMode: row.createMode })),
   );
 
   assert.equal(result.created, 2);
@@ -184,12 +184,12 @@ test('with Calendar Plus missing every row is disabled and nothing is created', 
   const plan = await engine.planBackfill();
   assert.equal(plan.rows.length, 5);
   for (const row of plan.rows) {
-    assert.equal(row.configured, false, row.periodicity);
+    assert.equal(row.configured, false, row.period);
     assert.match(row.reasonText, /Calendar Plus is not installed or enabled/);
   }
 
   const result = await engine.executeBackfill(
-    plan.rows.map((row) => ({ periodicity: row.periodicity, createMode: 'block-only' })),
+    plan.rows.map((row) => ({ period: row.period, createMode: 'block-only' })),
   );
 
   assert.equal(result.created, 0);
@@ -294,7 +294,7 @@ test('an existing note without markers keeps every original byte when the block 
     },
   });
 
-  await createEngine(env).executeBackfill([{ periodicity: 'daily', createMode: 'block-only' }]);
+  await createEngine(env).executeBackfill([{ period: 'daily', createMode: 'block-only' }]);
 
   const expected =
     '---\ntags: journal\n---\n' + block(DAILY_BODY) + '\n\n# Friday\n\nWrote this after lunch.  \n\nLast line without newline';
@@ -321,7 +321,7 @@ test('end insertion appends without trimming original bytes', async () => {
     },
   });
 
-  await createEngine(env).executeBackfill([{ periodicity: 'daily', createMode: 'block-only' }]);
+  await createEngine(env).executeBackfill([{ period: 'daily', createMode: 'block-only' }]);
 
   assert.equal(readFile(DAILY_NOTE), `${original}\n${block(DAILY_BODY)}\n`);
 });
@@ -345,7 +345,7 @@ Started {{time}}; yesterday {{yesterday}}; tomorrow {{tomorrow}}; minus {{date-1
   });
 
   const result = await createEngine(env).executeBackfill([
-    { periodicity: 'daily', createMode: 'template' },
+    { period: 'daily', createMode: 'template' },
   ]);
 
   assert.equal(result.created, 1);
@@ -371,7 +371,7 @@ Monday {{monday:YYYY-MM-DD}}, Sunday {{sunday:YYYY-MM-DD}}, plus {{date+1d}}.
   });
 
   const result = await createEngine(env).executeBackfill([
-    { periodicity: 'weekly', createMode: 'template' },
+    { period: 'weekly', createMode: 'template' },
   ]);
 
   assert.equal(result.created, 1);
@@ -390,7 +390,7 @@ test('block-only notes contain nothing but the block and a newline', async () =>
   });
 
   await createEngine(env).executeBackfill([
-    { periodicity: 'monthly', createMode: 'block-only' },
+    { period: 'monthly', createMode: 'block-only' },
   ]);
 
   assert.equal(readFile(MONTHLY_DECEMBER), `${block(MONTHLY_BODY)}\n`);
@@ -406,7 +406,7 @@ test('creating a note creates every missing parent folder, root first', async ()
   });
 
   await createEngine(env).executeBackfill([
-    { periodicity: 'monthly', createMode: 'block-only' },
+    { period: 'monthly', createMode: 'block-only' },
   ]);
 
   assert.ok(createdFolders.has('99 - Meta'));
@@ -464,7 +464,7 @@ test('a write failure is reported per note without aborting the rest', async () 
   };
 
   const result = await createEngine(env).executeBackfill([
-    { periodicity: 'monthly', createMode: 'block-only' },
+    { period: 'monthly', createMode: 'block-only' },
   ]);
 
   assert.equal(result.failed, 1);
