@@ -64,17 +64,15 @@ test('the snapshot counts leaf tasks once across every store and attributes time
   const { env, readFile, createdFolders } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
     backups: {
-      // Deliberately unordered, with a manual export and a non-JSON file that
-      // do not match the automatic-backup filename pattern.
+      // Deliberately unordered, with a non-JSON file beside the backups.
       '2026-12-14_092955.json': older,
       '2026-12-14_100000.json': newest,
-      'sp-backup-2026-12-15.json': { days: { '2026-12-15': { Wrong: 1 } } },
       'notes.txt': 'not a backup',
     },
   });
   const engine = createEngine(env);
 
-  const result = await engine.buildSnapshot();
+  const result = await engine.rebuildSnapshot();
 
   assert.equal(result.ok, true);
   assert.equal(result.reason, null);
@@ -106,7 +104,7 @@ test('a malformed newest backup falls back to the newest readable one', async ()
     },
   });
 
-  const result = await createEngine(env).buildSnapshot();
+  const result = await createEngine(env).rebuildSnapshot();
 
   assert.equal(result.ok, true);
   assert.equal(parseSnapshot(readFile).sourceBackup, '2026-12-14_090000.json');
@@ -124,7 +122,7 @@ test('unreadable backups leave an existing snapshot untouched and report why', a
     backups: { '2026-12-14_100000.json': '{ broken' },
   });
 
-  const result = await createEngine(env).buildSnapshot();
+  const result = await createEngine(env).rebuildSnapshot();
 
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'no-readable-backup');
@@ -138,7 +136,7 @@ test('without a filesystem capability no snapshot is built (mobile)', async () =
     backups: null,
   });
 
-  const result = await createEngine(env).buildSnapshot();
+  const result = await createEngine(env).rebuildSnapshot();
 
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'no-filesystem');

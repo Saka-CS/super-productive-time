@@ -20,7 +20,7 @@ test('recognises a weekly note in the configured weekly folder and knows its sev
   );
 
   assert.equal(result.recognized, true);
-  assert.equal(result.periodicity, 'weekly');
+  assert.equal(result.period, 'weekly');
   assert.equal(result.key, '2026-W51');
   assert.deepEqual(result.days, [
     '2026-12-13',
@@ -72,6 +72,35 @@ test('notes outside every period folder or with unparseable titles are not perio
   );
 });
 
+test('a weekly format mixing week and month tokens is read the way Calendar Plus reads it', () => {
+  const cp = weeklyOnlyConfig();
+  cp.weekly.format = 'YYYY-MM-[W]ww';
+  const { env } = createEnv({ cp });
+
+  const result = createEngine(env).recognizeNote(
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-12-W51.md',
+  );
+
+  assert.equal(result.recognized, true);
+  assert.equal(result.key, '2026-12-W51');
+  assert.equal(result.startDate, '2026-12-13');
+  assert.equal(result.endDate, '2026-12-19');
+});
+
+test('a weekly format containing a slash is parsed from its last segment', () => {
+  const cp = weeklyOnlyConfig();
+  cp.weekly.format = '2026/gggg-[W]ww';
+  const { env } = createEnv({ cp });
+
+  const result = createEngine(env).recognizeNote(
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md',
+  );
+
+  assert.equal(result.recognized, true);
+  assert.equal(result.key, '2026-W51');
+  assert.equal(result.startDate, '2026-12-13');
+});
+
 test('the longest matching folder wins when period folders are nested', () => {
   const cp = fivePeriodConfig();
   cp.monthly.folder = `${WEEKLY_FOLDER}/Monthly`;
@@ -82,7 +111,7 @@ test('the longest matching folder wins when period folders are nested', () => {
     `99 - Meta/01 - Periodic Notes/Weekly/Monthly/2026-12.md`,
   );
   assert.equal(monthly.recognized, true);
-  assert.equal(monthly.periodicity, 'monthly');
+  assert.equal(monthly.period, 'monthly');
   assert.equal(monthly.key, '2026-12');
   assert.equal(monthly.days.length, 31);
   assert.equal(monthly.days[0], '2026-12-01');
@@ -92,7 +121,7 @@ test('the longest matching folder wins when period folders are nested', () => {
     '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md',
   );
   assert.equal(weekly.recognized, true);
-  assert.equal(weekly.periodicity, 'weekly');
+  assert.equal(weekly.period, 'weekly');
 });
 
 test('unconfigured periods are reported with their reason and never decorate notes', () => {
@@ -172,10 +201,10 @@ test('all five configured periods are recognised with their own keys and spans',
     ['99 - Meta/01 - Periodic Notes/Yearly/2026.md', 'yearly', '2026', '2026-12-31'],
   ];
 
-  for (const [path, periodicity, key, lastDay] of cases) {
+  for (const [path, period, key, lastDay] of cases) {
     const result = engine.recognizeNote(path);
     assert.equal(result.recognized, true, path);
-    assert.equal(result.periodicity, periodicity);
+    assert.equal(result.period, period);
     assert.equal(result.key, key);
     assert.equal(result.days[result.days.length - 1], lastDay);
   }

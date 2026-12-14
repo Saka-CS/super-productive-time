@@ -328,7 +328,7 @@ function weeklyTemplateText() {
 }
 
 /** Calendar Plus' token expansion, for simulating the notes it creates. */
-function resolveTemplate(text, periodicity, date, format) {
+function resolveTemplate(text, period, date, format) {
   const parsed = moment(date, 'YYYY-MM-DD', true);
   const now = moment(CLOCK);
   let result = String(text);
@@ -352,12 +352,12 @@ function resolveTemplate(text, periodicity, date, format) {
   result = result.replace(/{{\s*time\s*}}/gi, now.format('HH:mm'));
   result = result.replace(/{{\s*title\s*}}/gi, parsed.format(format));
 
-  if (periodicity === 'daily') {
+  if (period === 'daily') {
     result = result.replace(/{{\s*yesterday\s*}}/gi, parsed.clone().subtract(1, 'day').format(format));
     result = result.replace(/{{\s*tomorrow\s*}}/gi, parsed.clone().add(1, 'day').format(format));
   }
 
-  if (periodicity === 'weekly') {
+  if (period === 'weekly') {
     result = result.replace(
       /{{\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s*:(.*?)}}/gi,
       (match, dayName, momentFormat) => {
@@ -373,9 +373,9 @@ function resolveTemplate(text, periodicity, date, format) {
 }
 
 /** The note content Calendar Plus would create for a period, before decoration. */
-function noteContentFor(periodicity, date, format) {
-  if (periodicity === 'daily') return resolveTemplate(dailyTemplateText(), 'daily', date, format);
-  if (periodicity === 'weekly') return resolveTemplate(weeklyTemplateText(), 'weekly', date, format);
+function noteContentFor(period, date, format) {
+  if (period === 'daily') return resolveTemplate(dailyTemplateText(), 'daily', date, format);
+  if (period === 'weekly') return resolveTemplate(weeklyTemplateText(), 'weekly', date, format);
   return '';
 }
 

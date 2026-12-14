@@ -70,34 +70,32 @@ test('filesystem access is gated by Platform.isDesktopApp in the adapter and the
   const main = read('main.js');
   assert.match(main, /Platform\.isDesktopApp/, 'the adapter must ask Obsidian about the platform');
   assert.match(main, /require\('\.\/platform\.js'\)/, 'the adapter must use the shared gate');
-  assert.match(main, /backupsCapability\(/, 'the adapter must go through the gate');
+  assert.match(main, /desktopOnly\(/, 'the adapter must go through the gate');
+  assert.doesNotMatch(main, /backupCapability/, 'the adapter must not resolve a backups capability');
+  assert.doesNotMatch(
+    main,
+    /\n\s*backups:\s*\(\)\s*=>/,
+    'the environment supplies discovery, not a pre-bound backups capability',
+  );
   assert.ok(
     main.indexOf('Platform.isDesktopApp') < main.indexOf('window.require'),
     'the desktop check must come before any filesystem access',
   );
 
-  const { backupsCapability } = require(path.join(PLUGIN_DIR, 'platform.js'));
+  const { desktopOnly } = require(path.join(PLUGIN_DIR, 'platform.js'));
 
   let opened = 0;
-  const openFilesystem = (directory) => {
+  const create = () => {
     opened += 1;
-    return { directory, list: async () => [], read: async () => '' };
+    return { kind: 'capability' };
   };
 
-  assert.equal(
-    backupsCapability({ isDesktop: false, directory: '/home/person/backups', openFilesystem }),
-    null,
-  );
+  assert.equal(desktopOnly({ isDesktop: false, create }), null);
   assert.equal(opened, 0, 'mobile must not open the filesystem');
 
-  assert.equal(backupsCapability({ isDesktop: true, directory: '   ', openFilesystem }), null);
-  assert.equal(opened, 0, 'an empty directory must not open the filesystem');
+  assert.equal(desktopOnly({ isDesktop: undefined, create }), null);
+  assert.equal(opened, 0, 'an unknown platform must not open the filesystem');
 
-  const capability = backupsCapability({
-    isDesktop: true,
-    directory: '  /home/person/backups  ',
-    openFilesystem,
-  });
+  assert.deepEqual(desktopOnly({ isDesktop: true, create }), { kind: 'capability' });
   assert.equal(opened, 1);
-  assert.equal(capability.directory, '/home/person/backups');
 });

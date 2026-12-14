@@ -53,7 +53,7 @@ test('refreshing a weekly note inserts the block after frontmatter and reports s
 
   assert.equal(outcome.status, 'written');
   assert.equal(outcome.changed, true);
-  assert.equal(outcome.periodicity, 'weekly');
+  assert.equal(outcome.period, 'weekly');
   assert.equal(outcome.key, '2026-W51');
   assert.equal(outcome.snapshot.ageMs, 2 * 60 * 60 * 1000);
   assert.match(outcome.notice, /2 hours old/);

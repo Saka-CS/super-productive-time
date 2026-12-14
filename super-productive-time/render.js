@@ -6,6 +6,8 @@
 // by markers; on refresh everything outside the markers is preserved byte for
 // byte.
 
+const { dayTotalMs } = require('./snapshot.js');
+
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
   end: '<!-- sp-hours:end -->',
@@ -47,13 +49,12 @@ function periodTotals(days, periodDays) {
   for (const day of periodDays) {
     const projects = days[day];
     if (!projects || typeof projects !== 'object') continue;
-    let dayMs = 0;
     for (const [title, value] of Object.entries(projects)) {
       const ms = Number(value);
       if (!Number.isFinite(ms) || ms <= 0) continue;
       projectMs.set(title, (projectMs.get(title) || 0) + ms);
-      dayMs += ms;
     }
+    const dayMs = dayTotalMs(projects);
     if (dayMs > 0) {
       trackedDays += 1;
       totalMs += dayMs;
@@ -73,7 +74,7 @@ function periodTotals(days, periodDays) {
 // inapplicable switches, and this table makes the same promise even when a
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
-  daily: ['total', 'daysWorked', 'byProject'],
+  daily: ['total', 'byProject'],
   weekly: ['total', 'daysWorked', 'byProject'],
   monthly: ['total', 'daysWorked', 'byProject', 'byWeek'],
   quarterly: ['total', 'daysWorked', 'byProject', 'byMonth'],
@@ -81,12 +82,12 @@ const APPLICABLE_SECTIONS = {
 };
 
 /** The sections this period's shape can carry, in block order. */
-function applicableSections(periodicity) {
-  return (APPLICABLE_SECTIONS[periodicity] || []).slice();
+function applicableSections(period) {
+  return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-function sectionEnabled(periodicity, sections, name) {
-  if (!(APPLICABLE_SECTIONS[periodicity] || []).includes(name)) return false;
+function sectionEnabled(period, sections, name) {
+  if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
   const value = sections[name];
   if (name === 'daysWorked' || name === 'byWeek' || name === 'byMonth') {
     return value === true;
@@ -180,8 +181,8 @@ function projectTable(projects, totalMs, settings) {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ periodicity, totals, periodDays, settings, moment }) {
-  const periodSettings = ((settings.periods || {})[periodicity] || {});
+function renderBody({ period, totals, periodDays, settings, moment }) {
+  const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
   const heading = String(settings.heading || '').trim();
@@ -195,20 +196,20 @@ function renderBody({ periodicity, totals, periodDays, settings, moment }) {
     return chunks.join('\n\n');
   }
 
-  if (sectionEnabled(periodicity, sections, 'total')) {
+  if (sectionEnabled(period, sections, 'total')) {
     chunks.push(`**Total: ${formatHours(totals.totalMs, decimalsOf(settings))}**`);
   }
-  if (sectionEnabled(periodicity, sections, 'daysWorked')) {
+  if (sectionEnabled(period, sections, 'daysWorked')) {
     chunks.push(`**Days worked: ${totals.trackedDays}**`);
   }
-  if (sectionEnabled(periodicity, sections, 'byProject') && totals.projects.length > 0) {
+  if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
     chunks.push(projectTable(totals.projects, totals.totalMs, settings));
   }
-  if (sectionEnabled(periodicity, sections, 'byWeek')) {
+  if (sectionEnabled(period, sections, 'byWeek')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(rowTable('Week', rows, settings));
   }
-  if (sectionEnabled(periodicity, sections, 'byMonth')) {
+  if (sectionEnabled(period, sections, 'byMonth')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(rowTable('Month', rows, settings));
   }
@@ -223,7 +224,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     recognition.days,
   );
   const body = renderBody({
-    periodicity: recognition.periodicity,
+    period: recognition.period,
     totals,
     periodDays: recognition.days,
     settings,

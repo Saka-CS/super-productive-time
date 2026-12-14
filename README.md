@@ -16,9 +16,9 @@ is the bridge between them, and it keeps the two sides strictly apart:
 | Is never modified by this plugin | Is only ever changed inside the hours block, or by creating a period note during a backfill |
 
 The plugin does not talk to Super Productivity while it runs. On desktop it reads the
-newest automatic backup, derives a small **hours snapshot** and writes it into the
-vault at `super-productive-time/snapshot.json`. Every rendering — desktop or phone —
-reads only that snapshot. On a phone the snapshot is whatever sync delivered.
+newest backup in the backups folder, derives a small **hours snapshot** and writes it
+into the vault at `super-productive-time/snapshot.json`. Every rendering — desktop or
+phone — reads only that snapshot. On a phone the snapshot is whatever sync delivered.
 
 Period configuration is not duplicated here: folders, filename formats, templates and
 which periods are active all come from **Calendar Plus**, read live on every
@@ -58,7 +58,8 @@ note, refresh one, or run a backfill.
    **Backups directory**, or press **Detect** and let it find one. Leaving the field
    empty means "detect automatically".
 4. The snapshot lives at `super-productive-time/snapshot.json` inside the vault. It has
-   no setting and is created by the first render or backfill plan.
+   no setting and is created when the plugin loads on desktop; a render or backfill
+   rebuilds it from the newest backup.
 
 A period whose folder is empty, that is disabled in Calendar Plus, or that is switched
 off in this plugin is skipped and reported. The plugin deliberately does not adopt
@@ -114,8 +115,8 @@ notes and folders.
   detect automatically on desktop. A manually set path wins over detection.
 - **Detect** — scans Super Productivity's known locations (Flatpak, XDG config, snap,
   Windows roaming and MSIX, macOS Application Support), validates each candidate by
-  the automatic backup files it contains, and fills the field with the one holding the
-  newest backup. Desktop only.
+  the JSON backups it contains, and fills the field with the one holding the newest
+  backup, by file time. Desktop only.
 - **Status** — a read-only panel showing the snapshot path, its age (or why it is not
   available), the number of tracked days, the backups directory in use and whether it
   was set manually or detected, and a **Periods** list naming every period series as
@@ -139,7 +140,7 @@ section toggles that period's shape can carry:
 
 | Period | Total | Days worked | By project | By week | By month |
 | --- | --- | --- | --- | --- | --- |
-| Daily notes | on | off | on | — | — |
+| Daily notes | on | — | on | — | — |
 | Weekly notes | on | on | on | — | — |
 | Monthly notes | on | on | on | on | — |
 | Quarterly notes | on | on | on | — | on |
@@ -154,7 +155,7 @@ Calendar Plus; it only stops this plugin decorating that period.
 The defaults reproduce these shapes, in this order:
 
 - **Daily** — total, then the per-project table. "Days worked" is meaningless for a
-  single day and is off.
+  single day, so it is not offered at all.
 - **Weekly** — total, days worked, per-project table.
 - **Monthly** — total, days worked, per-project table, then the month split by work
   week. Week rows are clipped to the month and labelled by date range (`Dec 1–5`), not
@@ -179,6 +180,7 @@ not introduce a second one.
 The backfill writes history. It never does so silently:
 
 - It opens a dialog stating the exact totals, e.g. `Creates 11 notes, modifies 3 notes`.
+  The plan is read-only, so cancelling leaves the vault byte-identical.
 - Each row is a period with a checkbox and its own counts; periods without tracked
   hours are not offered, and unconfigured periods appear disabled with the reason.
 - Notes it **creates** are either **from template** (the period's Calendar Plus
@@ -187,6 +189,8 @@ The backfill writes history. It never does so silently:
 - Existing notes **without** a block are modified by inserting the block at the
   configured insertion point; their bytes outside the block are untouched.
 - Notes **with** a block are skipped, so running the backfill twice is harmless.
+- A note that exists but cannot be read is skipped rather than recreated, and a
+  note that appears while the backfill runs is never overwritten.
 - Afterwards a Notice reports created, modified and skipped counts and the snapshot
   age, e.g. `backfill created 6 notes, modified 2 notes, skipped 0 notes (snapshot just
   now).`
@@ -215,10 +219,11 @@ name the reason: disabled in Calendar Plus, no folder set in Calendar Plus, shar
 daily notes folder (the second daily series), or switched off in this plugin. Fix the
 one you care about in Calendar Plus or in this plugin's own settings.
 
-**No backups found** — use **Detect**, or type the directory that contains files named
-`YYYY-MM-DD_HHmmss.json`. A directory is only accepted when it holds such automatic
-backup files; a wrong manual path is reported and never breaks rendering, because the
-snapshot already in the vault keeps being used.
+**No backups found** — use **Detect**, or type the directory that contains Super
+Productivity's backups (normally files named `YYYY-MM-DD_HHmmss.json`). Any `.json`
+file in that directory counts, and the newest one by file time is read. A wrong manual
+path is reported and never breaks rendering, because the snapshot already in the vault
+keeps being used.
 
 **The snapshot cannot be read** — the status panel says so. The next desktop render
 rebuilds it from the newest readable backup; a corrupt newest backup falls back to the
@@ -227,6 +232,9 @@ one before it. On mobile, wait for sync.
 **Weeks look shifted** — weeks follow the app's week start and week numbering, which
 Calendar Plus sets (`weekStart: locale` by default). The monthly breakdown labels weeks
 by date range instead of number, so the label and the week key can never disagree.
+Recognition reads a weekly filename format exactly as Calendar Plus does: when the
+format mixes week tokens with month or day tokens (`YYYY-MM-[W]ww`), the month/day
+tokens are stripped for the retry, and only the last `/` segment of a format is used.
 
 **Windows and macOS backup detection is implemented but unverified.** The candidate
 locations come from Super Productivity's source (roaming `%APPDATA%`, the MSIX

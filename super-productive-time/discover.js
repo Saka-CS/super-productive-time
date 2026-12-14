@@ -15,10 +15,10 @@
 // real machine, so the other two are deliberately reported as candidates but
 // not claimed as verified.
 
-const { isBackupFilename } = require('./backups.js');
+const { backupFiles } = require('./backups.js');
 
-// Automatic backups are `YYYY-MM-DD_HHmmss.json`; manual exports are ignored by
-// design (see backups.js). Only the automatic files validate a candidate.
+// Any JSON file in the backups directory is a candidate; a file named like
+// Super Productivity's automatic backups is the common case, not a rule.
 const FLATPAK_SEGMENTS = [
   '.var',
   'app',
@@ -49,14 +49,14 @@ const WINDOWS_MSIX_SEGMENTS = [
 const REASON_TEXT = {
   'no-filesystem': 'filesystem access is unavailable on this device',
   'no-candidates': 'no Super Productivity backup location applies to this system',
-  'no-backups-found': 'no automatic Super Productivity backups were found in the known locations',
+  'no-backups-found': 'no Super Productivity backups were found in the known locations',
   'discovery-failed': 'backup detection could not run',
 };
 
 const CANDIDATE_REASON_TEXT = {
   'not-found': 'the directory does not exist',
   unreadable: 'the directory could not be read',
-  'no-backups': 'the directory holds no automatic backup files',
+  'no-backups': 'the directory holds no JSON backup files',
 };
 
 /** Joins path segments with the separator of the simulated platform. */
@@ -143,9 +143,8 @@ function candidateFailure(path, source, reason) {
 }
 
 /**
- * Validates one candidate by the automatic backup files it holds, not by the
- * directory existing. An unreadable candidate is a recorded failure, not a
- * thrown error.
+ * Validates one candidate by the JSON files it holds, not by the directory
+ * existing. An unreadable candidate is a recorded failure, not a thrown error.
  */
 async function scanCandidate(profile, candidate) {
   let names;
@@ -156,22 +155,34 @@ async function scanCandidate(profile, candidate) {
     return candidateFailure(candidate.path, candidate.source, reason);
   }
 
-  const backups = (Array.isArray(names) ? names : [])
-    .filter((name) => typeof name === 'string' && isBackupFilename(name))
-    .sort();
+  const backups = backupFiles(names).sort();
 
   if (backups.length === 0) {
     return candidateFailure(candidate.path, candidate.source, 'no-backups');
   }
 
-  const newest = backups[backups.length - 1];
+  // Filename order is a last resort: an exported or copied file may be named
+  // anything, so a readable file time decides which backup is newest.
+  let newest = backups[backups.length - 1];
   let mtimeMs = null;
   if (typeof profile.stat === 'function') {
-    try {
-      const stats = await profile.stat(candidate.path, newest);
-      if (stats && Number.isFinite(stats.mtimeMs)) mtimeMs = stats.mtimeMs;
-    } catch {
-      // mtime is only a tie-breaker; a failure to read it is harmless.
+    let best = null;
+    for (const name of backups) {
+      let time = null;
+      try {
+        const stats = await profile.stat(candidate.path, name);
+        if (stats && Number.isFinite(stats.mtimeMs) && stats.mtimeMs > 0) time = stats.mtimeMs;
+      } catch {
+        // A missing timestamp just leaves the filename order in charge.
+      }
+      if (best === null) best = { name, mtimeMs: time };
+      else if (time !== null && (best.mtimeMs === null || time >= best.mtimeMs)) {
+        best = { name, mtimeMs: time };
+      }
+    }
+    if (best && best.mtimeMs !== null) {
+      newest = best.name;
+      mtimeMs = best.mtimeMs;
     }
   }
 
@@ -187,11 +198,13 @@ async function scanCandidate(profile, candidate) {
   };
 }
 
-/** Newest by authored filename, mtime only as a tie-breaker. */
+/** Newest by file time when both have one, then by filename. */
 function newer(a, b) {
+  if (a.mtimeMs !== null && b.mtimeMs !== null && a.mtimeMs !== b.mtimeMs) {
+    return b.mtimeMs - a.mtimeMs;
+  }
   if (a.newest !== b.newest) return a.newest < b.newest ? 1 : -1;
-  const byMtime = (b.mtimeMs || 0) - (a.mtimeMs || 0);
-  return byMtime;
+  return (b.mtimeMs || 0) - (a.mtimeMs || 0);
 }
 
 function discoveryOf(env) {
@@ -216,8 +229,8 @@ function failure(reason, candidates = []) {
 }
 
 /**
- * Scans every known location and picks the candidate whose newest automatic
- * backup is newest. Never throws.
+ * Scans every known location and picks the candidate whose newest backup is
+ * newest, by file time where the platform reports it.
  *
  * @returns {Promise<{ok: boolean, directory: string|null, candidates: object[],
  *   source: string, reason: string|null, reasonText: string|null}>}
@@ -247,7 +260,7 @@ async function discoverBackups(env) {
   if (valid.length === 0) {
     const unreadable = scanned.some((candidate) => candidate.reason === 'unreadable');
     const reasonText = unreadable
-      ? 'no automatic Super Productivity backups were found; some known folders could not be read'
+      ? 'no Super Productivity backups were found; some known folders could not be read'
       : REASON_TEXT['no-backups-found'];
     return {
       ...failure('no-backups-found', scanned),
@@ -320,7 +333,7 @@ async function backupsStatus(env) {
     scanned.reason === 'unreadable'
       ? 'the configured backups directory could not be read'
       : scanned.reason === 'no-backups'
-        ? 'the configured backups directory holds no automatic backup files'
+        ? 'the configured backups directory holds no JSON backup files'
         : 'the configured backups directory does not exist';
 
   return {

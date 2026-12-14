@@ -31,7 +31,7 @@ const HOURS = {
 };
 
 const daily = {
-  periodicity: 'daily',
+  period: 'daily',
   key: '2026-12-14',
   totalHours: 3.5,
   projects: [
@@ -54,7 +54,7 @@ const daily = {
 // "العمل" in a later backup. The note's own day changes; the later tracking day
 // in the other fixture version belongs to other periods.
 const dailyAfterMoreTime = {
-  periodicity: 'daily',
+  period: 'daily',
   key: '2026-12-14',
   totalHours: 5,
   projects: [
@@ -76,7 +76,7 @@ const dailyAfterMoreTime = {
 };
 
 const weekly = {
-  periodicity: 'weekly',
+  period: 'weekly',
   key: '2026-W51',
   days: ['2026-12-13', '2026-12-14', '2026-12-15'],
   totalHours: 8,
@@ -102,7 +102,7 @@ const weekly = {
 };
 
 const monthly = {
-  periodicity: 'monthly',
+  period: 'monthly',
   key: '2026-12',
   totalHours: 11,
   daysWorked: 5,
@@ -133,7 +133,7 @@ const monthly = {
 };
 
 const quarterly = {
-  periodicity: 'quarterly',
+  period: 'quarterly',
   key: '2026-Q4',
   totalHours: 11,
   daysWorked: 5,
@@ -159,7 +159,7 @@ const quarterly = {
 // The year boundary week is 2027-W01, so 2027-01-01 is not in the 2026 note.
 // With nothing tracked before December, the 2026 yearly note looks like Q4.
 const yearly = {
-  periodicity: 'yearly',
+  period: 'yearly',
   key: '2026',
   totalHours: 11,
   daysWorked: 5,
@@ -179,7 +179,7 @@ const afterLaterDay = {
 // The one tracked day of January 2027 is in 2027-W01, which starts on
 // 2026-12-27. A monthly note for 2027-01 therefore has a single clipped week.
 const monthlyJanuary2027 = {
-  periodicity: 'monthly',
+  period: 'monthly',
   key: '2027-01',
   totalHours: 1,
   daysWorked: 1,

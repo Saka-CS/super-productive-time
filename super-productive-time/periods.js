@@ -11,7 +11,7 @@
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
 
-const { PERIODICITIES, periodSettings } = require('./settings.js');
+const { PERIODS, periodSettings } = require('./settings.js');
 
 const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -34,7 +34,12 @@ function normalizePath(path) {
 }
 
 function normalizeFolder(folder) {
-  return normalizePath(folder).replace(/^\/+/, '').replace(/\/+$/, '');
+  return normalizePath(folder).replace(/^\/+|\/+$/g, '');
+}
+
+/** The five-period kind a series belongs to; the second daily series is daily. */
+function periodOfSeries(series) {
+  return series === 'secondDaily' ? 'daily' : series;
 }
 
 function basenameOf(path) {
@@ -53,6 +58,54 @@ function isInsideFolder(path, folder) {
   return path.startsWith(`${folder}/`);
 }
 
+function removeEscapedCharacters(format) {
+  return String(format || '').replace(/\[[^\]]*\]/g, '');
+}
+
+/**
+ * Calendar Plus parses the last `/` segment of a format, because a filename
+ * cannot contain one. Recognition must read the same segment or a format with
+ * a slash would name a note the plugin cannot recognise.
+ */
+function effectiveFormat(format) {
+  const value = String(format || '');
+  return value.split('/').pop() || value;
+}
+
+/**
+ * A weekly format that names both a week and a month/day is ambiguous to
+ * moment: it silently ignores the week tokens. Calendar Plus re-parses with
+ * the month/day tokens stripped, and recognition must do exactly the same or
+ * the plugin and Calendar Plus would disagree about which week a note is.
+ */
+function isAmbiguousWeeklyFormat(format, series) {
+  if (series !== 'weekly') return false;
+  const clean = removeEscapedCharacters(format);
+  return (
+    /w{1,2}/i.test(clean) &&
+    (/M{1,4}/.test(clean) || /D{1,4}/.test(clean))
+  );
+}
+
+/**
+ * The date a period key names, mirroring Calendar Plus' `getDateFromFilename`.
+ * Returns null when the key does not parse.
+ */
+function parsePeriodKey(moment, key, series, format) {
+  const pattern = effectiveFormat(format);
+  if (!pattern) return null;
+
+  const parsed = moment(key, pattern, true);
+  if (!parsed.isValid()) return null;
+
+  if (isAmbiguousWeeklyFormat(pattern, series)) {
+    const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
+    return moment(key, stripped, false);
+  }
+
+  return parsed;
+}
+
 /**
  * Resolves the live Calendar Plus configuration into the periods this plugin
  * may decorate. Returns both the usable periods and why the others are not.
@@ -68,17 +121,17 @@ function resolvePeriods(cpOptions, settings) {
 
   for (const series of SERIES) {
     const raw = cpOptions[series];
-    const periodicity = series === 'secondDaily' ? 'daily' : series;
+    const period = periodOfSeries(series);
     const format = raw && typeof raw.format === 'string' ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
-    const entry = { series, periodicity, format, folder };
+    const entry = { series, period, format, folder };
 
     let reason = null;
     if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
     else if (!folder) reason = 'empty-folder';
     else if (series === 'secondDaily' && folder === dailyFolder) {
       reason = 'same-folder-as-daily';
-    } else if (!periodSettings(settings, periodicity).enabled) {
+    } else if (!periodSettings(settings, period).enabled) {
       reason = 'disabled-in-settings';
     }
 
@@ -112,7 +165,7 @@ function periodStatus(env) {
     return SERIES.map((series) =>
       withReasonText({
         series,
-        periodicity: series === 'secondDaily' ? 'daily' : series,
+        period: periodOfSeries(series),
         configured: false,
         reason: 'calendar-plus-missing',
       }),
@@ -128,7 +181,7 @@ function periodStatus(env) {
     withReasonText(
       bySeries.get(series) || {
         series,
-        periodicity: series === 'secondDaily' ? 'daily' : series,
+        period: periodOfSeries(series),
         configured: false,
         reason: 'not-configured',
       },
@@ -136,7 +189,7 @@ function periodStatus(env) {
   );
 }
 
-function rangeDays(moment, parsed, unit) {
+function rangeDays(parsed, unit) {
   const start = parsed.clone().startOf(unit);
   const end = parsed.clone().endOf(unit);
   const days = [];
@@ -180,8 +233,8 @@ function recognizeNote(env, path) {
   const moment = env.moment;
   for (const entry of candidates) {
     if (!entry.format) continue;
-    const parsed = moment(key, entry.format, true);
-    if (!parsed.isValid() || parsed.format(entry.format) !== key) continue;
+    const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+    if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
 
     const unit = UNIT_BY_SERIES[entry.series];
     const start = parsed.clone().startOf(unit);
@@ -189,13 +242,13 @@ function recognizeNote(env, path) {
     return {
       recognized: true,
       series: entry.series,
-      periodicity: entry.periodicity,
+      period: entry.period,
       key,
       format: entry.format,
       folder: entry.folder,
       startDate: start.format('YYYY-MM-DD'),
       endDate: end.format('YYYY-MM-DD'),
-      days: rangeDays(moment, parsed, unit),
+      days: rangeDays(parsed, unit),
     };
   }
 
@@ -209,6 +262,8 @@ module.exports = {
   normalizeFolder,
   basenameOf,
   parentOf,
+  effectiveFormat,
+  parsePeriodKey,
   resolvePeriods,
   periodStatus,
   recognizeNote,

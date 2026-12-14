@@ -87,7 +87,7 @@
  * @typedef {Object} Outcome
  * @property {'create'|'refresh'} action
  * @property {'written'|'unchanged'|'skipped'|'no-data'|'error'} status
- * @property {string|null} periodicity  daily|weekly|monthly|quarterly|yearly
+ * @property {string|null} period  daily|weekly|monthly|quarterly|yearly
  * @property {string|null} key          e.g. "2026-W51"
  * @property {boolean} changed          whether the vault file was written
  * @property {{generatedAt: string, sourceBackup: string, ageMs: number}|null} snapshot
@@ -102,7 +102,7 @@
  *
  * `recognizeNote(path)`  the period a note belongs to, or why it is not one.
  * `periodStatus()`       every period series with its configured state.
- * `applicableSections(periodicity)`
+ * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
  * `status()`             fresh, read-only view for the settings page. Reads the
@@ -163,15 +163,15 @@
  *                        writes a period note or creates a folder. Resolves to
  *                        {rows, totals, summary, snapshot, trackedDays, notice}.
  *                        Each row is
- *                        {periodicity, label, configured, reason, reasonText,
+ *                        {period, label, configured, reason, reasonText,
  *                         create, modify, skip, createMode, templateConfigured,
- *                         notes} and is present only when that periodicity has
+ *                         notes} and is present only when that period has
  *                         tracked days. Unconfigured periods carry zero counts
  *                        and a human-readable reason and cannot be selected.
  *                        `summary` is "Creates N notes, modifies M notes".
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
- *                        array of {periodicity, createMode} where createMode is
+ *                        array of {period, createMode} where createMode is
  *                        'template'|'block-only'. Creates missing notes (and
  *                        their parent folders), inserts into existing notes
  *                        without markers, and skips notes that already have a
@@ -221,16 +221,16 @@ function createEngine(env) {
       return periods.periodStatus(env);
     },
 
-    applicableSections(periodicity) {
-      return renderModule.applicableSections(periodicity);
+    applicableSections(period) {
+      return renderModule.applicableSections(period);
     },
 
     status() {
       return readStatus(env);
     },
 
-    buildSnapshot() {
-      return snapshotModule.buildSnapshot(env);
+    rebuildSnapshot() {
+      return snapshotModule.rebuildSnapshot(env);
     },
 
     readSnapshot() {
@@ -274,7 +274,8 @@ function createEngine(env) {
 module.exports = {
   createEngine,
   SNAPSHOT_PATH: snapshotModule.SNAPSHOT_PATH,
-  PERIODICITIES: settingsModule.PERIODICITIES,
+  PERIODS: settingsModule.PERIODS,
+  PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,

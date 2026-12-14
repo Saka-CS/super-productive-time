@@ -12,7 +12,7 @@ const {
   normalizePath,
   basenameOf,
 } = require('./periods.js');
-const { buildSnapshot, readSnapshot, formatAge, backupsCapability } = require('./snapshot.js');
+const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = require('./decorate.js');
 
 /** The five period series "all periods for today" covers. */
@@ -25,15 +25,6 @@ const NO_PERIOD_TEXT = {
 
 function plural(count, singular, many) {
   return count === 1 ? singular : many;
-}
-
-function snapshotInfo(read) {
-  if (!read.snapshot) return null;
-  return {
-    generatedAt: read.snapshot.generatedAt,
-    sourceBackup: read.snapshot.sourceBackup,
-    ageMs: read.ageMs,
-  };
 }
 
 function noPeriodOutcome(reason) {
@@ -58,37 +49,6 @@ function configuredPeriods(env) {
   const { configured } = resolvePeriods(cpOptions, env.settings());
   if (configured.length === 0) return { reason: 'no-configured-period', configured: [] };
   return { reason: null, configured };
-}
-
-/**
- * Builds the snapshot once on desktop and reads it once on every platform.
- * A failed build or read is not fatal: the notes then report no data.
- */
-async function prepareSnapshot(env) {
-  let capability = null;
-  try {
-    capability = backupsCapability(env);
-  } catch {
-    capability = null;
-  }
-
-  let build = null;
-  if (capability) {
-    try {
-      build = await buildSnapshot(env, capability);
-    } catch {
-      build = { ok: false, reason: 'snapshot-build-failed', snapshot: null, ageMs: null };
-    }
-  }
-
-  let read;
-  try {
-    read = await readSnapshot(env);
-  } catch {
-    read = { snapshot: null, reason: 'snapshot-unreadable', ageMs: null };
-  }
-
-  return { read, capability, build };
 }
 
 /** The exact path Calendar Plus would use for this period entry and date. */
