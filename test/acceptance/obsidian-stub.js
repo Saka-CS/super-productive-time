@@ -1,0 +1,748 @@
+'use strict';
+
+// A small, faithful Obsidian API stub.
+//
+// It exposes only the surface this plugin uses, but that surface is backed by
+// the real temporary directory: the vault reads and writes actual files, the
+// create event really fires, and the plugin's own `manifest.json` and `main.js`
+// from the installed folder are what run. Nothing here decides anything about
+// periods, hours or notes.
+
+const path = require('node:path');
+const Module = require('node:module');
+const realMoment = require('moment');
+
+const { CLOCK } = require('./expected.js');
+
+// ---------------------------------------------------------------------------
+// A moment with a frozen clock. The real moment instance stays the source of
+// the week convention, exactly as Calendar Plus configures it in Obsidian.
+// ---------------------------------------------------------------------------
+
+function createMoment() {
+  const fixed = (...args) => (args.length === 0 ? realMoment(CLOCK) : realMoment(...args));
+  for (const key of Object.keys(realMoment)) {
+    const value = realMoment[key];
+    fixed[key] = typeof value === 'function' ? value.bind(realMoment) : value;
+  }
+  realMoment.locale('en');
+  realMoment.updateLocale('en', { week: { dow: 0, doy: 6 } });
+  return fixed;
+}
+
+// ---------------------------------------------------------------------------
+// Fake DOM elements, enough for Settings and Modals to build themselves.
+// ---------------------------------------------------------------------------
+
+class El {
+  constructor(tag = 'div') {
+    this.tagName = tag;
+    this.text = '';
+    this.children = [];
+    this.settings = [];
+    this.classes = [];
+  }
+
+  setText(value) {
+    this.text = String(value);
+    this.children = [];
+    return this;
+  }
+
+  empty() {
+    this.text = '';
+    this.children = [];
+    this.settings = [];
+    return this;
+  }
+
+  createEl(tag, options = {}) {
+    const child = new El(tag);
+    if (options && options.text !== undefined) child.setText(options.text);
+    this.children.push(child);
+    return child;
+  }
+
+  createDiv(options = {}) {
+    return this.createEl('div', options);
+  }
+
+  createSpan(options = {}) {
+    return this.createEl('span', options);
+  }
+
+  addClass(name) {
+    this.classes.push(name);
+    return this;
+  }
+
+  setAttribute() {
+    return this;
+  }
+}
+
+class Component {
+  constructor(kind) {
+    this.kind = kind;
+    this.value = undefined;
+    this.text = '';
+    this.disabled = false;
+    this.options = new Map();
+    this.changeHandler = null;
+    this.clickHandler = null;
+  }
+
+  setValue(value) {
+    this.value = value === undefined ? '' : value;
+    return this;
+  }
+
+  setPlaceholder(value) {
+    this.placeholder = value;
+    return this;
+  }
+
+  setDisabled(value) {
+    this.disabled = value === true;
+    return this;
+  }
+
+  setButtonText(value) {
+    this.text = String(value);
+    return this;
+  }
+
+  setCta() {
+    this.cta = true;
+    return this;
+  }
+
+  setIcon() {
+    return this;
+  }
+
+  setTooltip() {
+    return this;
+  }
+
+  setLimits() {
+    return this;
+  }
+
+  setDynamicTooltip() {
+    return this;
+  }
+
+  addOption(value, label) {
+    this.options.set(value, label);
+    return this;
+  }
+
+  onChange(handler) {
+    this.changeHandler = handler;
+    return this;
+  }
+
+  onClick(handler) {
+    this.clickHandler = handler;
+    return this;
+  }
+
+  /** Test-only: trigger the registered change handler as a person would. */
+  async change(value) {
+    this.value = value;
+    if (this.changeHandler) await this.changeHandler(value);
+    return this;
+  }
+
+  /** Test-only: click the button. */
+  async click() {
+    if (this.clickHandler) return this.clickHandler();
+    return undefined;
+  }
+}
+
+class Setting {
+  constructor(containerEl) {
+    this.containerEl = containerEl;
+    this.name = '';
+    this.desc = '';
+    this.components = [];
+    if (containerEl && Array.isArray(containerEl.settings)) containerEl.settings.push(this);
+  }
+
+  setName(name) {
+    this.name = String(name);
+    return this;
+  }
+
+  setDesc(desc) {
+    this.desc = String(desc);
+    return this;
+  }
+
+  setHeading() {
+    this.heading = true;
+    return this;
+  }
+
+  setClass() {
+    return this;
+  }
+
+  setDisabled(value) {
+    this.disabled = value === true;
+    return this;
+  }
+
+  setTooltip() {
+    return this;
+  }
+
+  component(kind) {
+    const component = new Component(kind);
+    this.components.push(component);
+    return component;
+  }
+
+  addText(configure) {
+    const component = this.component('text');
+    configure(component);
+    return this;
+  }
+
+  addTextArea(configure) {
+    const component = this.component('textarea');
+    configure(component);
+    return this;
+  }
+
+  addToggle(configure) {
+    const component = this.component('toggle');
+    configure(component);
+    return this;
+  }
+
+  addDropdown(configure) {
+    const component = this.component('dropdown');
+    configure(component);
+    return this;
+  }
+
+  addButton(configure) {
+    const component = this.component('button');
+    configure(component);
+    return this;
+  }
+
+  addExtraButton(configure) {
+    const component = this.component('extra-button');
+    configure(component);
+    return this;
+  }
+
+  addSlider(configure) {
+    const component = this.component('slider');
+    configure(component);
+    return this;
+  }
+}
+
+class PluginSettingTab {
+  constructor(app, plugin) {
+    this.app = app;
+    this.plugin = plugin;
+    this.containerEl = new El();
+    this.settings = this.containerEl.settings;
+  }
+
+  display() {}
+
+  hide() {}
+}
+
+class Modal {
+  constructor(app) {
+    this.app = app;
+    this.titleEl = new El();
+    this.contentEl = new El();
+    this.opened = false;
+    if (app && Array.isArray(app.__modals)) app.__modals.push(this);
+  }
+
+  open() {
+    this.opened = true;
+    if (typeof this.onOpen === 'function') this.onOpen();
+    return this;
+  }
+
+  close() {
+    this.opened = false;
+    if (typeof this.onClose === 'function') this.onClose();
+  }
+}
+
+class Notice {
+  constructor(message) {
+    this.message = String(message);
+    this.noticeEl = new El();
+    if (Array.isArray(globalThis.__sptNotices)) globalThis.__sptNotices.push(this.message);
+  }
+
+  setMessage(message) {
+    this.message = String(message);
+    return this;
+  }
+
+  hide() {}
+}
+
+class TAbstractFile {
+  constructor(vaultPath) {
+    this.path = vaultPath;
+    this.name = path.posix.basename(vaultPath);
+  }
+}
+
+class TFolder extends TAbstractFile {
+  constructor(vaultPath) {
+    super(vaultPath);
+    this.children = [];
+  }
+
+  isRoot() {
+    return this.path === '/';
+  }
+}
+
+class TFile extends TAbstractFile {
+  constructor(vaultPath, stat = null) {
+    super(vaultPath);
+    const base = path.posix.basename(vaultPath);
+    const dot = base.lastIndexOf('.');
+    this.basename = dot > 0 ? base.slice(0, dot) : base;
+    this.extension = dot > 0 ? base.slice(dot + 1) : '';
+    this.stat = stat || { size: 0, mtime: 0 };
+  }
+}
+
+function normalizePath(input) {
+  return String(input == null ? '' : input)
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\//, '')
+    .replace(/\/$/, '');
+}
+
+// ---------------------------------------------------------------------------
+// The vault, backed by a real directory.
+// ---------------------------------------------------------------------------
+
+function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
+  const files = new Map();
+  const folders = new Map();
+  const listeners = { create: [], modify: [], delete: [], rename: [] };
+
+  const rootAbs = path.resolve(root);
+
+  function absolute(vaultPath) {
+    return path.join(rootAbs, normalizePath(vaultPath));
+  }
+
+  function statOf(vaultPath) {
+    try {
+      return fs.statSync(absolute(vaultPath));
+    } catch {
+      return null;
+    }
+  }
+
+  function fileFor(vaultPath) {
+    const normalized = normalizePath(vaultPath);
+    const stat = statOf(normalized);
+    if (!stat || stat.isDirectory()) return null;
+    const existing = files.get(normalized);
+    if (existing) {
+      existing.stat = { size: stat.size, mtime: stat.mtimeMs };
+      return existing;
+    }
+    const file = new TFile(normalized, { size: stat.size, mtime: stat.mtimeMs });
+    files.set(normalized, file);
+    return file;
+  }
+
+  function folderFor(vaultPath) {
+    const normalized = normalizePath(vaultPath);
+    const stat = statOf(normalized);
+    if (!stat || !stat.isDirectory()) return null;
+    if (folders.has(normalized)) return folders.get(normalized);
+    const folder = new TFolder(normalized);
+    folders.set(normalized, folder);
+    return folder;
+  }
+
+  async function emit(name, file, extra) {
+    const results = [];
+    for (const listener of listeners[name] || []) {
+      try {
+        results.push(Promise.resolve(listener(file, extra)));
+      } catch (error) {
+        results.push(Promise.reject(error));
+      }
+    }
+    await Promise.all(results);
+  }
+
+  function walk(directory, out) {
+    let names;
+    try {
+      names = fs.readdirSync(directory, { withFileTypes: true });
+    } catch {
+      return out;
+    }
+    for (const entry of names) {
+      const absolutePath = path.join(directory, entry.name);
+      const relative = path.relative(rootAbs, absolutePath).split(path.sep).join('/');
+      if (excludedPrefix && (relative === excludedPrefix || relative.startsWith(`${excludedPrefix}/`))) {
+        continue;
+      }
+      if (entry.isDirectory()) walk(absolutePath, out);
+      else out.push(relative);
+    }
+    return out;
+  }
+
+  const vault = {
+    configDir: '.obsidian',
+
+    getAbstractFileByPath(vaultPath) {
+      const normalized = normalizePath(vaultPath);
+      if (!normalized) return null;
+      return folderFor(normalized) || fileFor(normalized);
+    },
+
+    getMarkdownFiles() {
+      return walk(rootAbs, [])
+        .filter((vaultPath) => /\.md$/i.test(vaultPath))
+        .sort()
+        .map((vaultPath) => fileFor(vaultPath))
+        .filter(Boolean);
+    },
+
+    getFiles() {
+      return walk(rootAbs, [])
+        .sort()
+        .map((vaultPath) => fileFor(vaultPath))
+        .filter(Boolean);
+    },
+
+    async create(vaultPath, data) {
+      const normalized = normalizePath(vaultPath);
+      if (vault.getAbstractFileByPath(normalized)) {
+        throw new Error(`File already exists: ${normalized}`);
+      }
+      fs.mkdirSync(path.dirname(absolute(normalized)), { recursive: true });
+      fs.writeFileSync(absolute(normalized), String(data == null ? '' : data), 'utf8');
+      const file = fileFor(normalized);
+      await emit('create', file);
+      return file;
+    },
+
+    async createFolder(vaultPath) {
+      const normalized = normalizePath(vaultPath);
+      const existing = folderFor(normalized);
+      if (existing) return existing;
+      fs.mkdirSync(absolute(normalized), { recursive: true });
+      const folder = folderFor(normalized);
+      await emit('create', folder);
+      return folder;
+    },
+
+    async modify(fileOrPath, data) {
+      const normalized =
+        typeof fileOrPath === 'string' ? normalizePath(fileOrPath) : normalizePath(fileOrPath.path);
+      fs.writeFileSync(absolute(normalized), String(data == null ? '' : data), 'utf8');
+      const file = fileFor(normalized);
+      await emit('modify', file);
+      return file;
+    },
+
+    async read(fileOrPath) {
+      const normalized =
+        typeof fileOrPath === 'string' ? normalizePath(fileOrPath) : normalizePath(fileOrPath.path);
+      return fs.readFileSync(absolute(normalized), 'utf8');
+    },
+
+    async cachedRead(fileOrPath) {
+      return vault.read(fileOrPath);
+    },
+
+    async process(fileOrPath, transform) {
+      const normalized =
+        typeof fileOrPath === 'string' ? normalizePath(fileOrPath) : normalizePath(fileOrPath.path);
+      const before = await vault.read(normalized);
+      const after = await transform(before);
+      await vault.modify(normalized, after);
+      return after;
+    },
+
+    async delete(fileOrPath) {
+      const normalized =
+        typeof fileOrPath === 'string' ? normalizePath(fileOrPath) : normalizePath(fileOrPath.path);
+      fs.rmSync(absolute(normalized), { force: true });
+      files.delete(normalized);
+      await emit('delete', new TFile(normalized));
+    },
+
+    on(name, listener) {
+      if (!listeners[name]) listeners[name] = [];
+      listeners[name].push(listener);
+      return {
+        name,
+        listener,
+        off() {
+          const index = listeners[name].indexOf(listener);
+          if (index >= 0) listeners[name].splice(index, 1);
+        },
+      };
+    },
+
+    adapter: {
+      async exists(vaultPath) {
+        return statOf(vaultPath) !== null;
+      },
+      async read(vaultPath) {
+        return vault.read(vaultPath);
+      },
+      async write(vaultPath, data) {
+        return vault.modify(vaultPath, data);
+      },
+      async stat(vaultPath) {
+        const stat = statOf(vaultPath);
+        if (!stat) throw new Error(`ENOENT: ${vaultPath}`);
+        return { size: stat.size, mtime: stat.mtimeMs, type: stat.isDirectory() ? 'folder' : 'file' };
+      },
+    },
+  };
+
+  return vault;
+}
+
+class Plugin {
+  constructor(app, manifest) {
+    this.app = app;
+    this.manifest = manifest;
+    this.commands = [];
+    this.settingTabs = [];
+    this.registeredEvents = [];
+    this.dataPath = path.posix.join(manifest.dir || '', 'data.json');
+  }
+
+  async loadData() {
+    const full = path.join(this.app.vaultRoot, this.dataPath);
+    try {
+      const text = this.app.fs.readFileSync(full, 'utf8');
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+
+  async saveData(data) {
+    const full = path.join(this.app.vaultRoot, this.dataPath);
+    this.app.fs.mkdirSync(path.dirname(full), { recursive: true });
+    this.app.fs.writeFileSync(full, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  }
+
+  addCommand(command) {
+    this.commands.push(command);
+    return command;
+  }
+
+  addSettingTab(tab) {
+    this.settingTabs.push(tab);
+    return tab;
+  }
+
+  registerEvent(event) {
+    this.registeredEvents.push(event);
+    return event;
+  }
+
+  registerMarkdownPostProcessor() {}
+
+  async onload() {}
+
+  onunload() {}
+}
+
+/**
+ * Builds the stub module and the app around one throwaway vault.
+ *
+ * @param {Object} options
+ * @param {string} options.vaultRoot      absolute path of the throwaway vault
+ * @param {string} options.fakeHome       absolute path standing in for the home directory
+ * @param {Object} options.cpOptions      Calendar Plus' live options
+ * @param {boolean} [options.desktop]
+ * @param {Object} options.fs             the guarded filesystem
+ */
+function createObsidian({ vaultRoot, fakeHome, cpOptions, desktop = true, fs }) {
+  const moment = createMoment();
+  const notices = [];
+  const fsOpens = [];
+
+  const vault = createVault({ root: vaultRoot, fs });
+
+  const layoutCallbacks = [];
+
+  const app = {
+    vaultRoot,
+    fs,
+    __modals: [],
+    vault,
+    workspace: {
+      onLayoutReady(callback) {
+        layoutCallbacks.push(callback);
+      },
+      getActiveFile() {
+        return app.activeFile || null;
+      },
+      getLeaf() {
+        return { openFile: async () => {} };
+      },
+    },
+    metadataCache: {
+      getFileCache() {
+        return null;
+      },
+      getFirstLinkpathDest() {
+        return null;
+      },
+    },
+    plugins: {
+      manifests: {
+        'calendar-plus': { id: 'calendar-plus', name: 'Calendar Plus', version: '2.1.13' },
+        'super-productive-time': { id: 'super-productive-time', name: 'Super Productive Time', version: '1.0.0' },
+      },
+      enabledPlugins: new Set(['calendar-plus', 'super-productive-time']),
+      plugins: {
+        'calendar-plus': { options: cpOptions },
+      },
+      getPlugin(id) {
+        return app.plugins.plugins[id] || null;
+      },
+      on() {
+        return { off() {} };
+      },
+    },
+  };
+
+  const Platform = {
+    isDesktopApp: desktop === true,
+    isDesktop: desktop === true,
+    isMobile: desktop !== true,
+    isMobileApp: desktop !== true,
+  };
+
+  const fakeOs = {
+    platform: () => 'linux',
+    homedir: () => fakeHome,
+  };
+
+  const fakeProcess = {
+    env: { XDG_CONFIG_HOME: path.join(fakeHome, '.config') },
+  };
+
+  globalThis.__sptNotices = notices;
+
+  function fakeWindowRequire(name) {
+    fsOpens.push(name);
+    if (name === 'os') return fakeOs;
+    if (name === 'process') return fakeProcess;
+    if (name === 'fs') return fs;
+    return require(name);
+  }
+
+  const module = {
+    Plugin,
+    PluginSettingTab,
+    Setting,
+    Modal,
+    Notice,
+    TFile,
+    TFolder,
+    TAbstractFile,
+    Component,
+    Platform,
+    normalizePath,
+    moment,
+    getFrontMatterInfo(content) {
+      const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
+      if (!match) return { exists: false, frontmatter: '', from: 0, to: 0 };
+      return {
+        exists: true,
+        frontmatter: match[1],
+        from: 4,
+        to: 4 + match[1].length,
+      };
+    },
+    requestUrl: async () => {
+      throw new Error('the acceptance run makes no network requests');
+    },
+  };
+
+  module.default = module;
+
+  return {
+    module,
+    app,
+    notices,
+    fsOpens,
+    vault,
+    Platform,
+    moment,
+    windowRequire: fakeWindowRequire,
+    async runLayoutReady() {
+      const results = [];
+      for (const callback of layoutCallbacks.splice(0)) results.push(callback());
+      await Promise.all(results);
+    },
+  };
+}
+
+/**
+ * Requires the installed plugin's `main.js` with `require('obsidian')` bound to
+ * the stub. Nothing is written: the plugin folder already exists in the vault.
+ */
+function requirePlugin(pluginDir, stubModule) {
+  const original = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === 'obsidian') return stubModule;
+    return original.call(this, request, parent, isMain);
+  };
+  try {
+    const entry = path.join(pluginDir, 'main.js');
+    delete require.cache[require.resolve(entry)];
+    return require(entry);
+  } finally {
+    Module._load = original;
+  }
+}
+
+module.exports = {
+  El,
+  Component,
+  Setting,
+  Plugin,
+  PluginSettingTab,
+  Modal,
+  Notice,
+  TFile,
+  TFolder,
+  normalizePath,
+  createMoment,
+  createVault,
+  createObsidian,
+  requirePlugin,
+};

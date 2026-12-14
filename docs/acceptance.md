@@ -1,0 +1,173 @@
+# Acceptance record — 2026-12-14
+
+Run of the plugin the way a person installs and uses it, against a throwaway vault.
+
+- **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
+- **Result:** PASS — 33/33 checks
+- **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
+  success; `npm run acceptance -- --keep` keeps it)
+- **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
+  fixed clock `2026-12-14T10:00:00+03:00`, moment locale `en` with `weekStart` Sunday / `doy` 6 —
+  i.e. the app's own global convention, which Calendar Plus configures.
+- **Plugin source:** `super-productive-time/` copied into
+  `<vault>/.obsidian/plugins/super-productive-time/` and enabled through
+  `<vault>/.obsidian/community-plugins.json`. No `data.json` was pre-written: the first run created
+  defaults in memory and wrote no settings file.
+- **Super Productivity data:** synthetic only. A fake home directory under the run root holds
+  `<fake-home>/.config/superProductivity/backups/2026-12-14_084455.json` (and later, newer backups),
+  so backup discovery runs through the real adapter code without ever scanning the machine.
+
+## How the run works
+
+`test/acceptance/run.js` installs the real plugin folder into a fresh vault per scenario and loads
+the real `main.js` with a small Obsidian stub (`test/acceptance/obsidian-stub.js`): `Plugin`,
+`PluginSettingTab`, `Setting`, `Modal`, `Notice`, `TFile`, `TFolder`, `normalizePath`, `Platform`,
+`moment`, `app.vault` (backed by the real temporary directory, so files are genuinely created, read
+and written), `app.workspace.onLayoutReady`, `app.plugins` and `app.metadataCache`. Calendar Plus is
+present as `app.plugins.plugins['calendar-plus'].options` with all five periods configured, as in
+the motivating vault: daily/weekly have templates, monthly/quarterly/yearly do not.
+
+Expected values live in `test/acceptance/expected.js` and were computed by hand from
+`test/acceptance/fixture.js`; nothing in the harness derives them from the renderer. A unit test
+(`test/acceptance-harness.test.js`) cross-checks the hand numbers against the synthetic backup and
+guards the path rules.
+
+The synthetic backup has the shape documented in the research notes: `task`, `project`,
+`archiveYoung` and `archiveOld`; a parent whose `timeSpent` is exactly the sum of its children; a
+legacy nested `subTasks` copy that must be ignored; a task with no project (Inbox); an Arabic project
+title (`العمل`); a project title containing a pipe (`Client | Portal`); a zero-hour entry; and a week
+that spans the year boundary (`2026-12-27 … 2027-01-02` is `2027-W01`).
+
+## Hand-computed totals and what the plugin wrote
+
+Tracked days in the base backup: `2026-12-13`, `14`, `15`, `20`, `31` and `2027-01-01`.
+
+| Period | Note | Hand-computed total | Days worked | Result |
+| --- | --- | --- | --- | --- |
+| daily | `2026-12-14` | 3.50 h (Draw A Box 2.00 / Inbox 1.00 / Client \| Portal 0.50) | — | matches |
+| weekly | `2026-W51` | 8.00 h (العمل 3.50 / Draw A Box 3.00 / Inbox 1.00 / Client \| Portal 0.50) | 3 | matches |
+| monthly | `2026-12` | 11.00 h (Draw A Box 4.00 / العمل 3.50 / Inbox 3.00 / Client \| Portal 0.50) | 5 | matches |
+| quarterly | `2026-Q4` | 11.00 h, by month: Dec 11.00 h | 5 | matches |
+| yearly | `2026` | 11.00 h, by month: Dec 11.00 h | 5 | matches |
+
+The 2027-01-01 day (1 h) is in `2027-W01` and `2027-Q1`; it correctly did not leak into the 2026
+yearly note. Each note carried only its own sections (no by-week table in a weekly note, no by-month
+table in a monthly one). Shares were whole percentages of the period total and the pipe in
+`Client | Portal` was escaped as `Client \| Portal`.
+
+Creation through the real `create` event reported `Super Productive Time: added hours block to
+2026-12-14 (snapshot just now)`; the snapshot written by the first render contained the six tracked
+days from `2026-12-14_084455.json`.
+
+## Refresh in place
+
+A newer backup (`2026-12-14_093000.json`) added 1.5 h of `العمل` to 2026-12-14. The daily note was
+refreshed through the real command:
+
+- New block: **5.00 h** — Draw A Box 2.00 (40%), العمل 1.50 (30%), Inbox 1.00 (20%),
+  Client \| Portal 0.50 (10%) — matching the hand computation.
+- Bytes outside the markers: **identical** before and after.
+- A second refresh changed no byte and reported
+  `Super Productive Time: 2026-12-14 is already up to date (snapshot just now).`
+
+## Backfill: promised versus actual
+
+Vault state before the plan: marker-less notes for daily `2026-12-13`, monthly `2026-12` and yearly
+`2026`; a weekly `2026-W51` that already had a block; the other ten period notes missing.
+
+| Period | Creates | Modifies | Skips |
+| --- | --- | --- | --- |
+| Daily notes | 5 | 1 | 0 |
+| Weekly notes | 2 | 0 | 1 |
+| Monthly notes | 1 | 1 | 0 |
+| Quarterly notes | 2 | 0 | 0 |
+| Yearly notes | 1 | 1 | 0 |
+| **Total (summary line)** | **11** | **3** | **1** |
+
+- The real `BackfillModal` showed `Creates 11 notes, modifies 3 notes` and the same per-row counts.
+- Confirming after unchecking weekly, quarterly and yearly: **created 6, modified 2, skipped 0**
+  (daily 5 created + 1 modified, monthly 1 created + 1 modified) — exactly the promised subset.
+  Notice: `backfill created 6 notes, modified 2 notes, skipped 0 notes (snapshot just now).`
+- The template-created daily `2026-12-14` had its tokens resolved (`date: 2026-12-14`, no `{{`
+  remaining); the block-only monthly `2027-01` contained nothing but the block.
+- Running the same selection again: **created 0, modified 0, skipped 8**, and the period-note tree
+  hash was unchanged.
+- Filling in the remaining periods: **created 5, modified 1, skipped 9**. A plan afterwards stated
+  `Creates 0 notes, modifies 0 notes` with totals `{create: 0, modify: 0, skip: 15}`, and running it
+  again wrote nothing.
+
+## Bulk refresh
+
+After a backfill created all 15 period notes, a newer backup (`2026-12-14_103000.json`) added 2 h on
+2026-12-16.
+
+- `Refresh tracked hours (all periods for today)` → `refreshed 5 period notes for today (snapshot
+  just now)`; the week became 10.00 h and the month, quarter and year became 13.00 h, in place.
+- `Refresh all period notes` → `refreshed 15 period notes (snapshot just now)`.
+- No note was created (15 before, 15 after; no `2026-12-16` daily note appeared), and the daily
+  journal's bytes outside the markers were identical.
+
+## Mobile checks
+
+Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all:
+
+- The plugin loaded without calling `window.require('fs')` even once, and wrote no snapshot.
+- A new daily note received the markers and `No tracked time.` and reported
+  `(no hours snapshot available)`.
+- With a snapshot planted in the vault as if sync had delivered it, a new daily note rendered its
+  numbers and reported `(snapshot 2 days old)`.
+- A note that arrived already containing markers was left byte-identical on create — the sync
+  safety rule.
+
+## Safety confirmation
+
+- Every one of the 276 write operations recorded across the five scenarios resolved inside the
+  disposable run root; a write outside it would throw at the moment it happened, and the run asserts
+  the recorded set explicitly at the end.
+- The path guard refuses the real vault (`~/Documents/Obsidian`), every known Super Productivity
+  data directory (Flatpak, XDG config, snap, macOS, Windows roaming), and anything outside the
+  temporary workspace. Unit tests cover those refusals.
+- **No file inside a real Obsidian vault was opened or modified. No Super Productivity data, backup
+  or setting was read or written.** All fixtures are synthetic; the real Flatpak backups were not
+  consulted for any assertion.
+
+## Manual GUI checklist
+
+For a person with Obsidian installed. Items marked **automated** are also proven by
+`npm run acceptance`; the rest need a human and a real Obsidian window.
+
+1. Copy `super-productive-time/` into `<vault>/.obsidian/plugins/`, open **Settings → Community
+   plugins**, enable **Super Productive Time**. — *automated: folder copy, manifest, entry in
+   `community-plugins.json`, plugin load.*
+2. Without Calendar Plus, confirm a Notice explains the missing dependency and that creating a note
+   writes no block. — *automated: the engine path; the Notice itself is a UI element.*
+3. Install and enable Calendar Plus; configure all five periods with folders, formats and templates.
+   — *manual: the harness supplies Calendar Plus' options object directly.*
+4. Open the plugin settings and check the **Status** panel: snapshot path, age, tracked days, each
+   period's configured state. — *automated: the panel is constructed and renders these strings.*
+5. Press **Detect** on a machine with Super Productivity installed and confirm the backups directory
+   is filled in. — *automated: discovery with a fake home; a real install is manual.*
+6. Create a daily note from Calendar Plus and confirm the block appears under the frontmatter, with
+   the journal below it. — *automated: creation through the `create` event.*
+7. Create weekly, monthly, quarterly and yearly notes and confirm each shape has only its own
+   sections. — *automated.*
+8. Edit the tracked hours block by hand (change a number), run **Refresh tracked hours (this note)**,
+   and confirm the number is corrected while the surrounding text is untouched. — *automated.*
+9. Run **Backfill tracked hours**, read the summary, cancel, and confirm nothing was created. Then
+   run it again, keep only two periods, confirm, and compare against the summary. — *automated
+   except the cancel click itself; cancellation is a no-write path in the adapter.*
+10. Run **Refresh tracked hours (all periods for today)** and **Refresh all period notes** and read
+    the Notices. — *automated.*
+11. On a phone (or with the vault synced to one), create a period note and confirm the block appears
+    with `No tracked time.` or with synced numbers, and that an existing block survives. — *automated
+    against the platform flag; real-hardware sync is manual.*
+
+## Gaps and notes
+
+- Obsidian itself is stubbed: the run proves the adapter's wiring against the documented API surface,
+  not against a real Obsidian build. The manual checklist above covers the remainder.
+- Backup discovery for Windows and macOS is implemented from Super Productivity's source but remains
+  **unverified** on those platforms; only Linux Flatpak/XDG/snap paths have been exercised.
+- The acceptance run found one inconsistency: the backfill command id was written with the plugin id
+  already attached while the other three were bare, which would have produced a doubled prefix in the
+  command palette. It was normalised to `backfill` so Obsidian's own prefixing applies uniformly.

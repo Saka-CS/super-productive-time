@@ -4,7 +4,8 @@
   "private": true,
   "description": "Test harness for the Super Productive Time Obsidian plugin",
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "acceptance": "node test/acceptance/run.js"
   },
   "devDependencies": {
     "moment": "^2.30.1"
