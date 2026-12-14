@@ -21,7 +21,7 @@ const {
 
 const { createEngine, mergeSettings } = require('./engine.js');
 
-const WEEKLY_COMMAND_ID = 'refresh-this-note';
+const REFRESH_COMMAND_ID = 'refresh-this-note';
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -32,16 +32,20 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     this.addSettingTab(new SuperProductiveTimeSettingTab(this.app, this));
 
     this.addCommand({
-      id: WEEKLY_COMMAND_ID,
+      id: REFRESH_COMMAND_ID,
       name: 'Refresh tracked hours (this note)',
       callback: () => this.refreshActiveNote(),
     });
 
-    this.registerEvent(
-      this.app.vault.on('create', (file) => this.handleCreate(file)),
-    );
-
-    this.app.workspace.onLayoutReady(() => this.reportMissingDependency());
+    // Register inside onLayoutReady so the vault's startup scan does not look
+    // like a stream of newly created notes: installing the plugin must not
+    // decorate existing files.
+    this.app.workspace.onLayoutReady(() => {
+      this.registerEvent(
+        this.app.vault.on('create', (file) => this.handleCreate(file)),
+      );
+      this.reportMissingDependency();
+    });
   }
 
   onunload() {}
