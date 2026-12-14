@@ -1,0 +1,330 @@
+'use strict';
+
+// Backup discovery: finding Super Productivity's automatic backups without
+// knowing how it was installed, and letting a manual directory take over.
+//
+// Everything here runs against an in-memory filesystem profile. No test reads
+// the real vault or the real Super Productivity data.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { createEngine, createDefaultSettings } = require('../super-productive-time/engine.js');
+const { createEnv, weeklyOnlyConfig, backup, task } = require('./helpers.js');
+
+const HOME = '/home/person';
+const FLATPAK = `${HOME}/.var/app/com.super_productivity.SuperProductivity/config/superProductivity/backups`;
+const XDG = `${HOME}/.config/superProductivity/backups`;
+const SNAP = `${HOME}/snap/super-productivity/common/.config/superProductivity/backups`;
+const CUSTOM = '/srv/backups/super-productivity';
+const WEEKLY_NOTE = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';
+
+const NOW = '2026-12-20T10:00:00+03:00';
+
+function backupText(hours = 0, day = '2026-12-14') {
+  if (hours === 0) {
+    return JSON.stringify({
+      task: { ids: [], entities: {} },
+      project: { ids: [], entities: {} },
+    });
+  }
+  return JSON.stringify(
+    backup({
+      projects: { P1: 'Draw A Box' },
+      task: [task('leaf', { projectId: 'P1', timeSpentOnDay: { [day]: hours } })],
+    }),
+  );
+}
+
+/**
+ * A fake platform filesystem: directory path → { filename: content }.
+ * `unreadable` directories reject, `stats` supplies mtimes for the newest file.
+ */
+function profile({ platform = 'linux', home = HOME, env = {}, dirs = {}, unreadable = [], stats = {} } = {}) {
+  return {
+    platform,
+    home,
+    env,
+    async listDir(directory) {
+      if (unreadable.includes(directory)) {
+        const error = new Error(`EACCES: permission denied, scandir '${directory}'`);
+        error.code = 'EACCES';
+        throw error;
+      }
+      return Object.keys(dirs[directory] || {});
+    },
+    async readFile(directory, name) {
+      const files = dirs[directory] || {};
+      if (files[name] === undefined) throw new Error(`missing ${name}`);
+      return files[name];
+    },
+    async stat(directory, name) {
+      return { mtimeMs: stats[`${directory}/${name}`] || 0 };
+    },
+  };
+}
+
+function envWith(discovery, options = {}) {
+  const created = createEnv({
+    now: NOW,
+    backups: {},
+    ...options,
+  });
+  created.env.discovery = () => discovery;
+  return created;
+}
+
+test('the Flatpak backups directory is found and validated by its automatic backup files', async () => {
+  const discovery = profile({
+    dirs: {
+      [FLATPAK]: {
+        '2026-12-14_085000.json': backupText(),
+        '2026-12-14_092955.json': backupText(),
+        'notes.txt': 'ignore me',
+        'sp-backup-2026-12-01.json': backupText(),
+      },
+    },
+  });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+
+  assert.equal(result.ok, true);
+  assert.equal(result.directory, FLATPAK);
+  assert.equal(result.reason, null);
+
+  const flatpak = result.candidates.find((candidate) => candidate.path === FLATPAK);
+  assert.equal(flatpak.valid, true);
+  assert.equal(flatpak.count, 2, 'manual exports do not count as automatic backups');
+  assert.equal(flatpak.newest, '2026-12-14_092955.json');
+
+  const xdg = result.candidates.find((candidate) => candidate.path === XDG);
+  assert.equal(xdg.valid, false);
+});
+
+test('a candidate directory that exists without automatic backups is ignored', async () => {
+  const discovery = profile({
+    dirs: {
+      [FLATPAK]: {
+        'notes.txt': 'not a backup',
+        'sp-backup-2026-12-01.json': '{}',
+      },
+      [XDG]: { '2026-12-14_080000.json': backupText() },
+    },
+  });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+
+  assert.equal(result.ok, true);
+  assert.equal(result.directory, XDG);
+
+  const flatpak = result.candidates.find((candidate) => candidate.path === FLATPAK);
+  assert.equal(flatpak.valid, false);
+  assert.equal(flatpak.count, 0);
+  assert.equal(flatpak.reason, 'no-backups');
+  assert.match(flatpak.reasonText, /no automatic backup files/);
+});
+
+test('when several candidates hold backups the one with the newest backup wins', async () => {
+  const discovery = profile({
+    dirs: {
+      [FLATPAK]: { '2026-12-14_085000.json': backupText() },
+      [XDG]: { '2026-12-14_092955.json': backupText() },
+      [SNAP]: { '2026-12-14_090000.json': backupText() },
+    },
+  });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+
+  assert.equal(result.ok, true);
+  assert.equal(result.directory, XDG);
+  assert.equal(
+    result.candidates.find((candidate) => candidate.path === XDG).newest,
+    '2026-12-14_092955.json',
+  );
+});
+
+test('a manually set backups directory overrides detection for the next build and render', async () => {
+  const discovery = profile({
+    dirs: {
+      [FLATPAK]: { '2026-12-14_085000.json': backupText(3600000) },
+      [CUSTOM]: { '2026-12-14_095500.json': backupText(7200000) },
+    },
+  });
+  const settings = createDefaultSettings();
+  settings.backupsDir = CUSTOM;
+  const { env, readFile } = envWith(discovery, {
+    now: '2026-12-14T10:00:00+03:00',
+    cp: weeklyOnlyConfig(),
+    settings,
+    files: { [WEEKLY_NOTE]: '' },
+  });
+  const engine = createEngine(env);
+
+  const status = await engine.backupsStatus();
+  assert.equal(status.ok, true);
+  assert.equal(status.source, 'setting');
+  assert.equal(status.directory, CUSTOM);
+
+  const built = await engine.buildSnapshot();
+  assert.equal(built.ok, true);
+  assert.equal(JSON.parse(readFile('super-productive-time/snapshot.json')).sourceBackup, '2026-12-14_095500.json');
+
+  await engine.refreshNote(WEEKLY_NOTE);
+  assert.match(readFile(WEEKLY_NOTE), /\*\*Total: 2\.00 h\*\*/);
+
+  // Clearing the field returns to automatic detection on the next build.
+  settings.backupsDir = '';
+  await engine.buildSnapshot();
+  assert.equal(
+    JSON.parse(readFile('super-productive-time/snapshot.json')).sourceBackup,
+    '2026-12-14_085000.json',
+  );
+});
+
+const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
+
+function existingSnapshot() {
+  return JSON.stringify({
+    generatedAt: '2026-12-13T10:00:00+03:00',
+    sourceBackup: '2026-12-13_100000.json',
+    days: { '2026-12-14': { 'Draw A Box': 3600000 } },
+  });
+}
+
+test('no backups anywhere is explained and rendering completes from the last snapshot', async () => {
+  const discovery = profile({ dirs: {} });
+  const { env, readFile } = envWith(discovery, {
+    now: '2026-12-14T10:00:00+03:00',
+    cp: weeklyOnlyConfig(),
+    files: { [WEEKLY_NOTE]: '', [SNAPSHOT_PATH]: existingSnapshot() },
+  });
+  const engine = createEngine(env);
+
+  const found = await engine.discoverBackups();
+  assert.equal(found.ok, false);
+  assert.equal(found.reason, 'no-backups-found');
+  assert.match(found.reasonText, /no automatic Super Productivity backups/i);
+
+  const built = await engine.buildSnapshot();
+  assert.equal(built.ok, false);
+  assert.equal(built.reason, 'no-backups-found');
+  assert.equal(readFile(SNAPSHOT_PATH), existingSnapshot());
+
+  const outcome = await engine.refreshNote(WEEKLY_NOTE);
+  assert.match(readFile(WEEKLY_NOTE), /\*\*Total: 1\.00 h\*\*/);
+  assert.match(outcome.notice, /snapshot 1 day old/);
+});
+
+test('an unreadable candidate is reported, not thrown, and does not block rendering', async () => {
+  const discovery = profile({ dirs: {}, unreadable: [FLATPAK] });
+  const { env, readFile } = envWith(discovery, {
+    now: '2026-12-14T10:00:00+03:00',
+    cp: weeklyOnlyConfig(),
+    files: { [WEEKLY_NOTE]: '', [SNAPSHOT_PATH]: existingSnapshot() },
+  });
+  const engine = createEngine(env);
+
+  const found = await engine.discoverBackups();
+  assert.equal(found.ok, false);
+  const flatpak = found.candidates.find((candidate) => candidate.path === FLATPAK);
+  assert.equal(flatpak.valid, false);
+  assert.equal(flatpak.reason, 'unreadable');
+  assert.match(flatpak.reasonText, /could not be read/);
+  assert.match(found.reasonText, /could not be read/);
+
+  await engine.refreshNote(WEEKLY_NOTE);
+  assert.match(readFile(WEEKLY_NOTE), /\*\*Total: 1\.00 h\*\*/);
+});
+
+test('a manually set but unreadable directory is explained by the backups status', async () => {
+  const discovery = profile({ dirs: {}, unreadable: [CUSTOM] });
+  const settings = createDefaultSettings();
+  settings.backupsDir = CUSTOM;
+  const { env } = envWith(discovery, { settings });
+
+  const status = await createEngine(env).backupsStatus();
+
+  assert.equal(status.ok, false);
+  assert.equal(status.source, 'setting');
+  assert.equal(status.directory, CUSTOM);
+  assert.equal(status.reason, 'backups-unreadable');
+  assert.match(status.reasonText, /could not be read/);
+});
+
+test('an empty XDG_CONFIG_HOME falls back to ~/.config', async () => {
+  const discovery = profile({ dirs: {}, env: { XDG_CONFIG_HOME: '' } });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+  const paths = result.candidates.map((candidate) => candidate.path);
+
+  assert.ok(paths.includes(XDG), 'expected the ~/.config candidate');
+  assert.ok(!paths.includes('/superProductivity/backups'), 'an empty XDG value must not become a path');
+});
+
+test('a set XDG_CONFIG_HOME is probed before ~/.config', async () => {
+  const customConfig = '/home/person/custom-config';
+  const discovery = profile({ dirs: {}, env: { XDG_CONFIG_HOME: customConfig } });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+  const paths = result.candidates.map((candidate) => candidate.path);
+
+  assert.deepEqual(paths.slice(0, 3), [
+    FLATPAK,
+    `${customConfig}/superProductivity/backups`,
+    XDG,
+  ]);
+});
+
+test('Windows candidates are built without throwing under a simulated platform', async () => {
+  const discovery = profile({
+    platform: 'win32',
+    home: 'C:\\Users\\person',
+    env: {
+      APPDATA: 'C:\\Users\\person\\AppData\\Roaming',
+      LOCALAPPDATA: 'C:\\Users\\person\\AppData\\Local',
+    },
+    dirs: {},
+  });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+  const paths = result.candidates.map((candidate) => candidate.path);
+
+  assert.equal(result.ok, false);
+  assert.ok(
+    paths.includes('C:\\Users\\person\\AppData\\Roaming\\superProductivity\\backups'),
+  );
+  assert.ok(
+    paths.includes(
+      'C:\\Users\\person\\AppData\\Local\\Packages\\53707johannesjo.SuperProductivity_ch45amy23cdv6\\LocalCache\\Roaming\\superProductivity\\backups',
+    ),
+  );
+});
+
+test('Windows candidates fall back to the home directory when env values are absent', async () => {
+  const discovery = profile({ platform: 'win32', home: 'C:\\Users\\person', env: {}, dirs: {} });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+  const paths = result.candidates.map((candidate) => candidate.path);
+
+  assert.ok(paths.includes('C:\\Users\\person\\AppData\\Roaming\\superProductivity\\backups'));
+});
+
+test('macOS candidates are built without throwing under a simulated platform', async () => {
+  const discovery = profile({ platform: 'darwin', home: '/Users/person', dirs: {} });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+  const paths = result.candidates.map((candidate) => candidate.path);
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(paths, [
+    '/Users/person/Library/Application Support/superProductivity/backups',
+  ]);
+});

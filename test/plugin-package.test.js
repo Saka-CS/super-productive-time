@@ -25,6 +25,7 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
     'engine.js',
     'periods.js',
     'backups.js',
+    'discover.js',
     'snapshot.js',
     'render.js',
     'decorate.js',
@@ -40,4 +41,7 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
     assert.doesNotMatch(source, /window\.require/, name);
     assert.ok(require(fullPath), `${name} should load`);
   }
+
+  const discoverySource = fs.readFileSync(path.join(PLUGIN_DIR, 'discover.js'), 'utf8');
+  assert.doesNotMatch(discoverySource, /process\.(platform|env)|os\.homedir\s*\(/);
 });
