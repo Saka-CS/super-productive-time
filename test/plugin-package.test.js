@@ -7,7 +7,7 @@ const path = require('node:path');
 const Module = require('node:module');
 
 const PLUGIN_DIR = path.join(__dirname, '..', 'super-productive-time');
-const SOURCE_DIR = path.join(PLUGIN_DIR, 'src');
+const SOURCE_DIR = path.join(__dirname, '..', 'src');
 const BUNDLE = path.join(PLUGIN_DIR, 'main.js');
 
 const FILESYSTEM_MODULES = ['fs', 'path', 'os', 'child_process'];

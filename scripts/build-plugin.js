@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const REPO = path.join(__dirname, '..');
-const SRC = path.join(REPO, 'super-productive-time', 'src');
+const SRC = path.join(REPO, 'src');
 const OUT = path.join(REPO, 'super-productive-time', 'main.js');
 
 /** Every module in `src/`, with the adapter last so the entry point reads last. */

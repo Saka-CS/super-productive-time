@@ -34,10 +34,10 @@ loader does not resolve relative `require()` calls.
    <your vault>/.obsidian/plugins/super-productive-time/
    ```
 
-   The folder must contain `manifest.json` and `main.js`. `main.js` is already
-   built and self-contained; the `src/` directory beside it is the source the
-   bundle was generated from and is not loaded by Obsidian. There is nothing to
-   compile before installing.
+   The folder must contain `manifest.json` and `main.js` — that is the entire
+   installed plugin. `main.js` is already built and self-contained; the source
+   lives in `src/` at the repository root and is not copied into the vault.
+   There is nothing to compile before installing.
 
 2. In Obsidian, open **Settings → Community plugins** (turn off Restricted mode if it
    is on) and enable **Super Productive Time**.
@@ -270,9 +270,11 @@ npm run build       # regenerates super-productive-time/main.js from src/
 
 Obsidian loads a plugin's `main.js` with its own `require()`, which resolves
 `obsidian` and Node built-ins but never relative paths. The modules therefore live
-in `super-productive-time/src/` for testing, and `scripts/build-plugin.js` inlines
-them into the committed `main.js`. A test fails if the committed bundle is stale, so
-run `npm run build` after changing anything in `src/`.
+in `src/` at the repository root for testing, and `scripts/build-plugin.js` inlines
+them into the committed `super-productive-time/main.js`. The `super-productive-time/`
+folder is the distribution: only `manifest.json` and `main.js` are installed. A test
+fails if the committed bundle is stale, so run `npm run build` after changing
+anything in `src/`.
 
 The acceptance run builds a disposable vault under the temporary workspace
 (`/tmp/opencode/...` on Linux), copies this plugin folder into its

@@ -9,7 +9,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../super-productive-time/src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const { createEnv, weeklyOnlyConfig, backup, task } = require('./helpers.js');
 
 const HOME = '/home/person';

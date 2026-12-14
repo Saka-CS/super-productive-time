@@ -30,10 +30,11 @@ if manual copies worked.
 
 ## Decision
 
-Keep the modules in `super-productive-time/src/`, and generate
+Keep the modules in `src/` at the repository root, and generate
 `super-productive-time/main.js` as a single file that inlines them behind a tiny
 CommonJS registry. `scripts/build-plugin.js` performs the build; its output is
-committed so installing the plugin needs no toolchain.
+committed so installing the plugin needs no toolchain. `super-productive-time/` is
+the distribution folder and holds only `manifest.json` and the generated `main.js`.
 
 Relative requires inside the bundle are rewritten to the bundle's own `__require`, so
 the delivered file contains no relative `require()` at all. The packaging test:
@@ -47,8 +48,11 @@ the delivered file contains no relative `require()` at all. The packaging test:
 ## Consequences
 
 - Manual and community-store installs both work: `main.js` is self-contained.
-- `src/` is only read by tests and the build; Obsidian ignores it. The tests import the
-  modules directly, so seams stay individually testable.
+- The distribution folder and the source are separate: `super-productive-time/`
+  contains only `manifest.json` and `main.js`, while `src/` is read by tests and the
+  build. Obsidian ignores everything outside `main.js`, and no source files are copied
+  into a vault. The tests import the modules directly, so seams stay individually
+  testable.
 - Contributors must run `npm run build` after changing `src/`; `npm test` fails
   otherwise.
 - The adapter can no longer use top-level relative imports. If a module is added, it is
