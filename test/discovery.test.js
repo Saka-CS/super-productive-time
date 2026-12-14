@@ -74,7 +74,7 @@ function envWith(discovery, options = {}) {
   return created;
 }
 
-test('the Flatpak backups directory is found and validated by its automatic backup files', async () => {
+test('the Flatpak backups directory is found and validated by the JSON files it holds', async () => {
   const discovery = profile({
     dirs: {
       [FLATPAK]: {
@@ -83,6 +83,11 @@ test('the Flatpak backups directory is found and validated by its automatic back
         'notes.txt': 'ignore me',
         'sp-backup-2026-12-01.json': backupText(),
       },
+    },
+    stats: {
+      [`${FLATPAK}/2026-12-14_085000.json`]: 1000,
+      [`${FLATPAK}/2026-12-14_092955.json`]: 3000,
+      [`${FLATPAK}/sp-backup-2026-12-01.json`]: 2000,
     },
   });
   const { env } = envWith(discovery);
@@ -95,19 +100,19 @@ test('the Flatpak backups directory is found and validated by its automatic back
 
   const flatpak = result.candidates.find((candidate) => candidate.path === FLATPAK);
   assert.equal(flatpak.valid, true);
-  assert.equal(flatpak.count, 2, 'manual exports do not count as automatic backups');
-  assert.equal(flatpak.newest, '2026-12-14_092955.json');
+  assert.equal(flatpak.count, 3, 'every JSON file counts, whatever it is named');
+  assert.equal(flatpak.newest, '2026-12-14_092955.json', 'the newest file time wins');
 
   const xdg = result.candidates.find((candidate) => candidate.path === XDG);
   assert.equal(xdg.valid, false);
 });
 
-test('a candidate directory that exists without automatic backups is ignored', async () => {
+test('a candidate directory that exists without JSON backups is ignored', async () => {
   const discovery = profile({
     dirs: {
       [FLATPAK]: {
         'notes.txt': 'not a backup',
-        'sp-backup-2026-12-01.json': '{}',
+        'sp-backup-2026-12-01.txt': '{}',
       },
       [XDG]: { '2026-12-14_080000.json': backupText() },
     },
@@ -123,7 +128,69 @@ test('a candidate directory that exists without automatic backups is ignored', a
   assert.equal(flatpak.valid, false);
   assert.equal(flatpak.count, 0);
   assert.equal(flatpak.reason, 'no-backups');
-  assert.match(flatpak.reasonText, /no automatic backup files/);
+  assert.match(flatpak.reasonText, /no JSON backup files/);
+});
+
+test('any JSON file can be the newest backup, chosen by file time', async () => {
+  const discovery = profile({
+    dirs: {
+      [FLATPAK]: {
+        '2026-12-14_085000.json': backupText(3600000),
+        'sp-export-2026-12-15.json': backupText(7200000),
+      },
+    },
+    stats: {
+      [`${FLATPAK}/2026-12-14_085000.json`]: 1000,
+      [`${FLATPAK}/sp-export-2026-12-15.json`]: 2000,
+    },
+  });
+  const { env, readFile } = envWith(discovery, {
+    now: '2026-12-14T10:00:00+03:00',
+    cp: weeklyOnlyConfig(),
+    files: { [WEEKLY_NOTE]: '' },
+  });
+  const engine = createEngine(env);
+
+  const found = await engine.discoverBackups();
+  assert.equal(found.ok, true);
+  assert.equal(found.directory, FLATPAK);
+  assert.equal(
+    found.candidates.find((candidate) => candidate.path === FLATPAK).newest,
+    'sp-export-2026-12-15.json',
+  );
+
+  await engine.refreshNote(WEEKLY_NOTE);
+  assert.equal(
+    JSON.parse(readFile(SNAPSHOT_PATH)).sourceBackup,
+    'sp-export-2026-12-15.json',
+    'the snapshot is built from the file with the newest time',
+  );
+  assert.match(readFile(WEEKLY_NOTE), /\*\*Total: 2\.00 h\*\*/);
+});
+
+test('a corrupt newest JSON file falls back to the newest readable one by file time', async () => {
+  const discovery = profile({
+    dirs: {
+      [FLATPAK]: {
+        '2026-12-14_085000.json': backupText(3600000),
+        'sp-export-2026-12-15.json': '{ this is not json',
+      },
+    },
+    stats: {
+      [`${FLATPAK}/2026-12-14_085000.json`]: 1000,
+      [`${FLATPAK}/sp-export-2026-12-15.json`]: 2000,
+    },
+  });
+  const { env, readFile } = envWith(discovery, {
+    now: '2026-12-14T10:00:00+03:00',
+    cp: weeklyOnlyConfig(),
+    files: { [WEEKLY_NOTE]: '' },
+  });
+
+  const built = await createEngine(env).rebuildSnapshot();
+
+  assert.equal(built.ok, true);
+  assert.equal(JSON.parse(readFile(SNAPSHOT_PATH)).sourceBackup, '2026-12-14_085000.json');
 });
 
 test('when several candidates hold backups the one with the newest backup wins', async () => {
@@ -168,7 +235,7 @@ test('a manually set backups directory overrides detection for the next build an
   assert.equal(status.source, 'setting');
   assert.equal(status.directory, CUSTOM);
 
-  const built = await engine.buildSnapshot();
+  const built = await engine.rebuildSnapshot();
   assert.equal(built.ok, true);
   assert.equal(JSON.parse(readFile('super-productive-time/snapshot.json')).sourceBackup, '2026-12-14_095500.json');
 
@@ -177,7 +244,7 @@ test('a manually set backups directory overrides detection for the next build an
 
   // Clearing the field returns to automatic detection on the next build.
   settings.backupsDir = '';
-  await engine.buildSnapshot();
+  await engine.rebuildSnapshot();
   assert.equal(
     JSON.parse(readFile('super-productive-time/snapshot.json')).sourceBackup,
     '2026-12-14_085000.json',
@@ -206,9 +273,9 @@ test('no backups anywhere is explained and rendering completes from the last sna
   const found = await engine.discoverBackups();
   assert.equal(found.ok, false);
   assert.equal(found.reason, 'no-backups-found');
-  assert.match(found.reasonText, /no automatic Super Productivity backups/i);
+  assert.match(found.reasonText, /no Super Productivity backups/i);
 
-  const built = await engine.buildSnapshot();
+  const built = await engine.rebuildSnapshot();
   assert.equal(built.ok, false);
   assert.equal(built.reason, 'no-backups-found');
   assert.equal(readFile(SNAPSHOT_PATH), existingSnapshot());

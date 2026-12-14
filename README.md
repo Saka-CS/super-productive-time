@@ -16,9 +16,9 @@ is the bridge between them, and it keeps the two sides strictly apart:
 | Is never modified by this plugin | Is only ever changed inside the hours block, or by creating a period note during a backfill |
 
 The plugin does not talk to Super Productivity while it runs. On desktop it reads the
-newest automatic backup, derives a small **hours snapshot** and writes it into the
-vault at `super-productive-time/snapshot.json`. Every rendering — desktop or phone —
-reads only that snapshot. On a phone the snapshot is whatever sync delivered.
+newest backup in the backups folder, derives a small **hours snapshot** and writes it
+into the vault at `super-productive-time/snapshot.json`. Every rendering — desktop or
+phone — reads only that snapshot. On a phone the snapshot is whatever sync delivered.
 
 Period configuration is not duplicated here: folders, filename formats, templates and
 which periods are active all come from **Calendar Plus**, read live on every
@@ -115,8 +115,8 @@ notes and folders.
   detect automatically on desktop. A manually set path wins over detection.
 - **Detect** — scans Super Productivity's known locations (Flatpak, XDG config, snap,
   Windows roaming and MSIX, macOS Application Support), validates each candidate by
-  the automatic backup files it contains, and fills the field with the one holding the
-  newest backup. Desktop only.
+  the JSON backups it contains, and fills the field with the one holding the newest
+  backup, by file time. Desktop only.
 - **Status** — a read-only panel showing the snapshot path, its age (or why it is not
   available), the number of tracked days, the backups directory in use and whether it
   was set manually or detected, and a **Periods** list naming every period series as
@@ -219,10 +219,11 @@ name the reason: disabled in Calendar Plus, no folder set in Calendar Plus, shar
 daily notes folder (the second daily series), or switched off in this plugin. Fix the
 one you care about in Calendar Plus or in this plugin's own settings.
 
-**No backups found** — use **Detect**, or type the directory that contains files named
-`YYYY-MM-DD_HHmmss.json`. A directory is only accepted when it holds such automatic
-backup files; a wrong manual path is reported and never breaks rendering, because the
-snapshot already in the vault keeps being used.
+**No backups found** — use **Detect**, or type the directory that contains Super
+Productivity's backups (normally files named `YYYY-MM-DD_HHmmss.json`). Any `.json`
+file in that directory counts, and the newest one by file time is read. A wrong manual
+path is reported and never breaks rendering, because the snapshot already in the vault
+keeps being used.
 
 **The snapshot cannot be read** — the status panel says so. The next desktop render
 rebuilds it from the newest readable backup; a corrupt newest backup falls back to the

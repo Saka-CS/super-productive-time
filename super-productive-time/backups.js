@@ -4,25 +4,68 @@
 // per-project tracked hours.
 //
 // Facts this file relies on (see /tmp/opencode/sp-hours-research/NOTES.md):
-// - automatic backups are named `YYYY-MM-DD_HHmmss.json` in local time;
+// - automatic backups are named `YYYY-MM-DD_HHmmss.json` in local time, but a
+//   manually exported or copied JSON file may sit beside them;
 // - task stores are `task`, `archiveYoung.task` and `archiveOld.task`;
 // - a parent's time is exactly the sum of its children, so only leaves count;
 // - `timeSpentOnDay` values are milliseconds keyed by local calendar day;
 // - tasks with no/unknown project belong to Inbox.
 
-const BACKUP_FILENAME = /^\d{4}-\d{2}-\d{2}_\d{6}\.json$/;
+const BACKUP_FILE = /\.json$/i;
 
 const INBOX_TITLE = 'Inbox';
 
-function isBackupFilename(name) {
-  return BACKUP_FILENAME.test(name);
+/**
+ * Any JSON file in the backups directory is a candidate backup. The spec reads
+ * the newest `*.json`, and a filename says nothing reliable about its age.
+ */
+function isBackupFile(name) {
+  return typeof name === 'string' && BACKUP_FILE.test(name);
 }
 
-/** Automatic-backup filenames, newest first (the authored timestamp wins). */
+function backupFiles(names) {
+  return (Array.isArray(names) ? names : []).filter(isBackupFile);
+}
+
+/** Filename order, newest first. Only a fallback when no file times exist. */
 function newestFirst(names) {
-  return names
-    .filter((name) => typeof name === 'string' && isBackupFilename(name))
-    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+  return backupFiles(names).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+}
+
+/**
+ * Backup names newest first, by file time when the capability reports it and
+ * by filename otherwise. A file that cannot be stat'ed sorts after one that
+ * can, so a readable timestamp always wins.
+ */
+async function newestBackupNames(capability, names) {
+  const files = backupFiles(names);
+  if (files.length < 2 || typeof capability.stat !== 'function') return newestFirst(files);
+
+  const times = await Promise.all(
+    files.map(async (name) => {
+      try {
+        const stats = await capability.stat(name);
+        return stats && Number.isFinite(stats.mtimeMs) && stats.mtimeMs > 0
+          ? stats.mtimeMs
+          : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (!times.some((time) => time !== null)) return newestFirst(files);
+
+  return files
+    .map((name, index) => ({ name, time: times[index] }))
+    .sort((a, b) => {
+      if (a.time !== b.time) {
+        if (a.time === null) return 1;
+        if (b.time === null) return -1;
+        return b.time - a.time;
+      }
+      return a.name < b.name ? 1 : a.name > b.name ? -1 : 0;
+    })
+    .map((entry) => entry.name);
 }
 
 function parseBackup(raw) {
@@ -36,12 +79,12 @@ function parseBackup(raw) {
 
 /**
  * Reads backups newest-first until one parses. A corrupt newest file must not
- * make history disappear when the previous backup is intact.
+ * make history disappear when an older backup is intact.
  *
  * @returns {Promise<{name: string, backup: object}|null>}
  */
 async function readNewestReadable(capability) {
-  const names = newestFirst(await capability.list());
+  const names = await newestBackupNames(capability, await capability.list());
   for (const name of names) {
     try {
       const backup = parseBackup(await capability.read(name));
@@ -118,9 +161,10 @@ function aggregate(backup) {
 }
 
 module.exports = {
-  BACKUP_FILENAME,
+  BACKUP_FILE,
   INBOX_TITLE,
-  isBackupFilename,
+  isBackupFile,
+  backupFiles,
   newestFirst,
   readNewestReadable,
   collectTasks,

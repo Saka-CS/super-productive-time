@@ -27,9 +27,10 @@ All rendering reads one derived document, the hours snapshot.
   `{ "YYYY-MM-DD": { "<project title>": milliseconds } }`. Project titles are
   resolved at build time, so rendering needs no project metadata. Zero and
   non-positive values are omitted.
-- On desktop the engine rebuilds the snapshot from the newest readable
-  automatic backup on plugin load, before every render and on demand. The
-  filename timestamp decides "newest"; manual exports and non-backup files are
+- On desktop the engine rebuilds the snapshot from the newest readable backup on
+  plugin load, before every render and on demand. Any `.json` file in the
+  backups directory is a candidate; its file time decides "newest" when the
+  platform reports one, with the filename as a fallback. Non-JSON files are
   ignored.
 - Mobile never builds the snapshot. It renders whatever the vault holds, which
   is what sync delivered.
