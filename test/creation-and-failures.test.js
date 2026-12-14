@@ -133,6 +133,29 @@ test('with no snapshot a new note still gets markers and states there is no trac
   assert.equal(readFile(WEEKLY_NOTE), `${NO_TIME_BLOCK}\n\n# Week 51\n`);
 });
 
+test('on desktop, an unreadable backups directory is a no-op with an explanation', async () => {
+  const { env, writes, readFile } = createEnv({
+    now: NOW,
+    cp: weeklyOnlyConfig(),
+    backups: {}, // capability exists, but there is no readable backup
+    files: { [WEEKLY_NOTE]: '# Week 51\n' },
+  });
+  const engine = createEngine(env);
+
+  const created = await engine.onNoteCreated(WEEKLY_NOTE);
+  assert.equal(created.status, 'no-data');
+  assert.equal(created.reason, 'no-readable-backup');
+  assert.match(created.notice, /no readable Super Productivity backup/);
+  assert.match(created.notice, /left unchanged/);
+
+  const refreshed = await engine.refreshNote(WEEKLY_NOTE);
+  assert.equal(refreshed.status, 'no-data');
+  assert.match(refreshed.notice, /left unchanged/);
+
+  assert.deepEqual(writes, []);
+  assert.equal(readFile(WEEKLY_NOTE), '# Week 51\n');
+});
+
 test('refresh with no snapshot leaves an existing block untouched instead of erasing it', async () => {
   const content = `Intro.\n\n${ONE_AND_A_HALF_HOURS}\n\nOutro.\n`;
   const { env, writes, readFile } = createEnv({

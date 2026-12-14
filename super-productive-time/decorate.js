@@ -99,10 +99,22 @@ async function decorateNote(env, path, action) {
     // Desktop rebuilds before every render; mobile has no capability and uses
     // the snapshot already in the vault. A failed rebuild is not fatal.
     const capability = typeof env.backups === 'function' ? env.backups() : null;
-    if (capability) await buildSnapshot(env);
+    const build = capability ? await buildSnapshot(env) : null;
 
     const read = await readSnapshot(env);
     outcome.snapshot = snapshotInfo(read);
+
+    // On desktop, no readable backup and no snapshot means there is nothing
+    // trustworthy to render. Leave the note alone and explain why.
+    if (!read.snapshot && capability) {
+      outcome.status = 'no-data';
+      outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
+      outcome.notice =
+        action === 'create'
+          ? `${NOTICE_PREFIX}no readable Super Productivity backup was found; the note was left unchanged.`
+          : `${NOTICE_PREFIX}no hours snapshot is available; the note was left unchanged.`;
+      return outcome;
+    }
 
     if (!read.snapshot && markers.state === 'complete' && action === 'refresh') {
       outcome.status = 'no-data';
