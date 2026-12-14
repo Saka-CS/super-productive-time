@@ -1,0 +1,874 @@
+'use strict';
+
+// The acceptance run.
+//
+// Installs the real `super-productive-time/` folder into a throwaway vault,
+// enables it in the vault's community-plugins settings, configures Calendar
+// Plus for all five periods, and drives the real adapter through every user
+// flow the plugin has. Every expectation is compared against
+// `expected.js`, which was computed by hand from the synthetic backup.
+//
+// Usage:  npm run acceptance [-- --keep]
+//
+// Safety: the run refuses to start unless its root is a disposable directory
+// under the temp workspace, and a recording `fs` refuses any write outside it.
+
+process.env.TZ = process.env.TZ || 'Asia/Riyadh';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const paths = require('./paths.js');
+const fixture = require('./fixture.js');
+const expected = require('./expected.js');
+const { createObsidian, requirePlugin } = require('./obsidian-stub.js');
+const { createDefaultSettings } = require('../../super-productive-time/settings.js');
+
+const REPO = path.join(__dirname, '..', '..');
+const PLUGIN_SOURCE = path.join(REPO, 'super-productive-time');
+const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
+const START = '<!-- sp-hours:start -->';
+const END = '<!-- sp-hours:end -->';
+
+const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+const KEYS = {
+  daily: '2026-12-14',
+  weekly: '2026-W51',
+  monthly: '2026-12',
+  quarterly: '2026-Q4',
+  yearly: '2026',
+};
+const FOLDER = fixture.FOLDERS;
+
+// ---------------------------------------------------------------------------
+// Check framework
+// ---------------------------------------------------------------------------
+
+const checks = [];
+const facts = {};
+const contexts = [];
+let currentGroup = '';
+
+function group(name) {
+  currentGroup = name;
+  console.log(`\n${name}`);
+}
+
+async function check(name, fn) {
+  try {
+    await fn();
+    checks.push({ group: currentGroup, name, ok: true });
+    console.log(`  ✔ ${name}`);
+  } catch (error) {
+    checks.push({ group: currentGroup, name, ok: false, error });
+    const detail = String((error && error.message) || error)
+      .split('\n')
+      .map((line) => `      ${line}`)
+      .join('\n');
+    console.log(`  ✘ ${name}\n${detail}`);
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(predicate, what = 'the expected outcome', timeout = 4000) {
+  const started = Date.now();
+  for (;;) {
+    if (predicate()) return;
+    if (Date.now() - started > timeout) throw new Error(`timed out waiting for ${what}`);
+    await sleep(5);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+function blockOf(body) {
+  return `${START}\n${body}\n${END}`;
+}
+
+/** The three byte ranges of a note around the hours block. */
+function parts(text) {
+  const start = text.indexOf(START);
+  const end = text.indexOf(END);
+  assert.notEqual(start, -1, 'the note should contain the start marker');
+  assert.notEqual(end, -1, 'the note should contain the end marker');
+  return {
+    before: text.slice(0, start),
+    inside: text.slice(start + START.length, end),
+    after: text.slice(end + END.length),
+  };
+}
+
+/** Where the plugin puts a new block: after frontmatter, or at the end. */
+function frontmatterEnd(content) {
+  const match = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
+  return match ? match[0].length : 0;
+}
+
+function expectedInsertion(content, body) {
+  const split = frontmatterEnd(content);
+  const before = content.slice(0, split);
+  const after = content.slice(split);
+  const block = blockOf(body);
+  return after ? `${before}${block}\n\n${after}` : `${before}${block}\n`;
+}
+
+function markdownUnder(vaultRoot, folder) {
+  const out = [];
+  const walk = (directory, relative) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const nextRelative = relative ? `${relative}/${entry.name}` : entry.name;
+      if (nextRelative.startsWith('.obsidian')) continue;
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(absolute, nextRelative);
+      else if (entry.name.endsWith('.md') && (!folder || nextRelative.startsWith(`${folder}/`))) {
+        out.push(nextRelative);
+      }
+    }
+  };
+  walk(vaultRoot, '');
+  return out.sort();
+}
+
+function treeHash(vaultRoot, folders) {
+  const hash = crypto.createHash('sha256');
+  for (const folder of folders) {
+    for (const file of markdownUnder(vaultRoot, folder)) {
+      hash.update(file);
+      hash.update(fs.readFileSync(path.join(vaultRoot, file)));
+    }
+  }
+  return hash.digest('hex');
+}
+
+function copyDirectory(source, destination, gfs) {
+  gfs.mkdirSync(destination, { recursive: true });
+  for (const entry of gfs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(destination, entry.name);
+    if (entry.isDirectory()) copyDirectory(from, to, gfs);
+    else gfs.writeFileSync(to, gfs.readFileSync(from));
+  }
+}
+
+function settingsText(element) {
+  const texts = [];
+  const walk = (node) => {
+    if (!node) return;
+    if (node.text) texts.push(node.text);
+    for (const child of node.children || []) walk(child);
+    for (const setting of node.settings || []) {
+      texts.push(setting.name);
+      if (setting.desc) texts.push(setting.desc);
+      for (const component of setting.components || []) {
+        if (component.text) texts.push(component.text);
+      }
+    }
+  };
+  walk(element);
+  return texts;
+}
+
+function settingNamed(element, name) {
+  return (element.settings || []).find((setting) => setting.name === name);
+}
+
+function toggleOf(setting) {
+  return setting.components.find((component) => component.kind === 'toggle');
+}
+
+function buttonOf(setting, text) {
+  return setting.components.find((component) => component.kind === 'button' && component.text === text);
+}
+
+// ---------------------------------------------------------------------------
+// The throwaway vault
+// ---------------------------------------------------------------------------
+
+/**
+ * Builds one vault, installs the plugin the way a person installs it, and loads
+ * the real adapter with the Obsidian stub.
+ */
+async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes = {} }) {
+  const root = path.join(runRoot, label);
+  paths.assertDisposableRoot(root);
+  const guard = paths.createWriteGuard([root]);
+  const gfs = guard.fs;
+
+  const vaultRoot = path.join(root, 'vault');
+  const fakeHome = path.join(root, 'fake-home');
+  const backupsDir = path.join(fakeHome, '.config', 'superProductivity', 'backups');
+  const pluginDir = path.join(vaultRoot, '.obsidian', 'plugins', 'super-productive-time');
+
+  for (const directory of [vaultRoot, path.join(vaultRoot, '.obsidian', 'plugins'), backupsDir]) {
+    gfs.mkdirSync(directory, { recursive: true });
+  }
+
+  // Install exactly the folder a person would copy out of the repository.
+  copyDirectory(PLUGIN_SOURCE, pluginDir, gfs);
+  const manifest = JSON.parse(gfs.readFileSync(path.join(pluginDir, 'manifest.json'), 'utf8'));
+  manifest.dir = '.obsidian/plugins/super-productive-time';
+
+  // Enable it the way Obsidian's community-plugins settings does.
+  gfs.writeFileSync(
+    path.join(vaultRoot, '.obsidian', 'community-plugins.json'),
+    `${JSON.stringify(['calendar-plus', 'super-productive-time'], null, 2)}\n`,
+  );
+
+  const write = (vaultPath, text) => {
+    const full = path.join(vaultRoot, vaultPath);
+    gfs.mkdirSync(path.dirname(full), { recursive: true });
+    gfs.writeFileSync(full, text, 'utf8');
+  };
+
+  for (const folder of Object.values(FOLDER)) {
+    gfs.mkdirSync(path.join(vaultRoot, folder), { recursive: true });
+  }
+  write(fixture.TEMPLATES.daily, fixture.dailyTemplateText());
+  write(fixture.TEMPLATES.weekly, fixture.weeklyTemplateText());
+  write(fixture.UNRELATED_NOTE, fixture.UNRELATED_TEXT);
+  for (const [vaultPath, text] of Object.entries(preNotes)) write(vaultPath, text);
+
+  // The synthetic Super Productivity backups live in a fake home, so discovery
+  // can be exercised without ever scanning the real one.
+  const backupObject = fixture.BACKUP_BUILDERS[backup]();
+  const backupName = fixture.BACKUP_NAMES[backup];
+  gfs.writeFileSync(path.join(backupsDir, backupName), fixture.backupText(backupObject), 'utf8');
+
+  const harness = createObsidian({
+    vaultRoot,
+    fakeHome,
+    cpOptions: fixture.calendarPlusOptions(),
+    desktop,
+    fs: gfs,
+  });
+
+  globalThis.window = { require: harness.windowRequire };
+
+  const PluginClass = requirePlugin(pluginDir, harness.module);
+  const plugin = new PluginClass(harness.app, manifest);
+  await plugin.onload();
+  await harness.runLayoutReady();
+
+  const ctx = {
+    label,
+    root,
+    guard,
+    gfs,
+    vaultRoot,
+    fakeHome,
+    backupsDir,
+    pluginDir,
+    manifest,
+    harness,
+    plugin,
+    desktop,
+    read: (vaultPath) => gfs.readFileSync(path.join(vaultRoot, vaultPath), 'utf8'),
+    write,
+    exists: (vaultPath) => fs.existsSync(path.join(vaultRoot, vaultPath)),
+    notes: () => harness.notices.slice(),
+    lastNotice: () => harness.notices[harness.notices.length - 1],
+    clearNotices: () => harness.notices.splice(0),
+    mdFiles: (folder) => markdownUnder(vaultRoot, folder),
+    periodPath: (periodicity, key = KEYS[periodicity]) => `${FOLDER[periodicity]}/${key}.md`,
+    command: (id) => plugin.commands.find((command) => command.id === id),
+    calendarPlusOptions: fixture.calendarPlusOptions(),
+    addBackup(variant) {
+      const name = fixture.BACKUP_NAMES[variant];
+      const build = fixture.BACKUP_BUILDERS[variant];
+      gfs.writeFileSync(path.join(backupsDir, name), fixture.backupText(build()), 'utf8');
+      return name;
+    },
+  };
+
+  contexts.push(ctx);
+  return ctx;
+}
+
+/** Creates a period note the way Calendar Plus would: template content, then the create event. */
+async function createPeriodNote(ctx, periodicity, key = KEYS[periodicity]) {
+  const options = ctx.calendarPlusOptions[periodicity];
+  const templateText = fixture.noteContentFor(periodicity, '2026-12-14', options.format);
+  const vaultPath = ctx.periodPath(periodicity, key);
+  await ctx.harness.vault.create(vaultPath, templateText);
+  return { vaultPath, preDecoration: templateText, text: ctx.read(vaultPath) };
+}
+
+// ---------------------------------------------------------------------------
+// Scenario A — creation
+// ---------------------------------------------------------------------------
+
+async function scenarioA(runRoot) {
+  group('Scenario A — a new note in each of the five periods');
+
+  const ctx = await setup({ runRoot, label: 'a-creation' });
+
+  await check('the plugin starts from defaults with no data.json written', () => {
+    assert.equal(ctx.exists('.obsidian/plugins/super-productive-time/data.json'), false);
+    assert.deepEqual(ctx.plugin.settings, createDefaultSettings());
+    assert.equal(ctx.notes().filter((notice) => notice.includes('Calendar Plus')).length, 0);
+  });
+
+  await check('all four commands are registered and the settings tab is constructed', async () => {
+    assert.deepEqual(
+      ctx.plugin.commands.map((command) => command.id),
+      ['refresh-this-note', 'refresh-today', 'refresh-all', 'backfill'],
+    );
+    assert.deepEqual(
+      ctx.plugin.commands.map((command) => command.name),
+      [
+        'Refresh tracked hours (this note)',
+        'Refresh tracked hours (all periods for today)',
+        'Refresh all period notes',
+        'Backfill tracked hours',
+      ],
+    );
+    assert.equal(ctx.plugin.settingTabs.length, 1);
+
+    const tab = ctx.plugin.settingTabs[0];
+    tab.display();
+    await sleep(25);
+    const text = settingsText(tab.containerEl);
+    for (const expectedText of [
+      'Backups directory',
+      'Detect',
+      'Snapshot: super-productive-time/snapshot.json',
+      'Heading text',
+      'Insertion point',
+      'Per period',
+      'Daily notes',
+    ]) {
+      assert.ok(text.includes(expectedText), `settings tab should show "${expectedText}"`);
+    }
+  });
+
+  const created = {};
+
+  for (const periodicity of PERIODS) {
+    const expectedPeriod = expected.periodsA[periodicity];
+
+    await check(`the ${periodicity} note (${expectedPeriod.key}) gets the hand-computed block`, async () => {
+      const note = await createPeriodNote(ctx, periodicity);
+      created[periodicity] = note;
+
+      const body = expectedPeriod.body;
+      const outside = parts(note.text);
+      assert.equal(outside.inside, `\n${body}\n`, 'the block body must match the hand computation');
+      assert.equal(
+        note.text,
+        expectedInsertion(note.preDecoration, body),
+        'the note must be the untouched journal plus the inserted block',
+      );
+      assert.match(ctx.lastNotice(), /added hours block/);
+    });
+  }
+
+  await check('each period carries only its own sections', () => {
+    const has = (periodicity, needle) => created[periodicity].text.includes(needle);
+    assert.equal(has('daily', '**Days worked:'), false, 'daily has no days-worked row');
+    assert.equal(has('daily', '| Week |'), false);
+    assert.equal(has('daily', '| Month |'), false);
+    assert.equal(has('weekly', '**Days worked: 3**'), true);
+    assert.equal(has('weekly', '| Week |'), false);
+    assert.equal(has('weekly', '| Month |'), false);
+    assert.equal(has('monthly', '**Days worked: 5**'), true);
+    assert.equal(has('monthly', '| Week |'), true);
+    assert.equal(has('monthly', '| Month |'), false);
+    assert.equal(has('quarterly', '| Month |'), true);
+    assert.equal(has('quarterly', '| Week |'), false);
+    assert.equal(has('yearly', '| Month |'), true);
+    assert.equal(has('yearly', '| Week |'), false);
+    assert.equal(has('yearly', 'Jan'), false, 'the 2027 day must not leak into the 2026 note');
+  });
+
+  await check('the journal text outside the block is intact byte for byte', () => {
+    const daily = created.daily;
+    assert.ok(daily.text.includes(fixture.JOURNAL_LINE));
+    const split = frontmatterEnd(daily.preDecoration);
+    assert.equal(parts(daily.text).before, daily.preDecoration.slice(0, split));
+    assert.equal(parts(daily.text).after, `\n\n${daily.preDecoration.slice(split)}`);
+    assert.equal(ctx.read(fixture.UNRELATED_NOTE), fixture.UNRELATED_TEXT);
+  });
+
+  await check('the snapshot written by the first render holds the six tracked days', () => {
+    assert.equal(ctx.exists(SNAPSHOT_PATH), true);
+    const snapshot = JSON.parse(ctx.read(SNAPSHOT_PATH));
+    assert.equal(Object.keys(snapshot.days).length, 6);
+    assert.equal(snapshot.sourceBackup, fixture.BACKUP_NAMES.base);
+    assert.deepEqual(Object.keys(snapshot.days['2026-12-14']).sort(), [
+      'Client | Portal',
+      'Draw A Box',
+      'Inbox',
+    ]);
+  });
+
+  facts.scenarioA = Object.fromEntries(
+    PERIODS.map((periodicity) => [periodicity, expected.periodsA[periodicity].totalHours]),
+  );
+
+  return ctx;
+}
+
+// ---------------------------------------------------------------------------
+// Scenario B — refresh in place
+// ---------------------------------------------------------------------------
+
+async function scenarioB(runRoot) {
+  group('Scenario B — refreshing an existing journal note in place');
+
+  const ctx = await setup({ runRoot, label: 'b-refresh' });
+  const dailyPath = ctx.periodPath('daily');
+  const note = await createPeriodNote(ctx, 'daily');
+  const before = parts(note.text);
+
+  ctx.addBackup('moreMonday');
+  ctx.clearNotices();
+
+  const app = ctx.harness.app;
+  app.activeFile = ctx.harness.vault.getAbstractFileByPath(dailyPath);
+
+  await check('the refresh command reports a refreshed block', async () => {
+    await ctx.command('refresh-this-note').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the refresh Notice');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: refreshed hours block in 2026-12-14 (snapshot just now).',
+    );
+  });
+
+  let refreshed = null;
+
+  await check('the numbers are current and match the hand computation', () => {
+    refreshed = ctx.read(dailyPath);
+    assert.equal(
+      parts(refreshed).inside,
+      `\n${expected.dailyAfterMoreTime.body}\n`,
+      'the refreshed block must use the later backup',
+    );
+  });
+
+  await check('the bytes outside the block are byte-identical', () => {
+    const after = parts(refreshed);
+    assert.equal(after.before, before.before);
+    assert.equal(after.after, before.after);
+    assert.ok(refreshed.includes(fixture.JOURNAL_LINE));
+  });
+
+  await check('a second refresh is idempotent and reports the note as up to date', async () => {
+    ctx.clearNotices();
+    await ctx.command('refresh-this-note').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the second refresh Notice');
+    assert.equal(ctx.read(dailyPath), refreshed, 'a second refresh must change no byte');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: 2026-12-14 is already up to date (snapshot just now).',
+    );
+  });
+
+  facts.scenarioB = {
+    totalBefore: expected.daily.totalHours,
+    totalAfter: expected.dailyAfterMoreTime.totalHours,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Scenario C — backfill on a subset
+// ---------------------------------------------------------------------------
+
+function staleWeeklyBlock() {
+  return [
+    '# Week 2026-W51',
+    '',
+    '<!-- sp-hours:start -->',
+    '',
+    '**Total: 1.00 h**',
+    '',
+    '<!-- sp-hours:end -->',
+    '',
+    'Stale numbers from before the import.',
+    '',
+  ].join('\n');
+}
+
+function markerlessJournal(prelude) {
+  return `${prelude}\n`;
+}
+
+async function scenarioC(runRoot) {
+  group('Scenario C — backfilling a subset of periods');
+
+  const preNotes = {
+    [ctx_path('daily', '2026-12-13')]: markerlessJournal(
+      '---\ndate: 2026-12-13\n---\n\n# 2026-12-13\n\nA hand-written journal entry from the previous day.',
+    ),
+    [ctx_path('monthly', '2026-12')]: markerlessJournal(
+      '# December\n\nMonth plan written by hand.',
+    ),
+    [ctx_path('yearly', '2026')]: markerlessJournal('# 2026\n\nYear review written by hand.'),
+    [ctx_path('weekly', '2026-W51')]: staleWeeklyBlock(),
+  };
+
+  const ctx = await setup({ runRoot, label: 'c-backfill', preNotes });
+  const folders = Object.values(FOLDER);
+
+  await check('the plan promises the exact create/modify/skip counts', async () => {
+    const plan = await ctx.plugin.engine.planBackfill();
+    assert.equal(plan.summary, 'Creates 11 notes, modifies 3 notes');
+    assert.deepEqual(plan.totals, { create: 11, modify: 3, skip: 1 });
+    facts.scenarioC = { promised: plan.totals, summary: plan.summary };
+
+    const byPeriod = Object.fromEntries(
+      plan.rows.map((row) => [row.periodicity, { create: row.create, modify: row.modify, skip: row.skip }]),
+    );
+    assert.deepEqual(byPeriod, {
+      daily: { create: 5, modify: 1, skip: 0 },
+      weekly: { create: 2, modify: 0, skip: 1 },
+      monthly: { create: 1, modify: 1, skip: 0 },
+      quarterly: { create: 2, modify: 0, skip: 0 },
+      yearly: { create: 1, modify: 1, skip: 0 },
+    });
+  });
+
+  let modal = null;
+
+  await check('the real Backfill modal shows the same promise', async () => {
+    await ctx.command('backfill').callback();
+    await waitFor(() => ctx.harness.app.__modals.length > 0, 'the backfill modal');
+    modal = ctx.harness.app.__modals[ctx.harness.app.__modals.length - 1];
+    assert.equal(modal.opened, true);
+    assert.equal(modal.contentEl.children[0].text, 'Creates 11 notes, modifies 3 notes');
+
+    const dailyRow = settingNamed(modal.contentEl, 'Daily notes');
+    assert.equal(dailyRow.desc, 'Creates 5 notes, modifies 1 note');
+    const weeklyRow = settingNamed(modal.contentEl, 'Weekly notes');
+    assert.equal(weeklyRow.desc, 'Creates 2 notes, modifies 0 notes, skips 1 note');
+  });
+
+  await check('confirming a subset writes exactly the promised counts', async () => {
+    // Keep only daily and monthly, as a person unchecking the other rows would.
+    for (const label of ['Weekly notes', 'Quarterly notes', 'Yearly notes']) {
+      const row = settingNamed(modal.contentEl, label);
+      await toggleOf(row).change(false);
+    }
+
+    const footer = modal.contentEl.settings[modal.contentEl.settings.length - 1];
+    ctx.clearNotices();
+    await buttonOf(footer, 'Backfill').click();
+    await waitFor(() => ctx.notes().some((notice) => notice.includes('backfill created')), 'the backfill Notice');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: backfill created 6 notes, modified 2 notes, skipped 0 notes (snapshot just now).',
+    );
+    facts.scenarioC.executed = { created: 6, modified: 2, skipped: 0 };
+  });
+
+  await check('a template-created note has its date tokens resolved', () => {
+    const text = ctx.read(ctx_path('daily', '2026-12-14'));
+    assert.match(text, /^---\ndate: 2026-12-14\n/);
+    assert.ok(text.includes('Morning pages'), 'journal scaffolding from the template is kept');
+    assert.ok(!text.includes('{{'), 'no template token survives');
+    assert.equal(parts(text).inside, `\n${expected.daily.body}\n`);
+  });
+
+  await check('a block-only note contains only the block', () => {
+    const text = ctx.read(ctx_path('monthly', '2027-01'));
+    assert.equal(text, `${blockOf(expected.monthlyJanuary2027.body)}\n`);
+  });
+
+  await check('an existing note is modified by insertion, keeping its journal', () => {
+    const text = ctx.read(ctx_path('monthly', '2026-12'));
+    const original = markerlessJournal('# December\n\nMonth plan written by hand.');
+    assert.ok(text.endsWith(original), 'the hand-written text must be untouched');
+    assert.ok(text.startsWith(START), 'the block is inserted at the top of a note without frontmatter');
+  });
+
+  await check('a note that already had a block is left alone', () => {
+    assert.equal(ctx.read(ctx_path('weekly', '2026-W51')), staleWeeklyBlock());
+  });
+
+  await check('running the same selection again writes nothing', async () => {
+    const before = treeHash(ctx.vaultRoot, folders);
+    ctx.clearNotices();
+    const result = await ctx.plugin.engine.executeBackfill([
+      { periodicity: 'daily', createMode: 'template' },
+      { periodicity: 'monthly', createMode: 'block-only' },
+    ]);
+    assert.equal(
+      result.notice,
+      'Super Productive Time: backfill created 0 notes, modified 0 notes, skipped 8 notes (snapshot just now).',
+    );
+    assert.equal(treeHash(ctx.vaultRoot, folders), before, 'nothing may be written');
+    facts.scenarioC.repeat = { created: 0, modified: 0, skipped: 8 };
+  });
+
+  await check('the rest of history fills in, and then a full plan skips everything', async () => {
+    const plan = await ctx.plugin.engine.planBackfill();
+    assert.deepEqual(plan.totals, { create: 5, modify: 1, skip: 9 });
+
+    const rest = plan.rows
+      .filter((row) => row.configured)
+      .map((row) => ({ periodicity: row.periodicity, createMode: row.createMode }));
+    ctx.clearNotices();
+    const filled = await ctx.plugin.engine.executeBackfill(rest);
+    assert.equal(
+      filled.notice,
+      'Super Productive Time: backfill created 5 notes, modified 1 note, skipped 9 notes (snapshot just now).',
+    );
+
+    const complete = await ctx.plugin.engine.planBackfill();
+    assert.equal(complete.summary, 'Creates 0 notes, modifies 0 notes');
+    assert.deepEqual(complete.totals, { create: 0, modify: 0, skip: 15 });
+
+    const before = treeHash(ctx.vaultRoot, folders);
+    await ctx.plugin.engine.executeBackfill(rest);
+    assert.equal(treeHash(ctx.vaultRoot, folders), before, 'a completed backfill writes nothing');
+    facts.scenarioC.complete = complete.totals;
+  });
+}
+
+function ctx_path(periodicity, key) {
+  return `${FOLDER[periodicity]}/${key}.md`;
+}
+
+// ---------------------------------------------------------------------------
+// Scenario D — bulk refresh
+// ---------------------------------------------------------------------------
+
+async function scenarioD(runRoot) {
+  group('Scenario D — refreshing every period note');
+
+  const ctx = await setup({ runRoot, label: 'd-bulk-refresh' });
+  const folders = Object.values(FOLDER);
+
+  await check('all fifteen period notes exist before the refresh', async () => {
+    const plan = await ctx.plugin.engine.planBackfill();
+    const selection = plan.rows
+      .filter((row) => row.configured)
+      .map((row) => ({ periodicity: row.periodicity, createMode: row.createMode }));
+    const result = await ctx.plugin.engine.executeBackfill(selection);
+    assert.equal(result.created, 15);
+    assert.equal(ctx.mdFiles().filter((file) => PERIODS.some((p) => file.startsWith(`${FOLDER[p]}/`))).length, 15);
+  });
+
+  const dailyPath = ctx.periodPath('daily');
+  const dailyBefore = ctx.read(dailyPath);
+  const outsideBefore = parts(dailyBefore);
+  const countBefore = ctx.mdFiles().length;
+
+  ctx.addBackup('later');
+
+  await check('"refresh all periods for today" reports five notes', async () => {
+    ctx.clearNotices();
+    await ctx.command('refresh-today').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the refresh-today Notice');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: refreshed 5 period notes for today (snapshot just now).',
+    );
+    facts.scenarioD = { today: 5 };
+  });
+
+  await check('today\'s refresh updates the week, month, quarter and year in place', () => {
+    const weekly = ctx.read(ctx.periodPath('weekly'));
+    const monthly = ctx.read(ctx.periodPath('monthly'));
+    const quarterly = ctx.read(ctx.periodPath('quarterly'));
+    const yearly = ctx.read(ctx.periodPath('yearly'));
+    assert.ok(weekly.includes(`**Total: ${expected.afterLaterDay.week.totalHours.toFixed(2)} h**`));
+    assert.ok(monthly.includes(`**Total: ${expected.afterLaterDay.month.totalHours.toFixed(2)} h**`));
+    assert.ok(quarterly.includes(`**Total: ${expected.afterLaterDay.quarter.totalHours.toFixed(2)} h**`));
+    assert.ok(yearly.includes(`**Total: ${expected.afterLaterDay.year.totalHours.toFixed(2)} h**`));
+    assert.equal(ctx.read(dailyPath), dailyBefore, 'a day without new time is unchanged');
+  });
+
+  await check('"refresh all period notes" reports fifteen and creates nothing', async () => {
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the refresh-all Notice');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: refreshed 15 period notes (snapshot just now).',
+    );
+    assert.equal(ctx.mdFiles().length, countBefore, 'no note may be created');
+    assert.equal(ctx.exists(ctx.periodPath('daily', '2026-12-16')), false, 'no daily note appears');
+    facts.scenarioD.all = 15;
+  });
+
+  await check('the journal text outside the block is still byte-identical', () => {
+    const after = parts(ctx.read(dailyPath));
+    assert.equal(after.before, outsideBefore.before);
+    assert.equal(after.after, outsideBefore.after);
+    assert.equal(ctx.read(fixture.UNRELATED_NOTE), fixture.UNRELATED_TEXT);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Scenario E — mobile
+// ---------------------------------------------------------------------------
+
+async function scenarioE(runRoot) {
+  group('Scenario E — a phone with no filesystem');
+
+  const ctx = await setup({ runRoot, label: 'e-mobile', desktop: false });
+
+  await check('the plugin starts on mobile without touching a filesystem', () => {
+    assert.equal(ctx.harness.fsOpens.includes('fs'), false);
+    assert.equal(ctx.exists(SNAPSHOT_PATH), false);
+  });
+
+  await check('a new note gets the markers and an explicit no-time line', async () => {
+    const note = await createPeriodNote(ctx, 'daily', '2026-12-14');
+    assert.equal(
+      parts(note.text).inside,
+      '\n## Tracked hours\n\nNo tracked time.\n',
+    );
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: added hours block to 2026-12-14 (no hours snapshot available).',
+    );
+    assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must not write a snapshot');
+  });
+
+  await check('with a synced snapshot, mobile renders its numbers and reports the age', async () => {
+    ctx.write(
+      SNAPSHOT_PATH,
+      `${JSON.stringify(
+        {
+          generatedAt: '2026-12-12T08:00:00+03:00',
+          sourceBackup: '2026-12-12_080000.json',
+          days: { '2026-12-15': { 'Draw A Box': 7200000 } },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    ctx.clearNotices();
+    const note = await createPeriodNote(ctx, 'daily', '2026-12-15');
+    assert.equal(parts(note.text).inside, '\n## Tracked hours\n\n**Total: 2.00 h**\n\n| Project | Hours | Share |\n| :--- | ---: | ---: |\n| Draw A Box | 2.00 h | 100% |\n');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: added hours block to 2026-12-15 (snapshot 2 days old).',
+    );
+    assert.equal(ctx.harness.fsOpens.includes('fs'), false);
+  });
+
+  await check('a note that arrives with markers is never rewritten on create', async () => {
+    const stale = [
+      '---',
+      'date: 2026-12-16',
+      '---',
+      '',
+      '<!-- sp-hours:start -->',
+      '',
+      '**Total: 41.00 h**',
+      '',
+      '<!-- sp-hours:end -->',
+      '',
+      'Arrived from sync.',
+      '',
+    ].join('\n');
+    const vaultPath = ctx.periodPath('daily', '2026-12-16');
+    const file = await ctx.harness.vault.create(vaultPath, stale);
+    assert.ok(file);
+    assert.equal(ctx.read(vaultPath), stale, 'every byte must survive');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+async function main() {
+  const keep = process.argv.includes('--keep');
+  const runRoot = paths.disposableRoot('sp-acceptance-run');
+  const started = new Date();
+
+  console.log('Super Productive Time — acceptance run');
+  console.log(`  disposable root: ${runRoot}`);
+  console.log(`  node: ${process.version}  platform: ${process.platform}  TZ: ${process.env.TZ}`);
+  console.log(`  plugin source: ${PLUGIN_SOURCE}`);
+
+  try {
+    await scenarioA(runRoot);
+    await scenarioB(runRoot);
+    await scenarioC(runRoot);
+    await scenarioD(runRoot);
+    await scenarioE(runRoot);
+  } catch (error) {
+    checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
+    console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
+  }
+
+  group('Disposable-path guarantee');
+
+  await check('every path written by the harness or the plugin is under the run root', () => {
+    const all = contexts.flatMap((ctx) => ctx.guard.writes.map((written) => ({ label: ctx.label, written })));
+    assert.ok(all.length > 0, 'the run should have written something');
+    for (const { label, written } of all) {
+      assert.ok(
+        paths.isInsideOrEqual(written, runRoot),
+        `scenario ${label} wrote outside the disposable root: ${written}`,
+      );
+    }
+    facts.writes = all.length;
+    facts.writesByScenario = Object.fromEntries(
+      contexts.map((ctx) => [ctx.label, ctx.guard.writes.length]),
+    );
+  });
+
+  const failed = checks.filter((item) => !item.ok);
+  const passed = checks.length - failed.length;
+
+  console.log('\n──────────────────────────────────────────────────────────────');
+  console.log(`Run root: ${runRoot}${keep ? ' (kept)' : ''}`);
+  console.log(`Checks:   ${passed} passed, ${failed.length} failed, ${checks.length} total`);
+  if (facts.scenarioA) {
+    console.log(
+      `Totals:   daily ${facts.scenarioA.daily} h, weekly ${facts.scenarioA.weekly} h, ` +
+        `monthly ${facts.scenarioA.monthly} h, quarterly ${facts.scenarioA.quarterly} h, ` +
+        `yearly ${facts.scenarioA.yearly} h`,
+    );
+  }
+  if (facts.scenarioC) {
+    console.log(
+      `Backfill: promised ${JSON.stringify(facts.scenarioC.promised)}, ` +
+        `executed ${JSON.stringify(facts.scenarioC.executed)}, ` +
+        `repeat ${JSON.stringify(facts.scenarioC.repeat)}`,
+    );
+  }
+  if (facts.scenarioD) {
+    console.log(`Refresh:  today ${facts.scenarioD.today}, all ${facts.scenarioD.all}`);
+  }
+  console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
+  console.log(
+    `Result:   ${failed.length === 0 ? 'PASS' : 'FAIL'} (${passed}/${checks.length} checks)` +
+      ` — ${started.toISOString()}`,
+  );
+  console.log('──────────────────────────────────────────────────────────────');
+
+  if (failed.length > 0) {
+    console.log('\nFailures:');
+    for (const item of failed) {
+      console.log(`  ✘ ${item.group}: ${item.name}`);
+      if (item.error) console.log(`    ${item.error.message}`);
+    }
+  }
+
+  if (!keep && failed.length === 0) {
+    fs.rmSync(runRoot, { recursive: true, force: true });
+  } else if (!keep) {
+    console.log(`\nThe failing run root was kept for inspection: ${runRoot}`);
+  }
+
+  process.exitCode = failed.length === 0 ? 0 : 1;
+}
+
+main().catch((error) => {
+  console.error(error && error.stack ? error.stack : error);
+  process.exitCode = 1;
+});
