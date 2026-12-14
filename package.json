@@ -1,0 +1,12 @@
+{
+  "name": "obsidian-work-hours",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test harness for the Super Productive Time Obsidian plugin",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "moment": "^2.30.1"
+  }
+}
