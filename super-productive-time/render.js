@@ -23,6 +23,12 @@ function formatHours(ms, decimals) {
   return `${(ms / MS_PER_HOUR).toFixed(decimals)} h`;
 }
 
+function decimalsOf(settings) {
+  return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2
+    ? settings.decimals
+    : 2;
+}
+
 function markerState(content) {
   const start = content.indexOf(MARKERS.start);
   const end = content.indexOf(MARKERS.end);
@@ -68,7 +74,7 @@ function projectTable(projects, totalMs, settings) {
     : '| Project | Hours |\n| :--- | ---: |';
 
   const rows = projects.map((entry) => {
-    const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, settings.decimals)} |`];
+    const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
     if (showShare) {
       const share = totalMs > 0 ? Math.round((entry.ms / totalMs) * 100) : 0;
       cells.push(` ${share}% |`);
@@ -95,7 +101,7 @@ function renderBody({ periodicity, totals, settings }) {
   }
 
   if (sections.total !== false) {
-    chunks.push(`**Total: ${formatHours(totals.totalMs, settings.decimals)}**`);
+    chunks.push(`**Total: ${formatHours(totals.totalMs, decimalsOf(settings))}**`);
   }
   if (sections.daysWorked) {
     chunks.push(`**Days worked: ${totals.trackedDays}**`);
