@@ -21,6 +21,7 @@ const {
 } = require('obsidian');
 
 const { createEngine, mergeSettings, PERIODICITIES } = require('./engine.js');
+const { backupsCapability } = require('./platform.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -202,24 +203,26 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
   /** Filesystem access exists only behind this desktop check. */
   backupCapability() {
-    if (!Platform.isDesktopApp) return null;
+    return backupsCapability({
+      isDesktop: Platform.isDesktopApp,
+      directory: this.settings.backupsDir,
+      openFilesystem(directory) {
+        // eslint-disable-next-line no-undef
+        const fs = window.require('fs');
+        // eslint-disable-next-line no-undef
+        const path = window.require('path');
 
-    const directory = String(this.settings.backupsDir || '').trim();
-    if (!directory) return null; // Detection arrives in ticket 06.
-
-    // eslint-disable-next-line no-undef
-    const fs = window.require('fs');
-    // eslint-disable-next-line no-undef
-    const path = window.require('path');
-
-    return {
-      async list() {
-        return fs.readdirSync(directory);
+        return {
+          directory,
+          async list() {
+            return fs.readdirSync(directory);
+          },
+          async read(name) {
+            return fs.readFileSync(path.join(directory, name), 'utf8');
+          },
+        };
       },
-      async read(name) {
-        return fs.readFileSync(path.join(directory, name), 'utf8');
-      },
-    };
+    });
   }
 
   createEnvironment() {
@@ -281,6 +284,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       },
 
       backups: () => this.backupCapability(),
+      isDesktop: () => Platform.isDesktopApp,
       calendarPlus: () => this.calendarPlus(),
       settings: () => this.settings,
       now: () => moment(),
