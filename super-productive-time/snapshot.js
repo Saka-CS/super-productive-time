@@ -27,11 +27,26 @@ function validSnapshot(value) {
 }
 
 /**
+ * The backups capability, or null when this platform cannot reach one.
+ *
+ * Mobile has no desktop filesystem, so the shared rendering path must not even
+ * ask for the capability there. `isDesktop` is supplied by the adapter from
+ * Obsidian's desktop check; when an older environment omits it the existing
+ * `backups()` contract still applies.
+ */
+function backupsCapability(env) {
+  if (typeof env.isDesktop === 'function' && !env.isDesktop()) return null;
+  return typeof env.backups === 'function' ? env.backups() : null;
+}
+
+/**
  * Builds and writes the snapshot. Resolves to
  * `{ok, reason, snapshot, path, ageMs}` and never throws.
+ *
+ * A capability resolved by the caller is reused, so the filesystem is never
+ * asked twice for the same operation.
  */
-async function buildSnapshot(env) {
-  const capability = typeof env.backups === 'function' ? env.backups() : null;
+async function buildSnapshot(env, capability = backupsCapability(env)) {
   if (!capability) {
     return { ok: false, reason: 'no-filesystem', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
   }
@@ -136,6 +151,7 @@ module.exports = {
   SNAPSHOT_FOLDER,
   SNAPSHOT_PATH,
   serialize,
+  backupsCapability,
   buildSnapshot,
   readSnapshot,
   trackedDayCount,

@@ -84,6 +84,7 @@ function fivePeriodConfig({ withQuarterly = false } = {}) {
  * @param {Object<string,string>} [options.files] initial vault files (path → content)
  * @param {string[]} [options.folders] initial vault folders
  * @param {Object<string, (object|string)>|null} [options.backups] backup filename → parsed JSON or raw text; null means "no filesystem capability" (mobile)
+ * @param {boolean} [options.desktop] whether this is a desktop app; defaults to `backups !== null`, so an env without backups is mobile
  * @param {object|null} [options.cp] live Calendar Plus options
  * @param {object} [options.settings] plugin settings
  * @param {string} [options.now] the clock, parseable by moment
@@ -93,6 +94,7 @@ function createEnv(options = {}) {
     files = {},
     folders = [],
     backups = null,
+    desktop = backups !== null,
     cp = null,
     settings = null,
     now = '2026-12-20T10:00:00+03:00',
@@ -140,6 +142,7 @@ function createEnv(options = {}) {
     vault,
     moment: mm,
     backups: () => backupsCapability,
+    isDesktop: () => desktop,
     calendarPlus: () => cp,
     settings: () => settings || require('../super-productive-time/settings.js').createDefaultSettings(),
     now: () => mm(now),

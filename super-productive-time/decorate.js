@@ -6,7 +6,7 @@
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = require('./periods.js');
-const { buildSnapshot, readSnapshot, formatAge } = require('./snapshot.js');
+const { buildSnapshot, readSnapshot, formatAge, backupsCapability } = require('./snapshot.js');
 const { renderBlock, applyBlock, markerState } = require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
@@ -82,6 +82,7 @@ async function decorateNote(env, path, action, prepared = null) {
       }
       if (markers.state === 'malformed') {
         outcome.reason = 'malformed-markers';
+        outcome.notice = `${NOTICE_PREFIX}the hours markers in this note are incomplete; nothing was written.`;
         return outcome;
       }
     }
@@ -111,8 +112,8 @@ async function decorateNote(env, path, action, prepared = null) {
       capability = prepared.capability || null;
       build = prepared.build || null;
     } else {
-      capability = typeof env.backups === 'function' ? env.backups() : null;
-      build = capability ? await buildSnapshot(env) : null;
+      capability = backupsCapability(env);
+      build = capability ? await buildSnapshot(env, capability) : null;
       read = await readSnapshot(env);
     }
     outcome.snapshot = snapshotInfo(read);

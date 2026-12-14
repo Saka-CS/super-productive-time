@@ -39,6 +39,12 @@
  *   @property {() => Promise<string[]>} list   backup filenames, not paths
  *   @property {(name: string) => Promise<string>} read  raw JSON text
  *
+ * @property {() => boolean} isDesktop
+ *   Whether Obsidian runs as a desktop app (`Platform.isDesktopApp`). Shared
+ *   rendering asks this before ever touching `backups`, so mobile never calls
+ *   into a filesystem capability at all. Optional for older environments: when
+ *   absent, `backups()` remains the signal.
+ *
  * @property {() => object|null} calendarPlus
  *   Live `app.plugins.plugins['calendar-plus'].options`, or null when the
  *   plugin is absent/disabled. Period objects are
