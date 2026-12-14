@@ -167,20 +167,81 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
   backupCapability() {
     if (!Platform.isDesktopApp) return null;
 
-    const directory = String(this.settings.backupsDir || '').trim();
-    if (!directory) return null; // Detection arrives in ticket 06.
+    const explicit = String(this.settings.backupsDir || '').trim();
+    if (explicit) return this.directoryCapability(explicit);
+
+    // Empty setting means auto-detect. Discovery is asynchronous, so it is
+    // resolved when the capability is used; the engine applies the same rule
+    // when it builds a snapshot.
+    return {
+      list: async () => {
+        const source = await this.engine.backupsStatus();
+        if (!source.ok) throw new Error(source.reason || 'no-backups-found');
+        return this.readBackupNames(source.directory);
+      },
+      read: async (name) => {
+        const source = await this.engine.backupsStatus();
+        if (!source.ok) throw new Error(source.reason || 'no-backups-found');
+        return this.readBackupFile(source.directory, name);
+      },
+    };
+  }
+
+  directoryCapability(directory) {
+    return {
+      list: async () => this.readBackupNames(directory),
+      read: async (name) => this.readBackupFile(directory, name),
+    };
+  }
+
+  readBackupNames(directory) {
+    // eslint-disable-next-line no-undef
+    const fs = window.require('fs');
+    return fs.readdirSync(directory);
+  }
+
+  readBackupFile(directory, name) {
+    // eslint-disable-next-line no-undef
+    const fs = window.require('fs');
+    // eslint-disable-next-line no-undef
+    const path = window.require('path');
+    return fs.readFileSync(path.join(directory, name), 'utf8');
+  }
+
+  /**
+   * The local profile discovery needs, or null off desktop. The engine owns
+   * the candidate list and every decision; this only exposes the machine's
+   * platform, home directory, environment and directory listing.
+   *
+   * The Windows and macOS candidate locations are implemented in the engine
+   * from Super Productivity's source but are untested here: this machine runs
+   * Linux, so only the Flatpak/XDG/snap paths have been exercised.
+   */
+  discoveryCapability() {
+    if (!Platform.isDesktopApp) return null;
 
     // eslint-disable-next-line no-undef
     const fs = window.require('fs');
     // eslint-disable-next-line no-undef
     const path = window.require('path');
+    // eslint-disable-next-line no-undef
+    const os = window.require('os');
+    // eslint-disable-next-line no-undef
+    const processModule = window.require('process');
 
     return {
-      async list() {
+      platform: os.platform(),
+      home: os.homedir(),
+      env: processModule.env || {},
+      async listDir(directory) {
         return fs.readdirSync(directory);
       },
-      async read(name) {
+      async readFile(directory, name) {
         return fs.readFileSync(path.join(directory, name), 'utf8');
+      },
+      async stat(directory, name) {
+        const stats = fs.statSync(path.join(directory, name));
+        return { mtimeMs: stats.mtimeMs };
       },
     };
   }
@@ -244,6 +305,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       },
 
       backups: () => this.backupCapability(),
+      discovery: () => this.discoveryCapability(),
       calendarPlus: () => this.calendarPlus(),
       settings: () => this.settings,
       now: () => moment(),
@@ -258,12 +320,14 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.plugin = plugin;
     this.statusEl = null;
     this.statusRequest = 0;
+    this.backupsDirText = null;
   }
 
   display() {
     const { containerEl } = this;
     containerEl.empty();
     this.statusEl = null;
+    this.backupsDirText = null;
 
     this.renderData(containerEl);
     this.renderDisplay(containerEl);
@@ -286,12 +350,13 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   renderData(containerEl) {
     new Setting(containerEl).setName('Data').setHeading();
 
-    new Setting(containerEl)
+    const setting = new Setting(containerEl)
       .setName('Backups directory')
       .setDesc(
-        'Super Productivity backup folder. Leave empty to use automatic detection, which is not available yet.',
+        'Super Productivity backup folder. Leave empty to detect it automatically on desktop.',
       )
-      .addText((text) =>
+      .addText((text) => {
+        this.backupsDirText = text;
         text
           .setPlaceholder('/path/to/backups')
           .setValue(this.plugin.settings.backupsDir)
@@ -299,10 +364,47 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
             this.persist(() => {
               this.plugin.settings.backupsDir = value.trim();
             }),
-          ),
+          );
+      });
+
+    if (Platform.isDesktopApp) {
+      setting.addButton((button) =>
+        button.setButtonText('Detect').onClick(() => this.detectBackups()),
       );
+    }
 
     this.statusEl = containerEl.createDiv();
+  }
+
+  /** Runs discovery, fills the field on success, and explains a failure. */
+  async detectBackups() {
+    if (!Platform.isDesktopApp) {
+      new Notice('Super Productive Time: backup detection is only available on desktop.');
+      return;
+    }
+
+    let result = null;
+    try {
+      result = await this.plugin.engine.discoverBackups();
+    } catch {
+      result = null;
+    }
+
+    if (result && result.ok) {
+      await this.persist(() => {
+        this.plugin.settings.backupsDir = result.directory;
+      });
+      if (this.backupsDirText) this.backupsDirText.setValue(result.directory);
+      new Notice(`Super Productive Time: found Super Productivity backups in ${result.directory}.`);
+      return;
+    }
+
+    await this.refreshStatus();
+    const why = result ? result.reasonText || result.reason : 'detection could not run';
+    new Notice(
+      `Super Productive Time: no Super Productivity backups were found (${why}). ` +
+        'Enter the directory manually.',
+    );
   }
 
   async refreshStatus() {
@@ -311,10 +413,17 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     const request = (this.statusRequest += 1);
 
     let status = null;
+    let backups = null;
     try {
-      status = await this.plugin.engine.status();
+      const [statusResult, backupsResult] = await Promise.allSettled([
+        this.plugin.engine.status(),
+        this.plugin.engine.backupsStatus(),
+      ]);
+      status = statusResult.status === 'fulfilled' ? statusResult.value : null;
+      backups = backupsResult.status === 'fulfilled' ? backupsResult.value : null;
     } catch {
       status = null;
+      backups = null;
     }
     if (request !== this.statusRequest || !this.statusEl) return;
 
@@ -324,28 +433,49 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     if (!status) {
       target.createEl('p', { text: 'The status is unavailable.' });
-      return;
+    } else {
+      const paragraph = (text) => target.createEl('p', { text });
+
+      paragraph(`Snapshot: ${status.snapshotPath}`);
+      paragraph(
+        status.available
+          ? `Snapshot age: ${status.age}`
+          : `Snapshot age: not available (${SNAPSHOT_REASON_TEXT[status.reason] || status.reason}).`,
+      );
+      paragraph(`Tracked days: ${status.trackedDays}`);
     }
 
     const paragraph = (text) => target.createEl('p', { text });
 
-    paragraph(`Snapshot: ${status.snapshotPath}`);
-    paragraph(
-      status.available
-        ? `Snapshot age: ${status.age}`
-        : `Snapshot age: not available (${SNAPSHOT_REASON_TEXT[status.reason] || status.reason}).`,
-    );
-    paragraph(`Tracked days: ${status.trackedDays}`);
+    if (!backups) {
+      paragraph('Backups: the backups directory could not be checked.');
+    } else if (backups.ok) {
+      paragraph(
+        `Backups: ${backups.directory} (${
+          backups.source === 'setting' ? 'set manually' : 'detected automatically'
+        }).`,
+      );
+    } else if (backups.reason === 'no-filesystem') {
+      paragraph('Backups: not available on this device; rendering uses the snapshot in the vault.');
+    } else if (backups.directory) {
+      paragraph(
+        `Backups: ${backups.directory} could not be used (${backups.reasonText || backups.reason}).`,
+      );
+    } else {
+      paragraph(`Backups: not found (${backups.reasonText || backups.reason}). Use Detect.`);
+    }
 
     new Setting(target).setName('Periods').setHeading();
 
-    for (const period of status.periods) {
-      const label = SERIES_LABELS[period.series] || period.series;
-      paragraph(
-        period.configured
-          ? `${label}: configured`
-          : `${label}: not configured (${period.reasonText || period.reason}).`,
-      );
+    if (status) {
+      for (const period of status.periods) {
+        const label = SERIES_LABELS[period.series] || period.series;
+        paragraph(
+          period.configured
+            ? `${label}: configured`
+            : `${label}: not configured (${period.reasonText || period.reason}).`,
+        );
+      }
     }
   }
 
