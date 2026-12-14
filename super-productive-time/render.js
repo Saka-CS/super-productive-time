@@ -40,6 +40,7 @@ function markerState(content) {
 /** Totals for one period, taken only from snapshot days inside the period. */
 function periodTotals(days, periodDays) {
   const projectMs = new Map();
+  const trackedByDay = new Map();
   let totalMs = 0;
   let trackedDays = 0;
 
@@ -56,6 +57,7 @@ function periodTotals(days, periodDays) {
     if (dayMs > 0) {
       trackedDays += 1;
       totalMs += dayMs;
+      trackedByDay.set(day, dayMs);
     }
   }
 
@@ -64,7 +66,94 @@ function periodTotals(days, periodDays) {
     .filter((entry) => entry.ms > 0)
     .sort((a, b) => b.ms - a.ms || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
 
-  return { totalMs, trackedDays, projects };
+  return { totalMs, trackedDays, projects, trackedByDay };
+}
+
+// A section belongs to exactly one period shape. The settings tab hides
+// inapplicable switches, and this table makes the same promise even when a
+// settings file is edited by hand: a daily note never grows a by-week table.
+const APPLICABLE_SECTIONS = {
+  daily: ['total', 'daysWorked', 'byProject'],
+  weekly: ['total', 'daysWorked', 'byProject'],
+  monthly: ['total', 'daysWorked', 'byProject', 'byWeek'],
+  quarterly: ['total', 'daysWorked', 'byProject', 'byMonth'],
+  yearly: ['total', 'daysWorked', 'byProject', 'byMonth'],
+};
+
+function sectionEnabled(periodicity, sections, name) {
+  if (!(APPLICABLE_SECTIONS[periodicity] || []).includes(name)) return false;
+  const value = sections[name];
+  if (name === 'daysWorked' || name === 'byWeek' || name === 'byMonth') {
+    return value === true;
+  }
+  return value !== false;
+}
+
+function dayRangeMs(trackedByDay, start, end) {
+  let ms = 0;
+  const cursor = start.clone();
+  while (cursor.isSameOrBefore(end, 'day')) {
+    ms += trackedByDay.get(cursor.format('YYYY-MM-DD')) || 0;
+    cursor.add(1, 'day');
+  }
+  return ms;
+}
+
+/**
+ * Sunday-start (or whatever the calendar's week start is) spans of the
+ * period, clipped to the period and labelled by date range rather than week
+ * number. Only rows with hours appear unless zero-value rows are enabled.
+ */
+function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
+  if (!moment || periodDays.length === 0) return [];
+  const first = moment(periodDays[0], 'YYYY-MM-DD', true);
+  const last = moment(periodDays[periodDays.length - 1], 'YYYY-MM-DD', true);
+  const cursor = first.clone().startOf('week');
+  const rows = [];
+
+  while (cursor.isSameOrBefore(last, 'day')) {
+    const weekEnd = cursor.clone().add(6, 'days');
+    const start = cursor.isBefore(first, 'day') ? first.clone() : cursor.clone();
+    const end = weekEnd.isAfter(last, 'day') ? last.clone() : weekEnd.clone();
+    const ms = dayRangeMs(trackedByDay, start, end);
+    if (ms > 0 || showZeroRows) {
+      rows.push({ label: `${start.format('MMM')} ${start.date()}–${end.date()}`, ms });
+    }
+    cursor.add(1, 'week');
+  }
+
+  return rows;
+}
+
+/** Short month names of the period, in order, omitting empty months unless zero rows are on. */
+function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
+  if (!moment || periodDays.length === 0) return [];
+  const byMonth = new Map();
+  for (const [day, ms] of trackedByDay) {
+    const month = day.slice(0, 7);
+    byMonth.set(month, (byMonth.get(month) || 0) + ms);
+  }
+
+  const first = moment(periodDays[0], 'YYYY-MM-DD', true);
+  const last = moment(periodDays[periodDays.length - 1], 'YYYY-MM-DD', true);
+  const cursor = first.clone().startOf('month');
+  const rows = [];
+
+  while (cursor.isSameOrBefore(last, 'month')) {
+    const ms = byMonth.get(cursor.format('YYYY-MM')) || 0;
+    if (ms > 0 || showZeroRows) rows.push({ label: cursor.format('MMM'), ms });
+    cursor.add(1, 'month');
+  }
+
+  return rows;
+}
+
+function rowTable(labelHeading, rows, settings) {
+  const header = `| ${labelHeading} | Hours |\n| :--- | ---: |`;
+  const body = rows.map(
+    (row) => `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`,
+  );
+  return [header, ...body].join('\n');
 }
 
 function projectTable(projects, totalMs, settings) {
@@ -86,11 +175,12 @@ function projectTable(projects, totalMs, settings) {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ periodicity, totals, settings }) {
+function renderBody({ periodicity, totals, periodDays, settings, moment }) {
   const periodSettings = ((settings.periods || {})[periodicity] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
   const heading = String(settings.heading || '').trim();
+  const showZeroRows = settings.showZeroRows === true;
 
   const chunks = [];
   if (heading) chunks.push(`${'#'.repeat(level)} ${heading}`);
@@ -100,21 +190,29 @@ function renderBody({ periodicity, totals, settings }) {
     return chunks.join('\n\n');
   }
 
-  if (sections.total !== false) {
+  if (sectionEnabled(periodicity, sections, 'total')) {
     chunks.push(`**Total: ${formatHours(totals.totalMs, decimalsOf(settings))}**`);
   }
-  if (sections.daysWorked) {
+  if (sectionEnabled(periodicity, sections, 'daysWorked')) {
     chunks.push(`**Days worked: ${totals.trackedDays}**`);
   }
-  if (sections.byProject !== false && totals.projects.length > 0) {
+  if (sectionEnabled(periodicity, sections, 'byProject') && totals.projects.length > 0) {
     chunks.push(projectTable(totals.projects, totals.totalMs, settings));
+  }
+  if (sectionEnabled(periodicity, sections, 'byWeek')) {
+    const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings));
+  }
+  if (sectionEnabled(periodicity, sections, 'byMonth')) {
+    const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings));
   }
 
   return chunks.join('\n\n');
 }
 
 /** The canonical marker-delimited block for a recognition + snapshot. */
-function renderBlock(recognition, snapshot, settings) {
+function renderBlock(recognition, snapshot, settings, context = {}) {
   const totals = periodTotals(
     (snapshot && snapshot.days) || {},
     recognition.days,
@@ -122,7 +220,9 @@ function renderBlock(recognition, snapshot, settings) {
   const body = renderBody({
     periodicity: recognition.periodicity,
     totals,
+    periodDays: recognition.days,
     settings,
+    moment: context.moment,
   });
   return `${MARKERS.start}\n${body}\n${MARKERS.end}`;
 }
