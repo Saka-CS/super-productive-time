@@ -124,7 +124,7 @@ async function decorateNote(env, path, action) {
     }
 
     const settings = env.settings();
-    const block = renderBlock(recognition, read.snapshot, settings);
+    const block = renderBlock(recognition, read.snapshot, settings, { moment: env.moment });
     const applied = applyBlock(content, block, settings.insertion || 'after-frontmatter');
 
     if (applied.markers === 'malformed') {
