@@ -226,8 +226,11 @@ async function planBackfill(env) {
         }
 
         if (typeof content !== 'string') {
-          // Unreadable is treated as absent: the note is created from scratch.
-          row.create += 1;
+          // An existing note that cannot be read is never treated as absent:
+          // creating over it would destroy writing we could not see.
+          note.state = 'skip';
+          note.reason = 'unreadable';
+          row.skip += 1;
           row.notes.push(note);
           continue;
         }
@@ -505,6 +508,12 @@ async function executeBackfill(env, selection) {
               now,
             );
             await ensureParentFolders(env, note.path);
+            if (await env.vault.exists(note.path)) {
+              // The path became occupied after planning; never create over it.
+              periodResult.skipped += 1;
+              result.skipped += 1;
+              continue;
+            }
             await env.vault.write(note.path, content);
             periodResult.created += 1;
             result.created += 1;

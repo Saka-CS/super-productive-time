@@ -445,6 +445,73 @@ test('desktop planning refreshes the snapshot before counting', async () => {
   assert.equal(writesTo(SNAPSHOT_PATH).length, 1);
 });
 
+test('an existing note that cannot be read is skipped and never overwritten', async () => {
+  const { env, readFile, writesTo } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: {
+      [SNAPSHOT_PATH]: oneDaySnapshot(),
+      [MONTHLY_DECEMBER]: 'private journal that cannot be read',
+    },
+  });
+
+  const realRead = env.vault.read;
+  env.vault.read = async (path) => {
+    if (path === MONTHLY_DECEMBER) throw new Error('permission denied');
+    return realRead(path);
+  };
+
+  const engine = createEngine(env);
+  const plan = await engine.planBackfill();
+  const monthly = plan.rows.find((row) => row.period === 'monthly');
+
+  assert.equal(monthly.create, 0, 'an unreadable note is not planned as a create');
+  assert.equal(monthly.modify, 0);
+  assert.equal(monthly.skip, 1);
+  assert.equal(monthly.notes[0].state, 'skip');
+  assert.equal(monthly.notes[0].reason, 'unreadable');
+
+  const result = await engine.executeBackfill([
+    { period: 'monthly', createMode: 'block-only' },
+  ]);
+
+  assert.equal(result.created, 0);
+  assert.equal(result.modified, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(readFile(MONTHLY_DECEMBER), 'private journal that cannot be read');
+  assert.deepEqual(writesTo(MONTHLY_DECEMBER), []);
+});
+
+test('a create never lands on a path that became occupied during execution', async () => {
+  const { env, store, readFile, writesTo } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: { [SNAPSHOT_PATH]: oneDaySnapshot() },
+  });
+
+  // A synced note arrives after the plan but before the create is written:
+  // folder creation is the last step before the write, so hooking it lands the
+  // arrival exactly in that window.
+  const realCreateFolder = env.vault.createFolder;
+  env.vault.createFolder = async (path) => {
+    await realCreateFolder(path);
+    if (!store.has(MONTHLY_DECEMBER)) {
+      store.set(MONTHLY_DECEMBER, 'Arrived by sync.\n');
+    }
+  };
+
+  const result = await createEngine(env).executeBackfill([
+    { period: 'monthly', createMode: 'block-only' },
+  ]);
+
+  assert.equal(result.created, 0, 'nothing may be created over an existing note');
+  assert.equal(result.skipped, 1);
+  assert.equal(readFile(MONTHLY_DECEMBER), 'Arrived by sync.\n');
+  assert.deepEqual(writesTo(MONTHLY_DECEMBER), []);
+});
+
 test('a write failure is reported per note without aborting the rest', async () => {
   const { env } = createEnv({
     now: NOW,

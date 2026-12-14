@@ -187,6 +187,8 @@ The backfill writes history. It never does so silently:
 - Existing notes **without** a block are modified by inserting the block at the
   configured insertion point; their bytes outside the block are untouched.
 - Notes **with** a block are skipped, so running the backfill twice is harmless.
+- A note that exists but cannot be read is skipped rather than recreated, and a
+  note that appears while the backfill runs is never overwritten.
 - Afterwards a Notice reports created, modified and skipped counts and the snapshot
   age, e.g. `backfill created 6 notes, modified 2 notes, skipped 0 notes (snapshot just
   now).`
