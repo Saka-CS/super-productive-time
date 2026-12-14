@@ -73,12 +73,52 @@
  * @property {string|null} notice       user-facing text for a Notice
  *
  * The adapter shows `notice` when it is not null and translates nothing else.
+ *
+ * ---------------------------------------------------------------------------
+ * Read operations
+ * ---------------------------------------------------------------------------
+ *
+ * `recognizeNote(path)`  the period a note belongs to, or why it is not one.
+ * `periodStatus()`       every period series with its configured state.
+ * `applicableSections(periodicity)`
+ *                        the section switches that period's shape can carry,
+ *                        in block order. The settings tab offers exactly these.
+ * `status()`             fresh, read-only view for the settings page. Reads the
+ *                        vault's existing snapshot only: it never builds one and
+ *                        never asks the backups capability, so it is safe on
+ *                        mobile and with no backups directory. Nothing is
+ *                        cached; every call re-reads Calendar Plus, the
+ *                        plugin settings and the snapshot. Resolves to
+ *                        {snapshotPath, available, generatedAt, sourceBackup,
+ *                         ageMs, age, trackedDays, reason, periods}.
  */
 
 const periods = require('./periods.js');
 const settingsModule = require('./settings.js');
 const snapshotModule = require('./snapshot.js');
+const renderModule = require('./render.js');
 const { decorateNote } = require('./decorate.js');
+
+/**
+ * Fresh status for the settings page. Deliberately backend-free: only the
+ * snapshot already in the vault is read.
+ */
+async function readStatus(env) {
+  const read = await snapshotModule.readSnapshot(env);
+  const snapshot = read.snapshot;
+
+  return {
+    snapshotPath: snapshotModule.SNAPSHOT_PATH,
+    available: Boolean(snapshot),
+    generatedAt: snapshot ? snapshot.generatedAt : null,
+    sourceBackup: snapshot ? snapshot.sourceBackup : null,
+    ageMs: snapshot ? read.ageMs : null,
+    age: snapshot ? snapshotModule.formatAge(read.ageMs) : null,
+    trackedDays: snapshotModule.trackedDayCount(snapshot),
+    reason: snapshot ? null : read.reason || 'no-snapshot',
+    periods: periods.periodStatus(env),
+  };
+}
 
 function createEngine(env) {
   return {
@@ -88,6 +128,14 @@ function createEngine(env) {
 
     periodStatus() {
       return periods.periodStatus(env);
+    },
+
+    applicableSections(periodicity) {
+      return renderModule.applicableSections(periodicity);
+    },
+
+    status() {
+      return readStatus(env);
     },
 
     buildSnapshot() {
@@ -111,6 +159,8 @@ function createEngine(env) {
 module.exports = {
   createEngine,
   SNAPSHOT_PATH: snapshotModule.SNAPSHOT_PATH,
+  PERIODICITIES: settingsModule.PERIODICITIES,
+  APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
 };

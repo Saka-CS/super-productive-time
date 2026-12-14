@@ -80,6 +80,11 @@ const APPLICABLE_SECTIONS = {
   yearly: ['total', 'daysWorked', 'byProject', 'byMonth'],
 };
 
+/** The sections this period's shape can carry, in block order. */
+function applicableSections(periodicity) {
+  return (APPLICABLE_SECTIONS[periodicity] || []).slice();
+}
+
 function sectionEnabled(periodicity, sections, name) {
   if (!(APPLICABLE_SECTIONS[periodicity] || []).includes(name)) return false;
   const value = sections[name];
@@ -269,6 +274,8 @@ module.exports = {
   escapeTitle,
   formatHours,
   markerState,
+  APPLICABLE_SECTIONS,
+  applicableSections,
   periodTotals,
   renderBlock,
   insertBlock,
