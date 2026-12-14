@@ -6,6 +6,8 @@
 // by markers; on refresh everything outside the markers is preserved byte for
 // byte.
 
+const { dayTotalMs } = require('./snapshot.js');
+
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
   end: '<!-- sp-hours:end -->',
@@ -47,13 +49,12 @@ function periodTotals(days, periodDays) {
   for (const day of periodDays) {
     const projects = days[day];
     if (!projects || typeof projects !== 'object') continue;
-    let dayMs = 0;
     for (const [title, value] of Object.entries(projects)) {
       const ms = Number(value);
       if (!Number.isFinite(ms) || ms <= 0) continue;
       projectMs.set(title, (projectMs.get(title) || 0) + ms);
-      dayMs += ms;
     }
+    const dayMs = dayTotalMs(projects);
     if (dayMs > 0) {
       trackedDays += 1;
       totalMs += dayMs;

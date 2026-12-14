@@ -313,6 +313,17 @@ async function scenarioA(runRoot) {
     assert.equal(ctx.notes().filter((notice) => notice.includes('Calendar Plus')).length, 0);
   });
 
+  await check('loading the plugin on desktop refreshes the derived snapshot without creating a note', () => {
+    assert.equal(ctx.exists(SNAPSHOT_PATH), true, 'the load-time rebuild must write the snapshot');
+    const snapshot = JSON.parse(ctx.read(SNAPSHOT_PATH));
+    assert.equal(snapshot.sourceBackup, fixture.BACKUP_NAMES.base);
+    assert.equal(Object.keys(snapshot.days).length, 6);
+    for (const folder of Object.values(FOLDER)) {
+      assert.equal(ctx.mdFiles(folder).length, 0, `${folder} must hold no note yet`);
+    }
+    assert.deepEqual(ctx.notes(), [], 'a successful load is silent');
+  });
+
   await check('all four commands are registered and the settings tab is constructed', async () => {
     assert.deepEqual(
       ctx.plugin.commands.map((command) => command.id),
@@ -404,6 +415,16 @@ async function scenarioA(runRoot) {
       'Draw A Box',
       'Inbox',
     ]);
+  });
+
+  await check('the snapshot can be rebuilt on demand through the plugin', async () => {
+    const before = JSON.parse(ctx.read(SNAPSHOT_PATH)).sourceBackup;
+    ctx.addBackup('moreMonday');
+    await ctx.plugin.rebuildSnapshot();
+
+    const after = JSON.parse(ctx.read(SNAPSHOT_PATH));
+    assert.notEqual(after.sourceBackup, before);
+    assert.equal(after.sourceBackup, fixture.BACKUP_NAMES.moreMonday);
   });
 
   facts.scenarioA = Object.fromEntries(
@@ -715,7 +736,7 @@ async function scenarioE(runRoot) {
 
   const ctx = await setup({ runRoot, label: 'e-mobile', desktop: false });
 
-  await check('the plugin starts on mobile without touching a filesystem', () => {
+  await check('loading the plugin on mobile writes no snapshot and opens no filesystem', () => {
     assert.equal(ctx.harness.fsOpens.includes('fs'), false);
     assert.equal(ctx.exists(SNAPSHOT_PATH), false);
   });

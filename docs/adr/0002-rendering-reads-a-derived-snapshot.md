@@ -28,8 +28,9 @@ All rendering reads one derived document, the hours snapshot.
   resolved at build time, so rendering needs no project metadata. Zero and
   non-positive values are omitted.
 - On desktop the engine rebuilds the snapshot from the newest readable
-  automatic backup before every render (and on demand). The filename timestamp
-  decides "newest"; manual exports and non-backup files are ignored.
+  automatic backup on plugin load, before every render and on demand. The
+  filename timestamp decides "newest"; manual exports and non-backup files are
+  ignored.
 - Mobile never builds the snapshot. It renders whatever the vault holds, which
   is what sync delivered.
 - A failed rebuild never deletes or rewrites an existing snapshot. Rendering

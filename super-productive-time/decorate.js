@@ -6,7 +6,7 @@
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = require('./periods.js');
-const { buildSnapshot, readSnapshot, formatAge, backupsCapability } = require('./snapshot.js');
+const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
 const { renderBlock, applyBlock, markerState } = require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
@@ -29,15 +29,6 @@ function emptyOutcome(action) {
     snapshot: null,
     reason: null,
     notice: null,
-  };
-}
-
-function snapshotInfo(read) {
-  if (!read.snapshot) return null;
-  return {
-    generatedAt: read.snapshot.generatedAt,
-    sourceBackup: read.snapshot.sourceBackup,
-    ageMs: read.ageMs,
   };
 }
 
@@ -104,18 +95,8 @@ async function decorateNote(env, path, action, prepared = null) {
     // Desktop rebuilds before every render; mobile has no capability and uses
     // the snapshot already in the vault. A failed rebuild is not fatal. A bulk
     // operation passes the one prepared snapshot it already built.
-    let capability;
-    let build = null;
-    let read;
-    if (prepared && prepared.read) {
-      read = prepared.read;
-      capability = prepared.capability || null;
-      build = prepared.build || null;
-    } else {
-      capability = backupsCapability(env);
-      build = capability ? await buildSnapshot(env, capability) : null;
-      read = await readSnapshot(env);
-    }
+    const current = prepared && prepared.read ? prepared : await prepareSnapshot(env);
+    const { capability, build, read } = current;
     outcome.snapshot = snapshotInfo(read);
 
     // On desktop, no readable backup and no snapshot means there is nothing

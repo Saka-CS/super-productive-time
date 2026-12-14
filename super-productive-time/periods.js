@@ -34,7 +34,12 @@ function normalizePath(path) {
 }
 
 function normalizeFolder(folder) {
-  return normalizePath(folder).replace(/^\/+/, '').replace(/\/+$/, '');
+  return normalizePath(folder).replace(/^\/+|\/+$/g, '');
+}
+
+/** The five-period kind a series belongs to; the second daily series is daily. */
+function periodOfSeries(series) {
+  return series === 'secondDaily' ? 'daily' : series;
 }
 
 function basenameOf(path) {
@@ -116,7 +121,7 @@ function resolvePeriods(cpOptions, settings) {
 
   for (const series of SERIES) {
     const raw = cpOptions[series];
-    const period = series === 'secondDaily' ? 'daily' : series;
+    const period = periodOfSeries(series);
     const format = raw && typeof raw.format === 'string' ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
     const entry = { series, period, format, folder };
@@ -160,7 +165,7 @@ function periodStatus(env) {
     return SERIES.map((series) =>
       withReasonText({
         series,
-        period: series === 'secondDaily' ? 'daily' : series,
+        period: periodOfSeries(series),
         configured: false,
         reason: 'calendar-plus-missing',
       }),
@@ -176,7 +181,7 @@ function periodStatus(env) {
     withReasonText(
       bySeries.get(series) || {
         series,
-        period: series === 'secondDaily' ? 'daily' : series,
+        period: periodOfSeries(series),
         configured: false,
         reason: 'not-configured',
       },
@@ -184,7 +189,7 @@ function periodStatus(env) {
   );
 }
 
-function rangeDays(moment, parsed, unit) {
+function rangeDays(parsed, unit) {
   const start = parsed.clone().startOf(unit);
   const end = parsed.clone().endOf(unit);
   const days = [];
@@ -243,7 +248,7 @@ function recognizeNote(env, path) {
       folder: entry.folder,
       startDate: start.format('YYYY-MM-DD'),
       endDate: end.format('YYYY-MM-DD'),
-      days: rangeDays(moment, parsed, unit),
+      days: rangeDays(parsed, unit),
     };
   }
 

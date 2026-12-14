@@ -9,8 +9,14 @@
 /** The five period kinds, in Calendar Plus order. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
-/** Section switches available to each period. */
-const SECTIONS = ['total', 'daysWorked', 'byProject', 'byWeek', 'byMonth'];
+/** The heading each period's settings group and backfill row uses. */
+const PERIOD_LABELS = {
+  daily: 'Daily notes',
+  weekly: 'Weekly notes',
+  monthly: 'Monthly notes',
+  quarterly: 'Quarterly notes',
+  yearly: 'Yearly notes',
+};
 
 function periodDefaults(overrides = {}) {
   return {
@@ -110,7 +116,7 @@ function periodSettings(settings, period) {
 
 module.exports = {
   PERIODS,
-  SECTIONS,
+  PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
   periodSettings,

@@ -2,28 +2,23 @@
 
 // The one filesystem gate.
 //
-// Obsidian-free on purpose: the adapter supplies the platform fact and the
-// opener, so this can be tested without an App or a real disk. On anything
-// other than a desktop app — or with no directory configured — no capability
-// exists and `openFilesystem` is never called.
+// Obsidian-free on purpose: the adapter supplies the platform fact and a
+// factory, so this can be tested without an App or a real disk. On anything
+// other than a desktop app the factory is never called, so no filesystem
+// module is ever reached on mobile.
 
 /**
  * @param {Object} options
  * @param {boolean} options.isDesktop  Obsidian's `Platform.isDesktopApp`
- * @param {string} [options.directory] the configured backups directory
- * @param {(directory: string) => object} options.openFilesystem
- *   Called only after the desktop check, with the trimmed directory.
- * @returns {object|null} the backups capability, or null when unavailable
+ * @param {() => T} options.create     called only after the desktop check
+ * @returns {T|null} whatever the factory builds, or null when unavailable
+ * @template T
  */
-function backupsCapability({ isDesktop, directory, openFilesystem }) {
+function desktopOnly({ isDesktop, create }) {
   if (isDesktop !== true) return null;
-
-  const trimmed = String(directory == null ? '' : directory).trim();
-  if (!trimmed) return null;
-
-  return openFilesystem(trimmed);
+  return create();
 }
 
 module.exports = {
-  backupsCapability,
+  desktopOnly,
 };

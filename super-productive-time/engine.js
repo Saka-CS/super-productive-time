@@ -229,8 +229,8 @@ function createEngine(env) {
       return readStatus(env);
     },
 
-    buildSnapshot() {
-      return snapshotModule.buildSnapshot(env);
+    rebuildSnapshot() {
+      return snapshotModule.rebuildSnapshot(env);
     },
 
     readSnapshot() {
@@ -275,6 +275,7 @@ module.exports = {
   createEngine,
   SNAPSHOT_PATH: snapshotModule.SNAPSHOT_PATH,
   PERIODS: settingsModule.PERIODS,
+  PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,

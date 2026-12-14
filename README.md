@@ -58,7 +58,8 @@ note, refresh one, or run a backfill.
    **Backups directory**, or press **Detect** and let it find one. Leaving the field
    empty means "detect automatically".
 4. The snapshot lives at `super-productive-time/snapshot.json` inside the vault. It has
-   no setting and is created by the first render or backfill plan.
+   no setting and is created when the plugin loads on desktop; a render or backfill
+   rebuilds it from the newest backup.
 
 A period whose folder is empty, that is disabled in Calendar Plus, or that is switched
 off in this plugin is skipped and reported. The plugin deliberately does not adopt
@@ -179,6 +180,7 @@ not introduce a second one.
 The backfill writes history. It never does so silently:
 
 - It opens a dialog stating the exact totals, e.g. `Creates 11 notes, modifies 3 notes`.
+  The plan is read-only, so cancelling leaves the vault byte-identical.
 - Each row is a period with a checkbox and its own counts; periods without tracked
   hours are not offered, and unconfigured periods appear disabled with the reason.
 - Notes it **creates** are either **from template** (the period's Calendar Plus

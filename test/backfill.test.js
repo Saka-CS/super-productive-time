@@ -415,7 +415,7 @@ test('creating a note creates every missing parent folder, root first', async ()
   assert.match(readFile(MONTHLY_DECEMBER), /<!-- sp-hours:start -->/);
 });
 
-test('desktop planning refreshes the snapshot before counting', async () => {
+test('planning reads the newest backup into memory without writing anything', async () => {
   const stale = JSON.stringify({
     generatedAt: '2026-12-01T10:00:00+03:00',
     sourceBackup: '2026-12-01_100000.json',
@@ -431,7 +431,7 @@ test('desktop planning refreshes the snapshot before counting', async () => {
     ],
   });
 
-  const { env, readFile, writesTo } = createEnv({
+  const { env, readFile, writes, createdFolders } = createEnv({
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': freshBackup },
@@ -440,9 +440,52 @@ test('desktop planning refreshes the snapshot before counting', async () => {
 
   const plan = await createEngine(env).planBackfill();
 
+  // The counts come from the newer backup, but a plan (and therefore a cancel)
+  // writes nothing at all.
   assert.deepEqual(plan.totals, { create: 5, modify: 0, skip: 0 });
-  assert.equal(JSON.parse(readFile(SNAPSHOT_PATH)).sourceBackup, '2026-12-14_095500.json');
+  assert.equal(plan.snapshot.sourceBackup, '2026-12-14_095500.json');
+  assert.deepEqual(writes, []);
+  assert.equal(createdFolders.size, 0);
+  assert.equal(JSON.parse(readFile(SNAPSHOT_PATH)).sourceBackup, '2026-12-01_100000.json');
+});
+
+test('planning and cancelling with no snapshot writes nothing, not even the snapshot', async () => {
+  const freshBackup = backup({
+    projects: { P1: 'Draw A Box' },
+    task: [task('leaf', { projectId: 'P1', timeSpentOnDay: { '2026-12-14': 3600000 } })],
+  });
+  const { env, writes, createdFolders } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: { '2026-12-14_095500.json': freshBackup },
+  });
+
+  const plan = await createEngine(env).planBackfill();
+
+  assert.ok(plan.rows.length > 0);
+  assert.deepEqual(writes, []);
+  assert.equal(createdFolders.size, 0);
+  assert.equal(await env.vault.exists(SNAPSHOT_PATH), false);
+});
+
+test('executing persists the snapshot once, before writing notes', async () => {
+  const freshBackup = backup({
+    projects: { P1: 'Draw A Box' },
+    task: [task('leaf', { projectId: 'P1', timeSpentOnDay: { '2026-12-14': 3600000 } })],
+  });
+  const { env, writes, writesTo } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: { '2026-12-14_095500.json': freshBackup },
+  });
+
+  const result = await createEngine(env).executeBackfill([
+    { period: 'monthly', createMode: 'block-only' },
+  ]);
+
+  assert.equal(result.created, 1);
   assert.equal(writesTo(SNAPSHOT_PATH).length, 1);
+  assert.equal(writes[0].path, SNAPSHOT_PATH, 'the snapshot is written before any note');
 });
 
 test('an existing note that cannot be read is skipped and never overwritten', async () => {

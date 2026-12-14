@@ -28,22 +28,28 @@ function validSnapshot(value) {
 }
 
 /**
-/**
- * The backups capability for the directory a build should read. When the
- * environment exposes discovery, the engine resolves the effective directory
- * itself (manual setting first, then detection) so settings, tests and the
- * adapter share one rule. The legacy pre-bound capability remains the fallback
- * for environments that only provide `env.backups()`.
+ * The backups capability for the effective backups directory. This is the one
+ * place that resolves manual setting versus detection, so settings, the status
+ * panel, planning, execution and rendering all share a single rule.
+ *
+ * Mobile has no desktop filesystem, so the shared rendering path must not even
+ * ask for the capability there. Older environments (and unit tests) that only
+ * provide `env.backups()` keep working through the fallback below; the adapter
+ * supplies `isDesktop` and `discovery` only.
  */
-async function backupsReader(env, capability) {
+async function resolveCapability(env) {
   if (typeof env.isDesktop === 'function' && !env.isDesktop()) {
     return { capability: null, reason: 'no-filesystem' };
   }
 
   const discovery = discoveryOf(env);
-
   if (discovery) {
-    const source = await backupsStatus(env);
+    let source;
+    try {
+      source = await backupsStatus(env);
+    } catch {
+      return { capability: null, reason: 'discovery-failed' };
+    }
     if (!source.ok) {
       return { capability: null, reason: source.reason || 'no-backups-found' };
     }
@@ -55,56 +61,29 @@ async function backupsReader(env, capability) {
         async read(name) {
           return discovery.readFile(source.directory, name);
         },
+        stat:
+          typeof discovery.stat === 'function'
+            ? (name) => discovery.stat(source.directory, name)
+            : undefined,
       },
       reason: null,
     };
   }
 
-  if (!capability) return { capability: null, reason: 'no-filesystem' };
-  return { capability, reason: null };
+  const legacy = typeof env.backups === 'function' ? env.backups() : null;
+  if (!legacy) return { capability: null, reason: 'no-filesystem' };
+  return { capability: legacy, reason: null };
 }
 
 /**
- * The backups capability, or null when this platform cannot reach one.
- *
- * Mobile has no desktop filesystem, so the shared rendering path must not even
- * ask for the capability there. `isDesktop` is supplied by the adapter from
- * Obsidian's desktop check; when an older environment omits it the existing
- * `backups()` contract still applies.
+ * Builds the snapshot from the newest readable backup. With `write:false` the
+ * snapshot is built in memory only, so a plan can count accurately without
+ * changing a single byte of the vault. Never throws.
  */
-function backupsCapability(env) {
-  if (typeof env.isDesktop === 'function' && !env.isDesktop()) return null;
-  return typeof env.backups === 'function' ? env.backups() : null;
-}
-
-/**
- * Builds and writes the snapshot. Resolves to
- * `{ok, reason, snapshot, path, ageMs}` and never throws.
- *
- * A capability resolved by the caller is reused, so the filesystem is never
- * asked twice for the same operation.
- */
-async function buildSnapshot(env, capability = backupsCapability(env)) {
-  let reader;
-  try {
-    reader = await backupsReader(env, capability);
-  } catch {
-    return { ok: false, reason: 'discovery-failed', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
-  }
-
-  if (!reader.capability) {
-    return {
-      ok: false,
-      reason: reader.reason || 'no-filesystem',
-      snapshot: null,
-      path: SNAPSHOT_PATH,
-      ageMs: null,
-    };
-  }
-
+async function buildWith(env, capability, { write }) {
   let readable;
   try {
-    readable = await readNewestReadable(reader.capability);
+    readable = await readNewestReadable(capability);
   } catch {
     return { ok: false, reason: 'backups-unreadable', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
   }
@@ -119,6 +98,10 @@ async function buildSnapshot(env, capability = backupsCapability(env)) {
     days: aggregate(readable.backup),
   };
 
+  if (write === false) {
+    return { ok: true, reason: null, snapshot, path: SNAPSHOT_PATH, ageMs: 0 };
+  }
+
   try {
     await env.vault.createFolder(SNAPSHOT_FOLDER);
     await env.vault.write(SNAPSHOT_PATH, serialize(snapshot));
@@ -127,6 +110,64 @@ async function buildSnapshot(env, capability = backupsCapability(env)) {
   }
 
   return { ok: true, reason: null, snapshot, path: SNAPSHOT_PATH, ageMs: 0 };
+}
+
+/**
+ * Resolves the capability, builds (persisting unless `write:false`) and reads
+ * the snapshot once. Bulk operations reuse one prepared result so a directory
+ * of notes renders from a single backup instead of one read per note.
+ *
+ * @param {object} env
+ * @param {{write?: boolean}} [options] `write:false` builds in memory only
+ * @returns {Promise<{capability: object|null, build: object|null, read: object}>}
+ */
+async function prepareSnapshot(env, options = {}) {
+  const write = options.write !== false;
+
+  let capability = null;
+  let build = null;
+  try {
+    const resolved = await resolveCapability(env);
+    capability = resolved.capability;
+    build = capability
+      ? await buildWith(env, capability, { write })
+      : {
+          ok: false,
+          reason: resolved.reason || 'no-filesystem',
+          snapshot: null,
+          path: SNAPSHOT_PATH,
+          ageMs: null,
+        };
+  } catch {
+    capability = null;
+    build = {
+      ok: false,
+      reason: 'snapshot-build-failed',
+      snapshot: null,
+      path: SNAPSHOT_PATH,
+      ageMs: null,
+    };
+  }
+
+  let read;
+  try {
+    read = await readSnapshot(env);
+  } catch {
+    read = { snapshot: null, reason: 'snapshot-unreadable', ageMs: null };
+  }
+
+  // A non-persisting build is the freshest data available and lives only in
+  // memory, so planning counts from it without changing the vault.
+  if (!write && build.ok && build.snapshot) {
+    read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
+  }
+
+  return { capability, build, read };
+}
+
+/** Rebuilds the snapshot, persisting it unless `write:false`. Never throws. */
+async function rebuildSnapshot(env, options = {}) {
+  return (await prepareSnapshot(env, options)).build;
 }
 
 /**
@@ -163,9 +204,32 @@ async function readSnapshot(env) {
 }
 
 /**
- * How many days in the snapshot carry tracked hours. Snapshot days are
- * expected to hold only positive values; counting the positive ones keeps a
+ * Positive hours of one snapshot day, in milliseconds. Snapshot days are
+ * expected to hold only positive values; summing the positive ones keeps a
  * hand-edited or partially synced file honest.
+ */
+function dayTotalMs(projects) {
+  if (!projects || typeof projects !== 'object' || Array.isArray(projects)) return 0;
+  let total = 0;
+  for (const value of Object.values(projects)) {
+    const ms = Number(value);
+    if (Number.isFinite(ms) && ms > 0) total += ms;
+  }
+  return total;
+}
+
+/** The compact snapshot facts every outcome and Notice carries. */
+function snapshotInfo(read) {
+  if (!read || !read.snapshot) return null;
+  return {
+    generatedAt: read.snapshot.generatedAt,
+    sourceBackup: read.snapshot.sourceBackup,
+    ageMs: read.ageMs,
+  };
+}
+
+/**
+ * How many days in the snapshot carry tracked hours.
  */
 function trackedDayCount(snapshot) {
   const days = snapshot && snapshot.days;
@@ -173,13 +237,7 @@ function trackedDayCount(snapshot) {
 
   let count = 0;
   for (const projects of Object.values(days)) {
-    if (!projects || typeof projects !== 'object') continue;
-    let dayMs = 0;
-    for (const value of Object.values(projects)) {
-      const ms = Number(value);
-      if (Number.isFinite(ms) && ms > 0) dayMs += ms;
-    }
-    if (dayMs > 0) count += 1;
+    if (dayTotalMs(projects) > 0) count += 1;
   }
   return count;
 }
@@ -202,9 +260,12 @@ module.exports = {
   SNAPSHOT_FOLDER,
   SNAPSHOT_PATH,
   serialize,
-  backupsCapability,
-  buildSnapshot,
+  resolveCapability,
+  prepareSnapshot,
+  rebuildSnapshot,
   readSnapshot,
+  dayTotalMs,
+  snapshotInfo,
   trackedDayCount,
   formatAge,
 };

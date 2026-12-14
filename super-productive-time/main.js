@@ -20,8 +20,8 @@ const {
   moment,
 } = require('obsidian');
 
-const { createEngine, mergeSettings, PERIODS } = require('./engine.js');
-const { backupsCapability } = require('./platform.js');
+const { createEngine, mergeSettings, PERIODS, PERIOD_LABELS } = require('./engine.js');
+const { desktopOnly } = require('./platform.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -29,14 +29,6 @@ const REFRESH_ALL_COMMAND_ID = 'refresh-all';
 // Obsidian itself prefixes every command id with the plugin id, so the raw id
 // stays short and the four commands stay consistent.
 const BACKFILL_COMMAND_ID = 'backfill';
-
-const PERIOD_LABELS = {
-  daily: 'Daily notes',
-  weekly: 'Weekly notes',
-  monthly: 'Monthly notes',
-  quarterly: 'Quarterly notes',
-  yearly: 'Yearly notes',
-};
 
 const SECTION_LABELS = {
   total: 'Total',
@@ -59,6 +51,15 @@ const SNAPSHOT_REASON_TEXT = {
   'no-snapshot': 'no snapshot has been written yet',
   'invalid-snapshot': 'the snapshot file could not be read',
   'snapshot-unreadable': 'the snapshot file could not be read',
+};
+
+// Only failures a person can act on are surfaced at load. "No backups" is a
+// normal state, not an error, and must not nag on every start.
+const SNAPSHOT_BUILD_FAILURE_TEXT = {
+  'backups-unreadable': 'the backups directory could not be read',
+  'no-readable-backup': 'no readable Super Productivity backup was found',
+  'snapshot-write-failed': 'the hours snapshot could not be written',
+  'discovery-failed': 'backup detection could not run',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
@@ -96,15 +97,45 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     // Register inside onLayoutReady so the vault's startup scan does not look
     // like a stream of newly created notes: installing the plugin must not
     // decorate existing files.
-    this.app.workspace.onLayoutReady(() => {
+    this.app.workspace.onLayoutReady(async () => {
       this.registerEvent(
         this.app.vault.on('create', (file) => this.handleCreate(file)),
       );
       this.reportMissingDependency();
+      // The snapshot is derived, not a note: refreshing it at load makes the
+      // numbers current without creating or touching a single note.
+      await this.rebuildSnapshotOnLoad();
     });
   }
 
   onunload() {}
+
+  /**
+   * Rebuilds the snapshot now. Desktop only: mobile has no filesystem and
+   * renders whatever the vault holds. The acceptance run awaits this method,
+   * which is also how the load-time rebuild is exercised.
+   */
+  async rebuildSnapshot() {
+    if (!Platform.isDesktopApp) return null;
+    try {
+      return await this.engine.rebuildSnapshot();
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The load-time rebuild. Having no backups is normal and stays quiet; only
+   * a failure the person can act on is reported, and the status panel always
+   * reflects whatever happened.
+   */
+  async rebuildSnapshotOnLoad() {
+    const result = await this.rebuildSnapshot();
+    if (!result || result.ok) return;
+
+    const text = SNAPSHOT_BUILD_FAILURE_TEXT[result.reason];
+    if (text) new Notice(`Super Productive Time: ${text}.`);
+  }
 
   async loadSettings() {
     this.settings = mergeSettings(await this.loadData());
@@ -203,54 +234,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     return plugin && plugin.options ? plugin.options : null;
   }
 
-  /** Filesystem access exists only behind this desktop check. */
-  backupCapability() {
-    if (!Platform.isDesktopApp) return null;
-
-    const explicit = String(this.settings.backupsDir || '').trim();
-    if (explicit) {
-      return backupsCapability({
-        isDesktop: true,
-        directory: explicit,
-        openFilesystem: (directory) => this.openBackupsDirectory(directory),
-      });
-    }
-
-    // Empty setting means auto-detect. Discovery is asynchronous, so it is
-    // resolved when the capability is used; the engine applies the same rule
-    // when it builds a snapshot.
-    return {
-      directory: null,
-      list: async () => {
-        const source = await this.engine.backupsStatus();
-        if (!source.ok) throw new Error(source.reason || 'no-backups-found');
-        return this.openBackupsDirectory(source.directory).list();
-      },
-      read: async (name) => {
-        const source = await this.engine.backupsStatus();
-        if (!source.ok) throw new Error(source.reason || 'no-backups-found');
-        return this.openBackupsDirectory(source.directory).read(name);
-      },
-    };
-  }
-
-  openBackupsDirectory(directory) {
-    // eslint-disable-next-line no-undef
-    const fs = window.require('fs');
-    // eslint-disable-next-line no-undef
-    const path = window.require('path');
-
-    return {
-      directory,
-      async list() {
-        return fs.readdirSync(directory);
-      },
-      async read(name) {
-        return fs.readFileSync(path.join(directory, name), 'utf8');
-      },
-    };
-  }
-
   /**
    * The local profile discovery needs, or null off desktop. The engine owns
    * the candidate list and every decision; this only exposes the machine's
@@ -261,32 +244,35 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * Linux, so only the Flatpak/XDG/snap paths have been exercised.
    */
   discoveryCapability() {
-    if (!Platform.isDesktopApp) return null;
+    return desktopOnly({
+      isDesktop: Platform.isDesktopApp,
+      create: () => {
+        // eslint-disable-next-line no-undef
+        const fs = window.require('fs');
+        // eslint-disable-next-line no-undef
+        const path = window.require('path');
+        // eslint-disable-next-line no-undef
+        const os = window.require('os');
+        // eslint-disable-next-line no-undef
+        const processModule = window.require('process');
 
-    // eslint-disable-next-line no-undef
-    const fs = window.require('fs');
-    // eslint-disable-next-line no-undef
-    const path = window.require('path');
-    // eslint-disable-next-line no-undef
-    const os = window.require('os');
-    // eslint-disable-next-line no-undef
-    const processModule = window.require('process');
-
-    return {
-      platform: os.platform(),
-      home: os.homedir(),
-      env: processModule.env || {},
-      async listDir(directory) {
-        return fs.readdirSync(directory);
+        return {
+          platform: os.platform(),
+          home: os.homedir(),
+          env: processModule.env || {},
+          async listDir(directory) {
+            return fs.readdirSync(directory);
+          },
+          async readFile(directory, name) {
+            return fs.readFileSync(path.join(directory, name), 'utf8');
+          },
+          async stat(directory, name) {
+            const stats = fs.statSync(path.join(directory, name));
+            return { mtimeMs: stats.mtimeMs };
+          },
+        };
       },
-      async readFile(directory, name) {
-        return fs.readFileSync(path.join(directory, name), 'utf8');
-      },
-      async stat(directory, name) {
-        const stats = fs.statSync(path.join(directory, name));
-        return { mtimeMs: stats.mtimeMs };
-      },
-    };
+    });
   }
 
   createEnvironment() {
@@ -347,7 +333,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
         },
       },
 
-      backups: () => this.backupCapability(),
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
       calendarPlus: () => this.calendarPlus(),

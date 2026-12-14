@@ -3,7 +3,7 @@
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 33/33 checks
+- **Result:** PASS — 35/35 checks
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
@@ -59,6 +59,15 @@ Creation through the real `create` event reported `Super Productive Time: added 
 2026-12-14 (snapshot just now)`; the snapshot written by the first render contained the six tracked
 days from `2026-12-14_084455.json`.
 
+## Load time
+
+Enabling the plugin on desktop ran the real `onLayoutReady` path, which rebuilt the derived snapshot
+from the newest backup before any note existed: the snapshot held the six tracked days and no period
+note was created. The rebuild was silent (no Notice), because nothing had failed. A later backup
+added to the fake home was picked up by calling the plugin's own rebuild method, proving the same
+path the load uses. On mobile the same load point did not touch the filesystem and did not write the
+snapshot.
+
 ## Refresh in place
 
 A newer backup (`2026-12-14_093000.json`) added 1.5 h of `العمل` to 2026-12-14. The daily note was
@@ -111,7 +120,8 @@ After a backfill created all 15 period notes, a newer backup (`2026-12-14_103000
 
 Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all:
 
-- The plugin loaded without calling `window.require('fs')` even once, and wrote no snapshot.
+- The plugin loaded without calling `window.require('fs')` even once, wrote no snapshot, and left the
+  vault's note tree empty.
 - A new daily note received the markers and `No tracked time.` and reported
   `(no hours snapshot available)`.
 - With a snapshot planted in the vault as if sync had delivered it, a new daily note rendered its
@@ -121,7 +131,7 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 ## Safety confirmation
 
-- Every one of the 276 write operations recorded across the five scenarios resolved inside the
+- Every one of the 277 write operations recorded across the five scenarios resolved inside the
   disposable run root; a write outside it would throw at the moment it happened, and the run asserts
   the recorded set explicitly at the end.
 - The path guard refuses the real vault (`~/Documents/Obsidian`), every known Super Productivity
