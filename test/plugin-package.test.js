@@ -35,6 +35,7 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
   assert.ok(ENGINE_MODULES.includes('render.js'));
   assert.ok(ENGINE_MODULES.includes('decorate.js'));
   assert.ok(ENGINE_MODULES.includes('snapshot.js'));
+  assert.ok(ENGINE_MODULES.includes('discover.js'));
 
   for (const name of ENGINE_MODULES) {
     const fullPath = path.join(PLUGIN_DIR, name);
@@ -51,6 +52,9 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
     assert.doesNotMatch(source, /window\.require/, name);
     assert.ok(require(fullPath), `${name} should load`);
   }
+
+  const discoverySource = fs.readFileSync(path.join(PLUGIN_DIR, 'discover.js'), 'utf8');
+  assert.doesNotMatch(discoverySource, /process\.(platform|env)|os\.homedir\s*\(/);
 });
 
 test('render, decorate and snapshot never reference a filesystem module', () => {

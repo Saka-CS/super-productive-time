@@ -7,6 +7,7 @@
 // delivered. A failed build never deletes or rewrites an existing snapshot.
 
 const { aggregate, readNewestReadable } = require('./backups.js');
+const { discoveryOf, backupsStatus } = require('./discover.js');
 
 const SNAPSHOT_FOLDER = 'super-productive-time';
 const SNAPSHOT_PATH = `${SNAPSHOT_FOLDER}/snapshot.json`;
@@ -24,6 +25,43 @@ function validSnapshot(value) {
     typeof value.days === 'object' &&
     !Array.isArray(value.days)
   );
+}
+
+/**
+/**
+ * The backups capability for the directory a build should read. When the
+ * environment exposes discovery, the engine resolves the effective directory
+ * itself (manual setting first, then detection) so settings, tests and the
+ * adapter share one rule. The legacy pre-bound capability remains the fallback
+ * for environments that only provide `env.backups()`.
+ */
+async function backupsReader(env, capability) {
+  if (typeof env.isDesktop === 'function' && !env.isDesktop()) {
+    return { capability: null, reason: 'no-filesystem' };
+  }
+
+  const discovery = discoveryOf(env);
+
+  if (discovery) {
+    const source = await backupsStatus(env);
+    if (!source.ok) {
+      return { capability: null, reason: source.reason || 'no-backups-found' };
+    }
+    return {
+      capability: {
+        async list() {
+          return discovery.listDir(source.directory);
+        },
+        async read(name) {
+          return discovery.readFile(source.directory, name);
+        },
+      },
+      reason: null,
+    };
+  }
+
+  if (!capability) return { capability: null, reason: 'no-filesystem' };
+  return { capability, reason: null };
 }
 
 /**
@@ -47,13 +85,26 @@ function backupsCapability(env) {
  * asked twice for the same operation.
  */
 async function buildSnapshot(env, capability = backupsCapability(env)) {
-  if (!capability) {
-    return { ok: false, reason: 'no-filesystem', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+  let reader;
+  try {
+    reader = await backupsReader(env, capability);
+  } catch {
+    return { ok: false, reason: 'discovery-failed', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+  }
+
+  if (!reader.capability) {
+    return {
+      ok: false,
+      reason: reader.reason || 'no-filesystem',
+      snapshot: null,
+      path: SNAPSHOT_PATH,
+      ageMs: null,
+    };
   }
 
   let readable;
   try {
-    readable = await readNewestReadable(capability);
+    readable = await readNewestReadable(reader.capability);
   } catch {
     return { ok: false, reason: 'backups-unreadable', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
   }

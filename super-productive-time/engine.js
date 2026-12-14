@@ -39,6 +39,22 @@
  *   @property {() => Promise<string[]>} list   backup filenames, not paths
  *   @property {(name: string) => Promise<string>} read  raw JSON text
  *
+ * @property {() => DiscoveryCapability|null} discovery
+ *   Live local-profile capability for backup detection, or `null` when the
+ *   platform cannot reach the filesystem (mobile). Optional: when absent the
+ *   engine keeps using the pre-bound `backups` capability above, which is what
+ *   tests and older adapters provide. The engine never reads `process`,
+ *   `os.homedir()` or platform globals itself.
+ *   @typedef {Object} DiscoveryCapability
+ *   @property {'linux'|'darwin'|'win32'|string} platform
+ *   @property {string} home  the person's home directory
+ *   @property {Record<string, string|undefined>} env  environment-variable map
+ *   @property {(directory: string) => Promise<string[]>} listDir
+ *     entry names in an absolute directory; rejects when unreadable
+ *   @property {(directory: string, name: string) => Promise<string>} [readFile]
+ *   @property {(directory: string, name: string) => Promise<{mtimeMs: number}>} [stat]
+ *     optional; mtime is only a tie-breaker when filenames cannot order
+ *
  * @property {() => boolean} isDesktop
  *   Whether Obsidian runs as a desktop app (`Platform.isDesktopApp`). Shared
  *   rendering asks this before ever touching `backups`, so mobile never calls
@@ -97,6 +113,25 @@
  *                        plugin settings and the snapshot. Resolves to
  *                        {snapshotPath, available, generatedAt, sourceBackup,
  *                         ageMs, age, trackedDays, reason, periods}.
+ * `discoverBackups()`    scans Super Productivity's known backup locations
+ *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
+ *                        macOS Application Support), validating a candidate by
+ *                        the automatic backup files it holds and picking the
+ *                        one whose newest backup is newest. Ignores a manual
+ *                        setting: this is the Detect action. Resolves to
+ *                        {ok, directory, candidates, source, reason, reasonText}
+ *                        where each candidate is
+ *                        {path, source, valid, count, newest, mtimeMs, reason,
+ *                         reasonText}. Never throws.
+ * `backupsStatus()`      the effective backups source: a manually configured
+ *                        directory (`source: 'setting'`) wins over detection,
+ *                        and an empty setting means auto-detect. Same shape as
+ *                        `discoverBackups()`. The status panel uses this to
+ *                        show the directory, its source and any failure.
+ *
+ * Snapshot building honours the same rule: a manual directory is read as-is,
+ * an empty setting is detected, and a failed detection leaves any existing
+ * snapshot untouched so rendering can still complete from it.
  *
  * ---------------------------------------------------------------------------
  * Bulk refresh operations
@@ -119,6 +154,7 @@
  * Both rebuild the snapshot once on desktop before rendering, never throw, and
  * explain a missing or unconfigured Calendar Plus without writing anything.
  *
+ * ---------------------------------------------------------------------------
  * Backfill operations
  * ---------------------------------------------------------------------------
  *
@@ -149,6 +185,7 @@ const periods = require('./periods.js');
 const settingsModule = require('./settings.js');
 const snapshotModule = require('./snapshot.js');
 const renderModule = require('./render.js');
+const discoverModule = require('./discover.js');
 const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
@@ -214,6 +251,14 @@ function createEngine(env) {
 
     refreshAll() {
       return refreshModule.refreshAll(env);
+    },
+
+    discoverBackups() {
+      return discoverModule.discoverBackups(env);
+    },
+
+    backupsStatus() {
+      return discoverModule.backupsStatus(env);
     },
 
     planBackfill() {
