@@ -139,7 +139,7 @@ section toggles that period's shape can carry:
 
 | Period | Total | Days worked | By project | By week | By month |
 | --- | --- | --- | --- | --- | --- |
-| Daily notes | on | off | on | — | — |
+| Daily notes | on | — | on | — | — |
 | Weekly notes | on | on | on | — | — |
 | Monthly notes | on | on | on | on | — |
 | Quarterly notes | on | on | on | — | on |
@@ -154,7 +154,7 @@ Calendar Plus; it only stops this plugin decorating that period.
 The defaults reproduce these shapes, in this order:
 
 - **Daily** — total, then the per-project table. "Days worked" is meaningless for a
-  single day and is off.
+  single day, so it is not offered at all.
 - **Weekly** — total, days worked, per-project table.
 - **Monthly** — total, days worked, per-project table, then the month split by work
   week. Week rows are clipped to the month and labelled by date range (`Dec 1–5`), not

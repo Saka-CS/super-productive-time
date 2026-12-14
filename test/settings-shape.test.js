@@ -229,7 +229,7 @@ test('every applicable section can be switched off independently', async () => {
   }
 });
 
-test('a section that defaults off can be switched on', async () => {
+test('daily notes never offer days worked, even when a settings file asks for it', async () => {
   const settings = createDefaultSettings();
   settings.periods.daily.sections.daysWorked = true;
   const { env, readFile } = createEnv({
@@ -239,10 +239,13 @@ test('a section that defaults off can be switched on', async () => {
     settings,
     files: { [PERIOD_NOTES.daily]: '', [SNAPSHOT_PATH]: snapshot() },
   });
+  const engine = createEngine(env);
 
-  await createEngine(env).refreshNote(PERIOD_NOTES.daily);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'byProject']);
 
-  assert.match(readFile(PERIOD_NOTES.daily), /\*\*Days worked: 1\*\*/);
+  await engine.refreshNote(PERIOD_NOTES.daily);
+
+  assert.doesNotMatch(readFile(PERIOD_NOTES.daily), /Days worked:/);
 });
 
 test('sections belonging to another period are never offered and never render', async () => {
@@ -250,7 +253,7 @@ test('sections belonging to another period are never offered and never render', 
     createEnv({ now: NOW, cp: fivePeriodConfig({ withQuarterly: true }) }).env,
   );
 
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'daysWorked', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'byProject']);
   assert.deepEqual(engine.applicableSections('weekly'), ['total', 'daysWorked', 'byProject']);
   assert.deepEqual(engine.applicableSections('monthly'), [
     'total',

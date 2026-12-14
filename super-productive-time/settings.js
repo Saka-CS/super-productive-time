@@ -43,7 +43,7 @@ function createDefaultSettings() {
     // Per period
     periods: {
       daily: periodDefaults({
-        sections: { total: true, daysWorked: false, byProject: true },
+        sections: { total: true, byProject: true },
       }),
       weekly: periodDefaults({
         sections: { total: true, daysWorked: true, byProject: true },

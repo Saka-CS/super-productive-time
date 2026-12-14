@@ -73,7 +73,7 @@ function periodTotals(days, periodDays) {
 // inapplicable switches, and this table makes the same promise even when a
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
-  daily: ['total', 'daysWorked', 'byProject'],
+  daily: ['total', 'byProject'],
   weekly: ['total', 'daysWorked', 'byProject'],
   monthly: ['total', 'daysWorked', 'byProject', 'byWeek'],
   quarterly: ['total', 'daysWorked', 'byProject', 'byMonth'],
