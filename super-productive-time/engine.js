@@ -91,6 +91,27 @@
  *                        plugin settings and the snapshot. Resolves to
  *                        {snapshotPath, available, generatedAt, sourceBackup,
  *                         ageMs, age, trackedDays, reason, periods}.
+ *
+ * ---------------------------------------------------------------------------
+ * Bulk refresh operations
+ * ---------------------------------------------------------------------------
+ *
+ * `refreshToday()`  refreshes the existing notes among the daily, weekly,
+ *                   monthly, quarterly and yearly periods containing "today"
+ *                   (the injected clock). A period without a note is not
+ *                   reported and nothing is created.
+ * `refreshAll()`    refreshes every recognized period note under the configured
+ *                   period folders. Nothing is created; notes that fail
+ *                   recognition are left byte for byte alone.
+ *
+ * Bulk outcomes extend Outcome with
+ *   `refreshed`  notes processed (written or already up to date)
+ *   `written`    notes whose bytes changed
+ *   `failed`     notes that could not be refreshed
+ *   `results`    one `{path,status,reason,changed,failed,notice}` per note
+ *
+ * Both rebuild the snapshot once on desktop before rendering, never throw, and
+ * explain a missing or unconfigured Calendar Plus without writing anything.
  */
 
 const periods = require('./periods.js');
@@ -98,6 +119,7 @@ const settingsModule = require('./settings.js');
 const snapshotModule = require('./snapshot.js');
 const renderModule = require('./render.js');
 const { decorateNote } = require('./decorate.js');
+const refreshModule = require('./refresh.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
@@ -152,6 +174,14 @@ function createEngine(env) {
 
     refreshNote(path) {
       return decorateNote(env, path, 'refresh');
+    },
+
+    refreshToday() {
+      return refreshModule.refreshToday(env);
+    },
+
+    refreshAll() {
+      return refreshModule.refreshAll(env);
     },
   };
 }

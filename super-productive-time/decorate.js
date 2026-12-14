@@ -53,8 +53,12 @@ function reasonText(reason) {
 
 /**
  * @param {'create'|'refresh'} action
+ * @param {{read: object, capability: object|null, build: object|null}|null} prepared
+ *   A bulk operation builds and reads the snapshot once, then passes the same
+ *   result here so every note renders from one snapshot instead of one backup
+ *   per note.
  */
-async function decorateNote(env, path, action) {
+async function decorateNote(env, path, action, prepared = null) {
   const outcome = emptyOutcome(action);
 
   try {
@@ -88,7 +92,7 @@ async function decorateNote(env, path, action) {
       if (action === 'refresh') {
         outcome.notice = `${NOTICE_PREFIX}this note is not a recognised period note: ${reasonText(
           recognition.reason,
-        )}.`;
+        )}; nothing was written.`;
       }
       return outcome;
     }
@@ -97,11 +101,20 @@ async function decorateNote(env, path, action) {
     outcome.key = recognition.key;
 
     // Desktop rebuilds before every render; mobile has no capability and uses
-    // the snapshot already in the vault. A failed rebuild is not fatal.
-    const capability = typeof env.backups === 'function' ? env.backups() : null;
-    const build = capability ? await buildSnapshot(env) : null;
-
-    const read = await readSnapshot(env);
+    // the snapshot already in the vault. A failed rebuild is not fatal. A bulk
+    // operation passes the one prepared snapshot it already built.
+    let capability;
+    let build = null;
+    let read;
+    if (prepared && prepared.read) {
+      read = prepared.read;
+      capability = prepared.capability || null;
+      build = prepared.build || null;
+    } else {
+      capability = typeof env.backups === 'function' ? env.backups() : null;
+      build = capability ? await buildSnapshot(env) : null;
+      read = await readSnapshot(env);
+    }
     outcome.snapshot = snapshotInfo(read);
 
     // On desktop, no readable backup and no snapshot means there is nothing
