@@ -7,7 +7,13 @@
 
 const { recognizeNote } = require('./periods.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
-const { renderBlock, applyBlock, markerState } = require('./render.js');
+const {
+  renderBlock,
+  applyBlock,
+  parseMarkers,
+  detectEol,
+  reconcileLatestBlock,
+} = require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
 
@@ -18,6 +24,42 @@ const REASON_TEXT = {
   'title-does-not-match-format': 'its title does not match the configured period format',
   'not-a-markdown-note': 'it is not a Markdown note',
 };
+
+const SKIPPED_REGION_TEXT = {
+  frontmatter: 'inside YAML frontmatter',
+  fence: 'inside a fenced code block',
+  quote: 'inside a quote',
+  indentation: 'indented as code',
+  'trailing text': 'with text on the marker line',
+};
+
+/** A Notice naming the line and the reason a marker contract was refused. */
+function markerNotice(parsed) {
+  switch (parsed.reason) {
+    case 'ambiguous-markers':
+      return `${NOTICE_PREFIX}the hours markers are ambiguous: more than one ${
+        parsed.ambiguity === 'multiple-end' ? 'end' : 'start'
+      } marker was found (line ${parsed.line}); nothing was written.`;
+    case 'missing-end-marker':
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker; nothing was written.`;
+    case 'missing-start-marker':
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker; nothing was written.`;
+    case 'reversed-markers':
+      return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}; nothing was written.`;
+    case 'unclosed-frontmatter':
+      return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed; nothing was written.`;
+    default:
+      return `${NOTICE_PREFIX}the hours markers could not be read safely; nothing was written.`;
+  }
+}
+
+/** Explains the first marker-shaped line that was not a marker, for insertion. */
+function skippedText(parsed) {
+  const first = parsed.skipped[0];
+  if (!first) return '';
+  const region = SKIPPED_REGION_TEXT[first.region] || first.region;
+  return ` Marker-shaped text on line ${first.line} was ignored (${region}).`;
+}
 
 function emptyOutcome(action) {
   return {
@@ -38,6 +80,18 @@ function ageClause(read) {
     : 'no hours snapshot available';
 }
 
+function unchangedNotice(key, read) {
+  return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
+}
+
+function changedDuringWriteNotice(key) {
+  return `${NOTICE_PREFIX}${key} changed while the hours block was being written; nothing was written.`;
+}
+
+function notFoundNotice() {
+  return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
+}
+
 function reasonText(reason) {
   return REASON_TEXT[reason] || reason || 'unknown reason';
 }
@@ -56,13 +110,11 @@ async function decorateNote(env, path, action, prepared = null) {
     const content = await env.vault.read(path);
     if (typeof content !== 'string') {
       outcome.reason = 'note-not-found';
-      if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
-      }
+      if (action === 'refresh') outcome.notice = notFoundNotice();
       return outcome;
     }
 
-    const markers = markerState(content);
+    const markers = parseMarkers(content);
 
     if (action === 'create') {
       // A note that already contains markers arrived from somewhere else
@@ -71,11 +123,14 @@ async function decorateNote(env, path, action, prepared = null) {
         outcome.reason = 'already-has-markers';
         return outcome;
       }
-      if (markers.state === 'malformed') {
-        outcome.reason = 'malformed-markers';
-        outcome.notice = `${NOTICE_PREFIX}the hours markers in this note are incomplete; nothing was written.`;
-        return outcome;
-      }
+    }
+
+    // Ambiguity and malformed markers are fail-closed for every single-note
+    // operation: no pair is guessed at, no duplicate is deleted.
+    if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+      outcome.reason = markers.reason;
+      outcome.notice = markerNotice(markers);
+      return outcome;
     }
 
     const recognition = recognizeNote(env, path);
@@ -119,29 +174,66 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
-    const block = renderBlock(recognition, read.snapshot, settings, { moment: env.moment });
-    const applied = applyBlock(content, block, settings.insertion || 'after-frontmatter');
-
-    if (applied.markers === 'malformed') {
-      outcome.reason = 'malformed-markers';
-      if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}the hours markers in this note are incomplete; nothing was written.`;
-      }
-      return outcome;
-    }
+    const insertion = settings.insertion || 'after-frontmatter';
+    const block = renderBlock(recognition, read.snapshot, settings, {
+      moment: env.moment,
+      eol: detectEol(content),
+    });
+    // The outer read decides whether a write is needed at all; a current note
+    // is never handed to the atomic operation.
+    const applied = applyBlock(content, block, insertion);
 
     if (!applied.changed) {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
-      outcome.notice = `${NOTICE_PREFIX}${recognition.key} is already up to date (${ageClause(read)}).`;
+      outcome.notice = unchangedNotice(recognition.key, read);
       return outcome;
     }
 
-    await env.vault.write(path, applied.content);
+    // The note may have changed since the outer read (sync, another command).
+    // Re-parse and re-render from the latest bytes inside the atomic callback,
+    // and return them unchanged whenever the block can no longer be written
+    // safely. `decision` records what really happened so the outcome can never
+    // claim a write the callback did not make.
+    let decision = null;
+    const latest = await env.vault.process(path, (current) => {
+      const reconciled = reconcileLatestBlock(current, {
+        insertion,
+        refuseComplete: action === 'create',
+        render: (latestContent) =>
+          renderBlock(recognition, read.snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(latestContent),
+          }),
+      });
+      decision = reconciled.decision;
+      return reconciled.content;
+    });
+
+    if (latest === null) {
+      outcome.reason = 'note-not-found';
+      outcome.notice = notFoundNotice();
+      return outcome;
+    }
+
+    if (!decision || decision.kind === 'refused') {
+      outcome.reason = 'changed-during-write';
+      outcome.notice = changedDuringWriteNotice(recognition.key);
+      return outcome;
+    }
+
+    if (decision.kind === 'unchanged') {
+      outcome.status = 'unchanged';
+      outcome.reason = 'up-to-date';
+      outcome.notice = unchangedNotice(recognition.key, read);
+      return outcome;
+    }
+
     outcome.status = 'written';
     outcome.changed = true;
     const verb = action === 'create' ? 'added hours block to' : 'refreshed hours block in';
-    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).`;
+    const skipped = decision.markers === 'none' ? skippedText(decision.parse) : '';
+    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
     return outcome;
   } catch {
     outcome.status = 'error';

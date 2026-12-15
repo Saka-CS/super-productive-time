@@ -601,9 +601,14 @@ async function scenarioC(runRoot) {
     assert.equal(text, `${blockOf(expected.monthlyJanuary2027.body)}\n`);
   });
 
-  await check('an existing note is modified by insertion, keeping its journal', () => {
+  await check('an existing note is modified by insertion, keeping its journal byte for byte', () => {
     const text = ctx.read(ctx_path('monthly', '2026-12'));
     const original = markerlessJournal('# December\n\nMonth plan written by hand.');
+    assert.equal(
+      text,
+      expectedInsertion(original, expected.monthly.body),
+      'only the block and its separators may be added',
+    );
     assert.ok(text.endsWith(original), 'the hand-written text must be untouched');
     assert.ok(text.startsWith(START), 'the block is inserted at the top of a note without frontmatter');
   });
@@ -801,6 +806,86 @@ async function scenarioE(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario F — a note with two hours blocks is refused
+// ---------------------------------------------------------------------------
+
+/**
+ * Two complete hours blocks in one note, as a paste or a bad merge leaves
+ * them. The second start marker is on line 15; the plugin must name that line
+ * rather than choose the first pair.
+ */
+function duplicateHoursBlocks() {
+  return [
+    '---',
+    'date: 2026-12-14',
+    '---',
+    '',
+    '# 2026-12-14',
+    '',
+    'A journal line before the blocks.',
+    '',
+    START,
+    '',
+    '**Total: 1.00 h**',
+    '',
+    END,
+    '',
+    START,
+    '',
+    '**Total: 99.00 h**',
+    '',
+    END,
+    '',
+    'Wrote this line by hand after the blocks.',
+    '',
+  ].join('\n');
+}
+
+const AMBIGUOUS_LINE = 15;
+
+async function scenarioF(runRoot) {
+  group('Scenario F — a note with two hours blocks is refused');
+
+  const ctx = await setup({ runRoot, label: 'f-ambiguous' });
+  const dailyPath = ctx.periodPath('daily');
+  const content = duplicateHoursBlocks();
+  const noteFile = path.join(ctx.vaultRoot, dailyPath);
+
+  await check('the note arrives with two complete hours blocks, byte for byte', async () => {
+    const file = await ctx.harness.vault.create(dailyPath, content);
+    assert.ok(file);
+    assert.equal(ctx.read(dailyPath), content, 'creating the note must not rewrite it');
+  });
+
+  const app = ctx.harness.app;
+  app.activeFile = ctx.harness.vault.getAbstractFileByPath(dailyPath);
+  ctx.clearNotices();
+  const writesBefore = ctx.guard.writes.filter((written) => written === noteFile).length;
+
+  await check('refresh refuses the duplicate blocks and names the conflicting line', async () => {
+    await ctx.command('refresh-this-note').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the ambiguity Notice');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: the hours markers are ambiguous: more than one start marker was ' +
+        `found (line ${AMBIGUOUS_LINE}); nothing was written.`,
+    );
+    facts.scenarioF = { line: AMBIGUOUS_LINE };
+  });
+
+  await check('the refused note is byte-identical and was never written', () => {
+    assert.equal(ctx.read(dailyPath), content, 'a refusal leaves every byte alone');
+    assert.equal(
+      ctx.guard.writes.filter((written) => written === noteFile).length,
+      writesBefore,
+      'the note must not be handed to a write',
+    );
+    assert.equal(content.split(START).length - 1, 2, 'both start markers survive');
+    assert.equal(content.split(END).length - 1, 2, 'both end markers survive');
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -820,6 +905,7 @@ async function main() {
     await scenarioC(runRoot);
     await scenarioD(runRoot);
     await scenarioE(runRoot);
+    await scenarioF(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
@@ -864,6 +950,9 @@ async function main() {
   }
   if (facts.scenarioD) {
     console.log(`Refresh:  today ${facts.scenarioD.today}, all ${facts.scenarioD.all}`);
+  }
+  if (facts.scenarioF) {
+    console.log(`Refusal:  duplicate hours blocks left byte-identical (line ${facts.scenarioF.line})`);
   }
   console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
   console.log(

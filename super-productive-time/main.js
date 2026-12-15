@@ -43,7 +43,13 @@ __define("backfill.js", function (module, exports, __require) {
 const { PERIODS, PERIOD_LABELS } = __require('./settings.js');
 const periods = __require('./periods.js');
 const snapshotModule = __require('./snapshot.js');
-const { markerState, renderBlock, applyBlock } = __require('./render.js');
+const {
+  parseMarkers,
+  detectEol,
+  renderBlock,
+  applyBlock,
+  reconcileLatestBlock,
+} = __require('./render.js');
 const { NOTICE_PREFIX } = __require('./decorate.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -216,14 +222,14 @@ async function computePlan(env, { write }) {
           continue;
         }
 
-        const markers = markerState(content);
+        const markers = parseMarkers(content);
         if (markers.state === 'complete') {
           note.state = 'skip';
           note.reason = 'already-has-markers';
           row.skip += 1;
-        } else if (markers.state === 'malformed') {
+        } else if (markers.state === 'ambiguous' || markers.state === 'malformed') {
           note.state = 'skip';
-          note.reason = 'malformed-markers';
+          note.reason = markers.reason;
           row.skip += 1;
         } else {
           note.state = 'modify';
@@ -368,8 +374,10 @@ function parseNoteDate(moment, key, series, format, recognition) {
   return moment(recognition.startDate, 'YYYY-MM-DD', true);
 }
 
-function contentForCreate(
-  block,
+function contentForCreate({
+  recognition,
+  snapshot,
+  settings,
   mode,
   templateContents,
   insertion,
@@ -378,8 +386,11 @@ function contentForCreate(
   format,
   moment,
   now,
-) {
-  if (mode !== 'template') return `${block}\n`;
+}) {
+  if (mode !== 'template') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
 
   const resolved = applyTemplateTokens(
     templateContents,
@@ -389,7 +400,13 @@ function contentForCreate(
     moment,
     now,
   );
-  if (resolved.trim() === '') return `${block}\n`;
+  if (resolved.trim() === '') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
+
+  const eol = detectEol(templateContents);
+  const block = renderBlock(recognition, snapshot, settings, { moment, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -481,10 +498,6 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          const block = renderBlock(recognition, snapshot, settings, {
-            moment: env.moment,
-          });
-
           if (note.state === 'create') {
             const date = parseNoteDate(
               env.moment,
@@ -493,17 +506,19 @@ async function executeBackfill(env, selection) {
               options.format,
               recognition,
             );
-            const content = contentForCreate(
-              block,
+            const content = contentForCreate({
+              recognition,
+              snapshot,
+              settings,
               mode,
               templateContents,
               insertion,
-              row.period,
+              period: row.period,
               date,
-              options.format,
-              env.moment,
+              format: options.format,
+              moment: env.moment,
               now,
-            );
+            });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
               // The path became occupied after planning; never create over it.
@@ -518,8 +533,21 @@ async function executeBackfill(env, selection) {
           }
 
           const content = await env.vault.read(note.path);
-          if (typeof content !== 'string') throw new Error('note disappeared');
+          if (typeof content !== 'string') {
+            // The note vanished after planning; creating over it would lose
+            // writing we could not see, so it is skipped rather than failed.
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
 
+          const block = renderBlock(recognition, snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(content),
+          });
+          // The outer read decides whether this existing note needs a write.
+          // applyBlock leaves ambiguous/malformed content unchanged, so the
+          // changed check covers both refusal and an already-current note.
           const applied = applyBlock(content, block, insertion);
           if (!applied.changed) {
             periodResult.skipped += 1;
@@ -527,7 +555,28 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          await env.vault.write(note.path, applied.content);
+          // Re-check the note immediately before writing. A refusal or an
+          // already-current note counts as skipped, never as modified.
+          let decision = null;
+          const latest = await env.vault.process(note.path, (current) => {
+            const reconciled = reconcileLatestBlock(current, {
+              insertion,
+              render: (latestContent) =>
+                renderBlock(recognition, snapshot, settings, {
+                  moment: env.moment,
+                  eol: detectEol(latestContent),
+                }),
+            });
+            decision = reconciled.decision;
+            return reconciled.content;
+          });
+
+          if (latest === null || !decision || decision.kind !== 'written') {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+
           periodResult.modified += 1;
           result.modified += 1;
         } catch {
@@ -746,7 +795,13 @@ __define("decorate.js", function (module, exports, __require) {
 
 const { recognizeNote } = __require('./periods.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
-const { renderBlock, applyBlock, markerState } = __require('./render.js');
+const {
+  renderBlock,
+  applyBlock,
+  parseMarkers,
+  detectEol,
+  reconcileLatestBlock,
+} = __require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
 
@@ -757,6 +812,42 @@ const REASON_TEXT = {
   'title-does-not-match-format': 'its title does not match the configured period format',
   'not-a-markdown-note': 'it is not a Markdown note',
 };
+
+const SKIPPED_REGION_TEXT = {
+  frontmatter: 'inside YAML frontmatter',
+  fence: 'inside a fenced code block',
+  quote: 'inside a quote',
+  indentation: 'indented as code',
+  'trailing text': 'with text on the marker line',
+};
+
+/** A Notice naming the line and the reason a marker contract was refused. */
+function markerNotice(parsed) {
+  switch (parsed.reason) {
+    case 'ambiguous-markers':
+      return `${NOTICE_PREFIX}the hours markers are ambiguous: more than one ${
+        parsed.ambiguity === 'multiple-end' ? 'end' : 'start'
+      } marker was found (line ${parsed.line}); nothing was written.`;
+    case 'missing-end-marker':
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker; nothing was written.`;
+    case 'missing-start-marker':
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker; nothing was written.`;
+    case 'reversed-markers':
+      return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}; nothing was written.`;
+    case 'unclosed-frontmatter':
+      return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed; nothing was written.`;
+    default:
+      return `${NOTICE_PREFIX}the hours markers could not be read safely; nothing was written.`;
+  }
+}
+
+/** Explains the first marker-shaped line that was not a marker, for insertion. */
+function skippedText(parsed) {
+  const first = parsed.skipped[0];
+  if (!first) return '';
+  const region = SKIPPED_REGION_TEXT[first.region] || first.region;
+  return ` Marker-shaped text on line ${first.line} was ignored (${region}).`;
+}
 
 function emptyOutcome(action) {
   return {
@@ -777,6 +868,18 @@ function ageClause(read) {
     : 'no hours snapshot available';
 }
 
+function unchangedNotice(key, read) {
+  return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
+}
+
+function changedDuringWriteNotice(key) {
+  return `${NOTICE_PREFIX}${key} changed while the hours block was being written; nothing was written.`;
+}
+
+function notFoundNotice() {
+  return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
+}
+
 function reasonText(reason) {
   return REASON_TEXT[reason] || reason || 'unknown reason';
 }
@@ -795,13 +898,11 @@ async function decorateNote(env, path, action, prepared = null) {
     const content = await env.vault.read(path);
     if (typeof content !== 'string') {
       outcome.reason = 'note-not-found';
-      if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
-      }
+      if (action === 'refresh') outcome.notice = notFoundNotice();
       return outcome;
     }
 
-    const markers = markerState(content);
+    const markers = parseMarkers(content);
 
     if (action === 'create') {
       // A note that already contains markers arrived from somewhere else
@@ -810,11 +911,14 @@ async function decorateNote(env, path, action, prepared = null) {
         outcome.reason = 'already-has-markers';
         return outcome;
       }
-      if (markers.state === 'malformed') {
-        outcome.reason = 'malformed-markers';
-        outcome.notice = `${NOTICE_PREFIX}the hours markers in this note are incomplete; nothing was written.`;
-        return outcome;
-      }
+    }
+
+    // Ambiguity and malformed markers are fail-closed for every single-note
+    // operation: no pair is guessed at, no duplicate is deleted.
+    if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+      outcome.reason = markers.reason;
+      outcome.notice = markerNotice(markers);
+      return outcome;
     }
 
     const recognition = recognizeNote(env, path);
@@ -858,29 +962,66 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
-    const block = renderBlock(recognition, read.snapshot, settings, { moment: env.moment });
-    const applied = applyBlock(content, block, settings.insertion || 'after-frontmatter');
-
-    if (applied.markers === 'malformed') {
-      outcome.reason = 'malformed-markers';
-      if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}the hours markers in this note are incomplete; nothing was written.`;
-      }
-      return outcome;
-    }
+    const insertion = settings.insertion || 'after-frontmatter';
+    const block = renderBlock(recognition, read.snapshot, settings, {
+      moment: env.moment,
+      eol: detectEol(content),
+    });
+    // The outer read decides whether a write is needed at all; a current note
+    // is never handed to the atomic operation.
+    const applied = applyBlock(content, block, insertion);
 
     if (!applied.changed) {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
-      outcome.notice = `${NOTICE_PREFIX}${recognition.key} is already up to date (${ageClause(read)}).`;
+      outcome.notice = unchangedNotice(recognition.key, read);
       return outcome;
     }
 
-    await env.vault.write(path, applied.content);
+    // The note may have changed since the outer read (sync, another command).
+    // Re-parse and re-render from the latest bytes inside the atomic callback,
+    // and return them unchanged whenever the block can no longer be written
+    // safely. `decision` records what really happened so the outcome can never
+    // claim a write the callback did not make.
+    let decision = null;
+    const latest = await env.vault.process(path, (current) => {
+      const reconciled = reconcileLatestBlock(current, {
+        insertion,
+        refuseComplete: action === 'create',
+        render: (latestContent) =>
+          renderBlock(recognition, read.snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(latestContent),
+          }),
+      });
+      decision = reconciled.decision;
+      return reconciled.content;
+    });
+
+    if (latest === null) {
+      outcome.reason = 'note-not-found';
+      outcome.notice = notFoundNotice();
+      return outcome;
+    }
+
+    if (!decision || decision.kind === 'refused') {
+      outcome.reason = 'changed-during-write';
+      outcome.notice = changedDuringWriteNotice(recognition.key);
+      return outcome;
+    }
+
+    if (decision.kind === 'unchanged') {
+      outcome.status = 'unchanged';
+      outcome.reason = 'up-to-date';
+      outcome.notice = unchangedNotice(recognition.key, read);
+      return outcome;
+    }
+
     outcome.status = 'written';
     outcome.changed = true;
     const verb = action === 'create' ? 'added hours block to' : 'refreshed hours block in';
-    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).`;
+    const skipped = decision.markers === 'none' ? skippedText(decision.parse) : '';
+    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
     return outcome;
   } catch {
     outcome.status = 'error';
@@ -1283,7 +1424,15 @@ __define("engine.js", function (module, exports, __require) {
  *   @property {(path: string) => Promise<string|null>} vault.read
  *     Resolves to the file's text, or null when the file does not exist.
  *   @property {(path: string, data: string) => Promise<void>} vault.write
- *     Replaces the file's content; creates the file when absent.
+ *     Replaces the file's content; creates the file when absent. Used for new
+ *     notes and the snapshot, where there is no prior content to race against.
+ *   @property {(path: string, transform: (data: string) => string|Promise<string>)
+ *     => Promise<string|null>} vault.process
+ *     Atomically rewrites an existing file: reads the latest text, applies
+ *     `transform`, and writes the returned text. Resolves to the new text, or
+ *     null when the file no longer exists. It never creates a file. Used for
+ *     every existing-note write, so a concurrent change is re-checked against
+ *     the latest bytes instead of overwriting them.
  *   @property {(path: string) => Promise<boolean>} vault.exists
  *   @property {(path: string) => Promise<void>} vault.createFolder
  *     Idempotent: creating an existing folder is not an error.
@@ -2096,6 +2245,7 @@ const MARKERS = {
   end: '<!-- sp-hours:end -->',
 };
 
+const BOM = '\uFEFF';
 const MS_PER_HOUR = 60 * 60 * 1000;
 
 function escapeTitle(title) {
@@ -2114,12 +2264,278 @@ function decimalsOf(settings) {
     : 2;
 }
 
-function markerState(content) {
-  const start = content.indexOf(MARKERS.start);
-  const end = content.indexOf(MARKERS.end);
-  if (start === -1 && end === -1) return { state: 'none' };
-  if (start === -1 || end === -1 || end < start) return { state: 'malformed' };
-  return { state: 'complete', start, end: end + MARKERS.end.length };
+// ---------------------------------------------------------------------------
+// The strict hours-block locator
+// ---------------------------------------------------------------------------
+//
+// A marker is a contract, not a substring guess. The note is read as lines; an
+// optional BOM, a closed YAML frontmatter block and fenced code are skipped,
+// and a marker line is accepted only when it is exactly the token at column
+// zero after trailing spaces and tabs. Every marker line is counted, so a
+// duplicate or a nested pair can never be silently ignored.
+
+/** Splits content into lines, keeping the byte offsets of text and terminators. */
+function splitLines(content) {
+  const lines = [];
+  let cursor = 0;
+
+  while (cursor < content.length) {
+    const start = cursor;
+    let textEnd = cursor;
+    while (textEnd < content.length && content[textEnd] !== '\n' && content[textEnd] !== '\r') {
+      textEnd += 1;
+    }
+
+    let end = textEnd;
+    if (end < content.length) {
+      if (content[end] === '\r' && content[end + 1] === '\n') end += 2;
+      else end += 1;
+    }
+
+    lines.push({ start, textEnd, end, text: content.slice(start, textEnd) });
+    cursor = end;
+  }
+
+  return lines;
+}
+
+function trimTrailingSpace(text) {
+  return text.replace(/[ \t]+$/, '');
+}
+
+/**
+ * The note's dominant line ending among CRLF, LF and lone CR. A tie, a note
+ * with no line ending and empty content all use LF.
+ */
+function detectEol(content) {
+  const text = typeof content === 'string' ? content : '';
+  let crlf = 0;
+  let lf = 0;
+  let cr = 0;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '\r') {
+      if (text[index + 1] === '\n') {
+        crlf += 1;
+        index += 1;
+      } else {
+        cr += 1;
+      }
+    } else if (char === '\n') {
+      lf += 1;
+    }
+  }
+
+  if (crlf > lf && crlf > cr) return '\r\n';
+  if (cr > lf && cr > crlf) return '\r';
+  return '\n';
+}
+
+function endsWithLineTerminator(text) {
+  return /(?:\r\n|\n|\r)$/.test(text);
+}
+
+function convertEol(text, eol) {
+  return text.replace(/\r\n|\r|\n/g, eol);
+}
+
+function containsMarkerToken(text) {
+  return text.includes(MARKERS.start) || text.includes(MARKERS.end);
+}
+
+function stripBom(text) {
+  return text.startsWith(BOM) ? text.slice(BOM.length) : text;
+}
+
+function skippedRegion(text) {
+  const line = stripBom(text);
+  if (/^[ \t]*>/.test(line)) return 'quote';
+  if (/^[ \t]+/.test(line)) return 'indentation';
+  return 'trailing text';
+}
+
+/** A backtick/tilde run of three or more, indented at most three spaces. */
+function openingFence(text) {
+  const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(text);
+  if (!match) return null;
+
+  const run = match[2];
+  const info = match[3];
+  // A backtick fence info string containing a backtick is not a fence.
+  if (run[0] === '`' && info.includes('`')) return null;
+
+  return { char: run[0], length: run.length };
+}
+
+/** A closing run matches the opener's character and is at least as long. */
+function closesFence(text, fence) {
+  const match = /^( {0,3})(`{3,}|~{3,})[ \t]*$/.exec(text);
+  return Boolean(
+    match && match[2][0] === fence.char && match[2].length >= fence.length,
+  );
+}
+
+/**
+ * The single frontmatter-closing rule. YAML frontmatter opens on the first
+ * line at column zero after an optional BOM and closes only on another `---`
+ * line at column zero; `...` is not an Obsidian frontmatter terminator.
+ * Returns `{opened, close}` where `close` is the closing line index or -1.
+ */
+function frontmatterBounds(lines, bom) {
+  if (lines.length === 0) return { opened: false, close: -1 };
+  if (trimTrailingSpace(lines[0].text.slice(bom)) !== '---') {
+    return { opened: false, close: -1 };
+  }
+  for (let index = 1; index < lines.length; index += 1) {
+    if (trimTrailingSpace(lines[index].text) === '---') {
+      return { opened: true, close: index };
+    }
+  }
+  return { opened: true, close: -1 };
+}
+
+/**
+ * Locates the hours block.
+ *
+ * States are `none`, `complete`, `ambiguous` and `malformed`. Ambiguous means
+ * more than one start or end marker; malformed means one side only, reversed
+ * order, or unclosed frontmatter. `skipped` records marker-shaped lines that
+ * were not accepted, with their 1-based line number and region.
+ *
+ * @returns {{state: string, reason: string|null, line: number|null,
+ *   starts: number[], ends: number[], spanStart: number|null,
+ *   spanEnd: number|null, ambiguity: string|null,
+ *   skipped: {line: number, region: string}[]}}
+ */
+function parseMarkers(content) {
+  const text = typeof content === 'string' ? content : '';
+  const bom = text.startsWith(BOM) ? BOM.length : 0;
+  const lines = splitLines(text);
+  const skipped = [];
+  const starts = [];
+  const ends = [];
+
+  const at = (index) => (index === 0 ? lines[index].text.slice(bom) : lines[index].text);
+
+  // One BOM-aware frontmatter rule shared with `frontmatterEnd`: frontmatter
+  // opens on the first line at column zero and closes only on another `---`
+  // line; `...` is not an Obsidian frontmatter terminator.
+  const frontmatter = frontmatterBounds(lines, bom);
+
+  const done = (state, extra = {}) => ({
+    state,
+    reason: null,
+    line: null,
+    starts: starts.map((entry) => entry.line),
+    ends: ends.map((entry) => entry.line),
+    spanStart: null,
+    spanEnd: null,
+    ambiguity: null,
+    skipped,
+    ...extra,
+  });
+
+  if (frontmatter.opened) {
+    if (frontmatter.close === -1) {
+      for (let index = 0; index < lines.length; index += 1) {
+        if (containsMarkerToken(at(index))) {
+          skipped.push({ line: index + 1, region: 'frontmatter' });
+        }
+      }
+      return done('malformed', { reason: 'unclosed-frontmatter', line: 1 });
+    }
+
+    for (let index = 0; index <= frontmatter.close; index += 1) {
+      if (containsMarkerToken(at(index))) {
+        skipped.push({ line: index + 1, region: 'frontmatter' });
+      }
+    }
+  }
+
+  const bodyStart = frontmatter.opened ? frontmatter.close + 1 : 0;
+  let fence = null;
+
+  for (let index = bodyStart; index < lines.length; index += 1) {
+    const candidate = at(index);
+
+    if (fence) {
+      if (closesFence(candidate, fence)) {
+        fence = null;
+      } else if (containsMarkerToken(candidate)) {
+        skipped.push({ line: index + 1, region: 'fence' });
+      }
+      continue;
+    }
+
+    const opened = openingFence(candidate);
+    if (opened) {
+      // Marker-shaped text on the fence opener line is still inside the fence
+      // and must be reported like any other skipped fence line.
+      if (containsMarkerToken(candidate)) {
+        skipped.push({ line: index + 1, region: 'fence' });
+      }
+      fence = opened;
+      continue;
+    }
+
+    const trimmed = trimTrailingSpace(candidate);
+    if (trimmed === MARKERS.start) {
+      starts.push({ line: index + 1, index });
+      continue;
+    }
+    if (trimmed === MARKERS.end) {
+      ends.push({ line: index + 1, index });
+      continue;
+    }
+    if (containsMarkerToken(candidate)) {
+      skipped.push({ line: index + 1, region: skippedRegion(candidate) });
+    }
+  }
+
+  // Count every marker before deciding. A second start or end is never made
+  // to look like the only pair.
+  if (starts.length > 1 || ends.length > 1) {
+    // The first conflicting line is the earlier of the first duplicate start
+    // and the first duplicate end, which also covers nesting.
+    const secondStart = starts.length > 1 ? starts[1].line : Infinity;
+    const secondEnd = ends.length > 1 ? ends[1].line : Infinity;
+    const multipleStart = secondStart < secondEnd;
+    return done('ambiguous', {
+      reason: 'ambiguous-markers',
+      line: multipleStart ? secondStart : secondEnd,
+      ambiguity: multipleStart ? 'multiple-start' : 'multiple-end',
+    });
+  }
+
+  if (starts.length === 1 && ends.length === 1) {
+    if (starts[0].line < ends[0].line) {
+      const startLine = lines[starts[0].index];
+      const endLine = lines[ends[0].index];
+      // The span starts at the first character after the BOM but otherwise at
+      // the start of the marker line, and ends after the end marker's text,
+      // consuming its trailing spaces and tabs but not its terminator.
+      const spanStart = startLine.start + (starts[0].index === 0 ? bom : 0);
+      return done('complete', {
+        line: starts[0].line,
+        spanStart,
+        spanEnd: endLine.textEnd,
+      });
+    }
+    return done('malformed', {
+      reason: 'reversed-markers',
+      line: ends[0].line,
+    });
+  }
+
+  if (starts.length === 1) {
+    return done('malformed', { reason: 'missing-end-marker', line: starts[0].line });
+  }
+  if (ends.length === 1) {
+    return done('malformed', { reason: 'missing-start-marker', line: ends[0].line });
+  }
+
+  return done('none');
 }
 
 /** Totals for one period, taken only from snapshot days inside the period. */
@@ -2237,19 +2653,19 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   return rows;
 }
 
-function rowTable(labelHeading, rows, settings) {
-  const header = `| ${labelHeading} | Hours |\n| :--- | ---: |`;
+function rowTable(labelHeading, rows, settings, eol = '\n') {
+  const header = `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
   const body = rows.map(
     (row) => `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`,
   );
-  return [header, ...body].join('\n');
+  return [header, ...body].join(eol);
 }
 
-function projectTable(projects, totalMs, settings) {
+function projectTable(projects, totalMs, settings, eol = '\n') {
   const showShare = settings.showShare !== false;
   const header = showShare
-    ? '| Project | Hours | Share |\n| :--- | ---: | ---: |'
-    : '| Project | Hours |\n| :--- | ---: |';
+    ? `| Project | Hours | Share |${eol}| :--- | ---: | ---: |`
+    : `| Project | Hours |${eol}| :--- | ---: |`;
 
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
@@ -2260,11 +2676,11 @@ function projectTable(projects, totalMs, settings) {
     return cells.join('');
   });
 
-  return [header, ...rows].join('\n');
+  return [header, ...rows].join(eol);
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, periodDays, settings, moment }) {
+function renderBody({ period, totals, periodDays, settings, moment, eol = '\n' }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -2276,7 +2692,7 @@ function renderBody({ period, totals, periodDays, settings, moment }) {
 
   if (totals.totalMs <= 0) {
     chunks.push('No tracked time.');
-    return chunks.join('\n\n');
+    return chunks.join(`${eol}${eol}`);
   }
 
   if (sectionEnabled(period, sections, 'total')) {
@@ -2286,22 +2702,23 @@ function renderBody({ period, totals, periodDays, settings, moment }) {
     chunks.push(`**Days worked: ${totals.trackedDays}**`);
   }
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
-    chunks.push(projectTable(totals.projects, totals.totalMs, settings));
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
   }
   if (sectionEnabled(period, sections, 'byWeek')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings));
+    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings, eol));
   }
   if (sectionEnabled(period, sections, 'byMonth')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings));
+    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings, eol));
   }
 
-  return chunks.join('\n\n');
+  return chunks.join(`${eol}${eol}`);
 }
 
 /** The canonical marker-delimited block for a recognition + snapshot. */
 function renderBlock(recognition, snapshot, settings, context = {}) {
+  const eol = context.eol || '\n';
   const totals = periodTotals(
     (snapshot && snapshot.days) || {},
     recognition.days,
@@ -2312,46 +2729,105 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     periodDays: recognition.days,
     settings,
     moment: context.moment,
+    eol,
   });
-  return `${MARKERS.start}\n${body}\n${MARKERS.end}`;
+  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
 }
 
+/** The byte offset after a closed frontmatter, or after the BOM when there is none. */
 function frontmatterEnd(content) {
-  const match = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
-  return match ? match.index + match[0].length : 0;
+  const bom = content.startsWith(BOM) ? BOM.length : 0;
+  const lines = splitLines(content);
+  const frontmatter = frontmatterBounds(lines, bom);
+  if (!frontmatter.opened || frontmatter.close === -1) return bom;
+  return lines[frontmatter.close].end;
 }
 
-function insertBlock(content, block, insertion = 'after-frontmatter') {
+function insertBlock(content, block, insertion = 'after-frontmatter', eol = detectEol(content)) {
   if (insertion === 'end') {
     // Preserve every original byte: append rather than trimming the tail.
-    if (content.length === 0) return `${block}\n`;
-    const separator = content.endsWith('\n') ? '\n' : '\n\n';
-    return `${content}${separator}${block}\n`;
+    if (content.length === 0) return `${block}${eol}`;
+    if (endsWithLineTerminator(content)) return `${content}${eol}${block}${eol}`;
+    return `${content}${eol}${eol}${block}`;
   }
 
   const split = frontmatterEnd(content);
   let before = content.slice(0, split);
   const after = content.slice(split);
-  if (before.length > 0 && !before.endsWith('\n')) before += '\n';
+  const bomOnly = before === BOM;
+  // A BOM by itself is not a line; never put a newline between it and the block.
+  if (before.length > 0 && !bomOnly && !endsWithLineTerminator(before)) before += eol;
 
-  if (!after) return `${before}${block}\n`;
-  return `${before}${block}\n\n${after}`;
+  if (after) return `${before}${block}${eol}${eol}${after}`;
+  if (content.length === 0) return `${block}${eol}`;
+  if (bomOnly) return `${BOM}${block}`;
+  if (endsWithLineTerminator(content)) return `${before}${block}${eol}`;
+  return `${before}${block}`;
 }
 
 /**
  * Applies a rendered block to note content.
- * @returns {{content: string, changed: boolean, markers: string}}
+ * @returns {{content: string, changed: boolean, markers: string, parse: object}}
  */
 function applyBlock(content, block, insertion = 'after-frontmatter') {
-  const state = markerState(content);
-  if (state.state === 'malformed') {
-    return { content, changed: false, markers: 'malformed' };
+  const eol = detectEol(content);
+  const alignedBlock = convertEol(block, eol);
+  const parsed = parseMarkers(content);
+
+  if (parsed.state === 'ambiguous' || parsed.state === 'malformed') {
+    return { content, changed: false, markers: parsed.state, parse: parsed };
   }
-  if (state.state === 'complete') {
-    const next = `${content.slice(0, state.start)}${block}${content.slice(state.end)}`;
-    return { content: next, changed: next !== content, markers: 'complete' };
+
+  if (parsed.state === 'complete') {
+    const next = `${content.slice(0, parsed.spanStart)}${alignedBlock}${content.slice(parsed.spanEnd)}`;
+    return { content: next, changed: next !== content, markers: 'complete', parse: parsed };
   }
-  return { content: insertBlock(content, block, insertion), changed: true, markers: 'none' };
+
+  return {
+    content: insertBlock(content, alignedBlock, insertion, eol),
+    changed: true,
+    markers: 'none',
+    parse: parsed,
+  };
+}
+
+/**
+ * Re-applies a rendered block to the latest note bytes inside an atomic write.
+ *
+ * Decorate and backfill share this exact decision shape so a change to the
+ * marker contract (re-parse, re-render with the latest line ending, replace or
+ * insert, refuse or no-op) lives in one place while each caller keeps its own
+ * outcome and Notice semantics.
+ *
+ * @param {string} current latest note content inside the atomic callback
+ * @param {object} options
+ * @param {(content: string) => string} options.render renders the block for latest content
+ * @param {string} options.insertion insertion point for a markerless note
+ * @param {boolean} [options.refuseComplete] refuse a complete block that arrived during the write
+ * @returns {{content: string, decision: {kind: string, markers?: string, parse?: object}}}
+ */
+function reconcileLatestBlock(current, { render, insertion, refuseComplete = false }) {
+  const markers = parseMarkers(current);
+  if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+    return { content: current, decision: { kind: 'refused' } };
+  }
+  // A create never replaces a block that arrived during the write.
+  if (refuseComplete && markers.state === 'complete') {
+    return { content: current, decision: { kind: 'refused' } };
+  }
+
+  const applied = applyBlock(current, render(current), insertion);
+  if (!applied.changed) {
+    return { content: current, decision: { kind: 'unchanged' } };
+  }
+  return {
+    content: applied.content,
+    decision: {
+      kind: 'written',
+      markers: applied.markers,
+      parse: applied.parse,
+    },
+  };
 }
 
 module.exports = {
@@ -2359,13 +2835,15 @@ module.exports = {
   MS_PER_HOUR,
   escapeTitle,
   formatHours,
-  markerState,
+  parseMarkers,
+  detectEol,
   APPLICABLE_SECTIONS,
   applicableSections,
   periodTotals,
   renderBlock,
   insertBlock,
   applyBlock,
+  reconcileLatestBlock,
 };
 });
 
@@ -3084,6 +3562,15 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
           const parent = normalized.split('/').slice(0, -1).join('/');
           if (parent) await ensureFolder(parent);
           await vault.create(normalized, data);
+        },
+
+        // Translation only: normalise the path, require an existing note, and
+        // let Obsidian run the read-transform-write atomically. A note that
+        // vanished resolves to null; this never creates a file.
+        async process(path, transform) {
+          const file = vault.getAbstractFileByPath(normalizePath(path));
+          if (!(file instanceof TFile)) return null;
+          return vault.process(file, transform);
         },
 
         async exists(path) {

@@ -247,7 +247,7 @@ test('incomplete markers are reported and never overwritten', async () => {
   const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
 
   assert.equal(outcome.status, 'skipped');
-  assert.equal(outcome.reason, 'malformed-markers');
+  assert.equal(outcome.reason, 'missing-end-marker');
   assert.match(outcome.notice, /markers.*incomplete/);
   assert.deepEqual(writes, []);
   assert.equal(readFile(WEEKLY_NOTE), content);

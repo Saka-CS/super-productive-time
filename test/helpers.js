@@ -103,6 +103,8 @@ function createEnv(options = {}) {
   const mm = configureLocale();
   const store = new Map(Object.entries(files));
   const writes = [];
+  const processes = [];
+  const processHooks = [];
   const createdFolders = new Set();
 
   const vault = {
@@ -112,6 +114,21 @@ function createEnv(options = {}) {
     async write(path, content) {
       writes.push({ path, content });
       store.set(path, content);
+    },
+    // The atomic existing-note write. A hook can change or delete the note
+    // between the outer read and this read, which is exactly the sync race the
+    // engine has to survive. A vanished note resolves to null.
+    async process(path, transform) {
+      processes.push(path);
+      for (const hook of processHooks.splice(0)) await hook(path, store);
+      if (!store.has(path)) return null;
+      const before = store.get(path);
+      const after = await transform(before);
+      if (typeof after !== 'string') {
+        throw new Error('a process transform must return text');
+      }
+      if (after !== before) await vault.write(path, after);
+      return after;
     },
     async exists(path) {
       return store.has(path) || folders.includes(path) || createdFolders.has(path);
@@ -152,10 +169,15 @@ function createEnv(options = {}) {
     env,
     store,
     writes,
+    processes,
     createdFolders,
     readFile: (path) => (store.has(path) ? store.get(path) : null),
     writtenPaths: () => writes.map((w) => w.path),
     writesTo: (path) => writes.filter((w) => w.path === path),
+    /** Test-only: runs before the next atomic process reads the note. */
+    beforeProcess(hook) {
+      processHooks.push(hook);
+    },
   };
 }
 

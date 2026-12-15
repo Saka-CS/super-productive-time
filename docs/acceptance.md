@@ -1,9 +1,9 @@
-# Acceptance record — 2026-12-14
+# Acceptance record — 2026-12-15
 
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 35/35 checks
+- **Result:** PASS — 38/38 checks
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
@@ -118,6 +118,34 @@ After a backfill created all 15 period notes, a newer backup (`2026-12-14_103000
 - No note was created (15 before, 15 after; no `2026-12-16` daily note appeared), and the daily
   journal's bytes outside the markers were identical.
 
+## Bytes outside the block
+
+Every write path asserts the note's surrounding bytes, not just the block body:
+
+- **Creation** — each new note equals the Calendar Plus journal plus the inserted block,
+  and an unrelated note in the vault stays byte-identical.
+- **In-place refresh** — the bytes before and after the block are unchanged.
+- **Bulk refresh** — the daily note's bytes before and after the block are unchanged
+  after both the today refresh and the full refresh.
+- **Backfill** — a modified monthly note equals its original journal plus the block and
+  its separators exactly, and the weekly note that already had a block is byte-identical.
+
+## Duplicate hours blocks are refused
+
+A daily note (`2026-12-14`) was created with two complete hours blocks — the second start
+marker on line 15 — with journal text before and after them. A real refresh through
+`Refresh tracked hours (this note)`:
+
+- left the note byte-identical: both start markers, both end markers and the journal
+  lines survived;
+- recorded no write to the note at all; and
+- reported `Super Productive Time: the hours markers are ambiguous: more than one start
+  marker was found (line 15); nothing was written.`
+
+The unit suite pins the same refusal for bulk refresh (counted as not refreshed) and
+backfill (counted as skipped), together with every other malformed and preservation
+case.
+
 ## Mobile checks
 
 Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all:
@@ -133,9 +161,9 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 ## Safety confirmation
 
-- Every one of the 277 write operations recorded across the five scenarios resolved inside the
+- Every one of the 246 write operations recorded across the six scenarios resolved inside the
   disposable run root; a write outside it would throw at the moment it happened, and the run asserts
-  the recorded set explicitly at the end.
+  the recorded set explicitly at the end. The refused duplicate-block note was not written at all.
 - The path guard refuses the real vault (`~/Documents/Obsidian`), every known Super Productivity
   data directory (Flatpak, XDG config, snap, macOS, Windows roaming), and anything outside the
   temporary workspace. Unit tests cover those refusals.

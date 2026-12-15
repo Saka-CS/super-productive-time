@@ -13,6 +13,7 @@ const MARKERS = {
   end: '<!-- sp-hours:end -->',
 };
 
+const BOM = '\uFEFF';
 const MS_PER_HOUR = 60 * 60 * 1000;
 
 function escapeTitle(title) {
@@ -31,12 +32,278 @@ function decimalsOf(settings) {
     : 2;
 }
 
-function markerState(content) {
-  const start = content.indexOf(MARKERS.start);
-  const end = content.indexOf(MARKERS.end);
-  if (start === -1 && end === -1) return { state: 'none' };
-  if (start === -1 || end === -1 || end < start) return { state: 'malformed' };
-  return { state: 'complete', start, end: end + MARKERS.end.length };
+// ---------------------------------------------------------------------------
+// The strict hours-block locator
+// ---------------------------------------------------------------------------
+//
+// A marker is a contract, not a substring guess. The note is read as lines; an
+// optional BOM, a closed YAML frontmatter block and fenced code are skipped,
+// and a marker line is accepted only when it is exactly the token at column
+// zero after trailing spaces and tabs. Every marker line is counted, so a
+// duplicate or a nested pair can never be silently ignored.
+
+/** Splits content into lines, keeping the byte offsets of text and terminators. */
+function splitLines(content) {
+  const lines = [];
+  let cursor = 0;
+
+  while (cursor < content.length) {
+    const start = cursor;
+    let textEnd = cursor;
+    while (textEnd < content.length && content[textEnd] !== '\n' && content[textEnd] !== '\r') {
+      textEnd += 1;
+    }
+
+    let end = textEnd;
+    if (end < content.length) {
+      if (content[end] === '\r' && content[end + 1] === '\n') end += 2;
+      else end += 1;
+    }
+
+    lines.push({ start, textEnd, end, text: content.slice(start, textEnd) });
+    cursor = end;
+  }
+
+  return lines;
+}
+
+function trimTrailingSpace(text) {
+  return text.replace(/[ \t]+$/, '');
+}
+
+/**
+ * The note's dominant line ending among CRLF, LF and lone CR. A tie, a note
+ * with no line ending and empty content all use LF.
+ */
+function detectEol(content) {
+  const text = typeof content === 'string' ? content : '';
+  let crlf = 0;
+  let lf = 0;
+  let cr = 0;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '\r') {
+      if (text[index + 1] === '\n') {
+        crlf += 1;
+        index += 1;
+      } else {
+        cr += 1;
+      }
+    } else if (char === '\n') {
+      lf += 1;
+    }
+  }
+
+  if (crlf > lf && crlf > cr) return '\r\n';
+  if (cr > lf && cr > crlf) return '\r';
+  return '\n';
+}
+
+function endsWithLineTerminator(text) {
+  return /(?:\r\n|\n|\r)$/.test(text);
+}
+
+function convertEol(text, eol) {
+  return text.replace(/\r\n|\r|\n/g, eol);
+}
+
+function containsMarkerToken(text) {
+  return text.includes(MARKERS.start) || text.includes(MARKERS.end);
+}
+
+function stripBom(text) {
+  return text.startsWith(BOM) ? text.slice(BOM.length) : text;
+}
+
+function skippedRegion(text) {
+  const line = stripBom(text);
+  if (/^[ \t]*>/.test(line)) return 'quote';
+  if (/^[ \t]+/.test(line)) return 'indentation';
+  return 'trailing text';
+}
+
+/** A backtick/tilde run of three or more, indented at most three spaces. */
+function openingFence(text) {
+  const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(text);
+  if (!match) return null;
+
+  const run = match[2];
+  const info = match[3];
+  // A backtick fence info string containing a backtick is not a fence.
+  if (run[0] === '`' && info.includes('`')) return null;
+
+  return { char: run[0], length: run.length };
+}
+
+/** A closing run matches the opener's character and is at least as long. */
+function closesFence(text, fence) {
+  const match = /^( {0,3})(`{3,}|~{3,})[ \t]*$/.exec(text);
+  return Boolean(
+    match && match[2][0] === fence.char && match[2].length >= fence.length,
+  );
+}
+
+/**
+ * The single frontmatter-closing rule. YAML frontmatter opens on the first
+ * line at column zero after an optional BOM and closes only on another `---`
+ * line at column zero; `...` is not an Obsidian frontmatter terminator.
+ * Returns `{opened, close}` where `close` is the closing line index or -1.
+ */
+function frontmatterBounds(lines, bom) {
+  if (lines.length === 0) return { opened: false, close: -1 };
+  if (trimTrailingSpace(lines[0].text.slice(bom)) !== '---') {
+    return { opened: false, close: -1 };
+  }
+  for (let index = 1; index < lines.length; index += 1) {
+    if (trimTrailingSpace(lines[index].text) === '---') {
+      return { opened: true, close: index };
+    }
+  }
+  return { opened: true, close: -1 };
+}
+
+/**
+ * Locates the hours block.
+ *
+ * States are `none`, `complete`, `ambiguous` and `malformed`. Ambiguous means
+ * more than one start or end marker; malformed means one side only, reversed
+ * order, or unclosed frontmatter. `skipped` records marker-shaped lines that
+ * were not accepted, with their 1-based line number and region.
+ *
+ * @returns {{state: string, reason: string|null, line: number|null,
+ *   starts: number[], ends: number[], spanStart: number|null,
+ *   spanEnd: number|null, ambiguity: string|null,
+ *   skipped: {line: number, region: string}[]}}
+ */
+function parseMarkers(content) {
+  const text = typeof content === 'string' ? content : '';
+  const bom = text.startsWith(BOM) ? BOM.length : 0;
+  const lines = splitLines(text);
+  const skipped = [];
+  const starts = [];
+  const ends = [];
+
+  const at = (index) => (index === 0 ? lines[index].text.slice(bom) : lines[index].text);
+
+  // One BOM-aware frontmatter rule shared with `frontmatterEnd`: frontmatter
+  // opens on the first line at column zero and closes only on another `---`
+  // line; `...` is not an Obsidian frontmatter terminator.
+  const frontmatter = frontmatterBounds(lines, bom);
+
+  const done = (state, extra = {}) => ({
+    state,
+    reason: null,
+    line: null,
+    starts: starts.map((entry) => entry.line),
+    ends: ends.map((entry) => entry.line),
+    spanStart: null,
+    spanEnd: null,
+    ambiguity: null,
+    skipped,
+    ...extra,
+  });
+
+  if (frontmatter.opened) {
+    if (frontmatter.close === -1) {
+      for (let index = 0; index < lines.length; index += 1) {
+        if (containsMarkerToken(at(index))) {
+          skipped.push({ line: index + 1, region: 'frontmatter' });
+        }
+      }
+      return done('malformed', { reason: 'unclosed-frontmatter', line: 1 });
+    }
+
+    for (let index = 0; index <= frontmatter.close; index += 1) {
+      if (containsMarkerToken(at(index))) {
+        skipped.push({ line: index + 1, region: 'frontmatter' });
+      }
+    }
+  }
+
+  const bodyStart = frontmatter.opened ? frontmatter.close + 1 : 0;
+  let fence = null;
+
+  for (let index = bodyStart; index < lines.length; index += 1) {
+    const candidate = at(index);
+
+    if (fence) {
+      if (closesFence(candidate, fence)) {
+        fence = null;
+      } else if (containsMarkerToken(candidate)) {
+        skipped.push({ line: index + 1, region: 'fence' });
+      }
+      continue;
+    }
+
+    const opened = openingFence(candidate);
+    if (opened) {
+      // Marker-shaped text on the fence opener line is still inside the fence
+      // and must be reported like any other skipped fence line.
+      if (containsMarkerToken(candidate)) {
+        skipped.push({ line: index + 1, region: 'fence' });
+      }
+      fence = opened;
+      continue;
+    }
+
+    const trimmed = trimTrailingSpace(candidate);
+    if (trimmed === MARKERS.start) {
+      starts.push({ line: index + 1, index });
+      continue;
+    }
+    if (trimmed === MARKERS.end) {
+      ends.push({ line: index + 1, index });
+      continue;
+    }
+    if (containsMarkerToken(candidate)) {
+      skipped.push({ line: index + 1, region: skippedRegion(candidate) });
+    }
+  }
+
+  // Count every marker before deciding. A second start or end is never made
+  // to look like the only pair.
+  if (starts.length > 1 || ends.length > 1) {
+    // The first conflicting line is the earlier of the first duplicate start
+    // and the first duplicate end, which also covers nesting.
+    const secondStart = starts.length > 1 ? starts[1].line : Infinity;
+    const secondEnd = ends.length > 1 ? ends[1].line : Infinity;
+    const multipleStart = secondStart < secondEnd;
+    return done('ambiguous', {
+      reason: 'ambiguous-markers',
+      line: multipleStart ? secondStart : secondEnd,
+      ambiguity: multipleStart ? 'multiple-start' : 'multiple-end',
+    });
+  }
+
+  if (starts.length === 1 && ends.length === 1) {
+    if (starts[0].line < ends[0].line) {
+      const startLine = lines[starts[0].index];
+      const endLine = lines[ends[0].index];
+      // The span starts at the first character after the BOM but otherwise at
+      // the start of the marker line, and ends after the end marker's text,
+      // consuming its trailing spaces and tabs but not its terminator.
+      const spanStart = startLine.start + (starts[0].index === 0 ? bom : 0);
+      return done('complete', {
+        line: starts[0].line,
+        spanStart,
+        spanEnd: endLine.textEnd,
+      });
+    }
+    return done('malformed', {
+      reason: 'reversed-markers',
+      line: ends[0].line,
+    });
+  }
+
+  if (starts.length === 1) {
+    return done('malformed', { reason: 'missing-end-marker', line: starts[0].line });
+  }
+  if (ends.length === 1) {
+    return done('malformed', { reason: 'missing-start-marker', line: ends[0].line });
+  }
+
+  return done('none');
 }
 
 /** Totals for one period, taken only from snapshot days inside the period. */
@@ -154,19 +421,19 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   return rows;
 }
 
-function rowTable(labelHeading, rows, settings) {
-  const header = `| ${labelHeading} | Hours |\n| :--- | ---: |`;
+function rowTable(labelHeading, rows, settings, eol = '\n') {
+  const header = `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
   const body = rows.map(
     (row) => `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`,
   );
-  return [header, ...body].join('\n');
+  return [header, ...body].join(eol);
 }
 
-function projectTable(projects, totalMs, settings) {
+function projectTable(projects, totalMs, settings, eol = '\n') {
   const showShare = settings.showShare !== false;
   const header = showShare
-    ? '| Project | Hours | Share |\n| :--- | ---: | ---: |'
-    : '| Project | Hours |\n| :--- | ---: |';
+    ? `| Project | Hours | Share |${eol}| :--- | ---: | ---: |`
+    : `| Project | Hours |${eol}| :--- | ---: |`;
 
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
@@ -177,11 +444,11 @@ function projectTable(projects, totalMs, settings) {
     return cells.join('');
   });
 
-  return [header, ...rows].join('\n');
+  return [header, ...rows].join(eol);
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, periodDays, settings, moment }) {
+function renderBody({ period, totals, periodDays, settings, moment, eol = '\n' }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -193,7 +460,7 @@ function renderBody({ period, totals, periodDays, settings, moment }) {
 
   if (totals.totalMs <= 0) {
     chunks.push('No tracked time.');
-    return chunks.join('\n\n');
+    return chunks.join(`${eol}${eol}`);
   }
 
   if (sectionEnabled(period, sections, 'total')) {
@@ -203,22 +470,23 @@ function renderBody({ period, totals, periodDays, settings, moment }) {
     chunks.push(`**Days worked: ${totals.trackedDays}**`);
   }
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
-    chunks.push(projectTable(totals.projects, totals.totalMs, settings));
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
   }
   if (sectionEnabled(period, sections, 'byWeek')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings));
+    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings, eol));
   }
   if (sectionEnabled(period, sections, 'byMonth')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings));
+    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings, eol));
   }
 
-  return chunks.join('\n\n');
+  return chunks.join(`${eol}${eol}`);
 }
 
 /** The canonical marker-delimited block for a recognition + snapshot. */
 function renderBlock(recognition, snapshot, settings, context = {}) {
+  const eol = context.eol || '\n';
   const totals = periodTotals(
     (snapshot && snapshot.days) || {},
     recognition.days,
@@ -229,46 +497,105 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     periodDays: recognition.days,
     settings,
     moment: context.moment,
+    eol,
   });
-  return `${MARKERS.start}\n${body}\n${MARKERS.end}`;
+  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
 }
 
+/** The byte offset after a closed frontmatter, or after the BOM when there is none. */
 function frontmatterEnd(content) {
-  const match = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
-  return match ? match.index + match[0].length : 0;
+  const bom = content.startsWith(BOM) ? BOM.length : 0;
+  const lines = splitLines(content);
+  const frontmatter = frontmatterBounds(lines, bom);
+  if (!frontmatter.opened || frontmatter.close === -1) return bom;
+  return lines[frontmatter.close].end;
 }
 
-function insertBlock(content, block, insertion = 'after-frontmatter') {
+function insertBlock(content, block, insertion = 'after-frontmatter', eol = detectEol(content)) {
   if (insertion === 'end') {
     // Preserve every original byte: append rather than trimming the tail.
-    if (content.length === 0) return `${block}\n`;
-    const separator = content.endsWith('\n') ? '\n' : '\n\n';
-    return `${content}${separator}${block}\n`;
+    if (content.length === 0) return `${block}${eol}`;
+    if (endsWithLineTerminator(content)) return `${content}${eol}${block}${eol}`;
+    return `${content}${eol}${eol}${block}`;
   }
 
   const split = frontmatterEnd(content);
   let before = content.slice(0, split);
   const after = content.slice(split);
-  if (before.length > 0 && !before.endsWith('\n')) before += '\n';
+  const bomOnly = before === BOM;
+  // A BOM by itself is not a line; never put a newline between it and the block.
+  if (before.length > 0 && !bomOnly && !endsWithLineTerminator(before)) before += eol;
 
-  if (!after) return `${before}${block}\n`;
-  return `${before}${block}\n\n${after}`;
+  if (after) return `${before}${block}${eol}${eol}${after}`;
+  if (content.length === 0) return `${block}${eol}`;
+  if (bomOnly) return `${BOM}${block}`;
+  if (endsWithLineTerminator(content)) return `${before}${block}${eol}`;
+  return `${before}${block}`;
 }
 
 /**
  * Applies a rendered block to note content.
- * @returns {{content: string, changed: boolean, markers: string}}
+ * @returns {{content: string, changed: boolean, markers: string, parse: object}}
  */
 function applyBlock(content, block, insertion = 'after-frontmatter') {
-  const state = markerState(content);
-  if (state.state === 'malformed') {
-    return { content, changed: false, markers: 'malformed' };
+  const eol = detectEol(content);
+  const alignedBlock = convertEol(block, eol);
+  const parsed = parseMarkers(content);
+
+  if (parsed.state === 'ambiguous' || parsed.state === 'malformed') {
+    return { content, changed: false, markers: parsed.state, parse: parsed };
   }
-  if (state.state === 'complete') {
-    const next = `${content.slice(0, state.start)}${block}${content.slice(state.end)}`;
-    return { content: next, changed: next !== content, markers: 'complete' };
+
+  if (parsed.state === 'complete') {
+    const next = `${content.slice(0, parsed.spanStart)}${alignedBlock}${content.slice(parsed.spanEnd)}`;
+    return { content: next, changed: next !== content, markers: 'complete', parse: parsed };
   }
-  return { content: insertBlock(content, block, insertion), changed: true, markers: 'none' };
+
+  return {
+    content: insertBlock(content, alignedBlock, insertion, eol),
+    changed: true,
+    markers: 'none',
+    parse: parsed,
+  };
+}
+
+/**
+ * Re-applies a rendered block to the latest note bytes inside an atomic write.
+ *
+ * Decorate and backfill share this exact decision shape so a change to the
+ * marker contract (re-parse, re-render with the latest line ending, replace or
+ * insert, refuse or no-op) lives in one place while each caller keeps its own
+ * outcome and Notice semantics.
+ *
+ * @param {string} current latest note content inside the atomic callback
+ * @param {object} options
+ * @param {(content: string) => string} options.render renders the block for latest content
+ * @param {string} options.insertion insertion point for a markerless note
+ * @param {boolean} [options.refuseComplete] refuse a complete block that arrived during the write
+ * @returns {{content: string, decision: {kind: string, markers?: string, parse?: object}}}
+ */
+function reconcileLatestBlock(current, { render, insertion, refuseComplete = false }) {
+  const markers = parseMarkers(current);
+  if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+    return { content: current, decision: { kind: 'refused' } };
+  }
+  // A create never replaces a block that arrived during the write.
+  if (refuseComplete && markers.state === 'complete') {
+    return { content: current, decision: { kind: 'refused' } };
+  }
+
+  const applied = applyBlock(current, render(current), insertion);
+  if (!applied.changed) {
+    return { content: current, decision: { kind: 'unchanged' } };
+  }
+  return {
+    content: applied.content,
+    decision: {
+      kind: 'written',
+      markers: applied.markers,
+      parse: applied.parse,
+    },
+  };
 }
 
 module.exports = {
@@ -276,11 +603,13 @@ module.exports = {
   MS_PER_HOUR,
   escapeTitle,
   formatHours,
-  markerState,
+  parseMarkers,
+  detectEol,
   APPLICABLE_SECTIONS,
   applicableSections,
   periodTotals,
   renderBlock,
   insertBlock,
   applyBlock,
+  reconcileLatestBlock,
 };

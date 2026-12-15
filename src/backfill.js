@@ -15,7 +15,13 @@
 const { PERIODS, PERIOD_LABELS } = require('./settings.js');
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
-const { markerState, renderBlock, applyBlock } = require('./render.js');
+const {
+  parseMarkers,
+  detectEol,
+  renderBlock,
+  applyBlock,
+  reconcileLatestBlock,
+} = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -188,14 +194,14 @@ async function computePlan(env, { write }) {
           continue;
         }
 
-        const markers = markerState(content);
+        const markers = parseMarkers(content);
         if (markers.state === 'complete') {
           note.state = 'skip';
           note.reason = 'already-has-markers';
           row.skip += 1;
-        } else if (markers.state === 'malformed') {
+        } else if (markers.state === 'ambiguous' || markers.state === 'malformed') {
           note.state = 'skip';
-          note.reason = 'malformed-markers';
+          note.reason = markers.reason;
           row.skip += 1;
         } else {
           note.state = 'modify';
@@ -340,8 +346,10 @@ function parseNoteDate(moment, key, series, format, recognition) {
   return moment(recognition.startDate, 'YYYY-MM-DD', true);
 }
 
-function contentForCreate(
-  block,
+function contentForCreate({
+  recognition,
+  snapshot,
+  settings,
   mode,
   templateContents,
   insertion,
@@ -350,8 +358,11 @@ function contentForCreate(
   format,
   moment,
   now,
-) {
-  if (mode !== 'template') return `${block}\n`;
+}) {
+  if (mode !== 'template') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
 
   const resolved = applyTemplateTokens(
     templateContents,
@@ -361,7 +372,13 @@ function contentForCreate(
     moment,
     now,
   );
-  if (resolved.trim() === '') return `${block}\n`;
+  if (resolved.trim() === '') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
+
+  const eol = detectEol(templateContents);
+  const block = renderBlock(recognition, snapshot, settings, { moment, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -453,10 +470,6 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          const block = renderBlock(recognition, snapshot, settings, {
-            moment: env.moment,
-          });
-
           if (note.state === 'create') {
             const date = parseNoteDate(
               env.moment,
@@ -465,17 +478,19 @@ async function executeBackfill(env, selection) {
               options.format,
               recognition,
             );
-            const content = contentForCreate(
-              block,
+            const content = contentForCreate({
+              recognition,
+              snapshot,
+              settings,
               mode,
               templateContents,
               insertion,
-              row.period,
+              period: row.period,
               date,
-              options.format,
-              env.moment,
+              format: options.format,
+              moment: env.moment,
               now,
-            );
+            });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
               // The path became occupied after planning; never create over it.
@@ -490,8 +505,21 @@ async function executeBackfill(env, selection) {
           }
 
           const content = await env.vault.read(note.path);
-          if (typeof content !== 'string') throw new Error('note disappeared');
+          if (typeof content !== 'string') {
+            // The note vanished after planning; creating over it would lose
+            // writing we could not see, so it is skipped rather than failed.
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
 
+          const block = renderBlock(recognition, snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(content),
+          });
+          // The outer read decides whether this existing note needs a write.
+          // applyBlock leaves ambiguous/malformed content unchanged, so the
+          // changed check covers both refusal and an already-current note.
           const applied = applyBlock(content, block, insertion);
           if (!applied.changed) {
             periodResult.skipped += 1;
@@ -499,7 +527,28 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          await env.vault.write(note.path, applied.content);
+          // Re-check the note immediately before writing. A refusal or an
+          // already-current note counts as skipped, never as modified.
+          let decision = null;
+          const latest = await env.vault.process(note.path, (current) => {
+            const reconciled = reconcileLatestBlock(current, {
+              insertion,
+              render: (latestContent) =>
+                renderBlock(recognition, snapshot, settings, {
+                  moment: env.moment,
+                  eol: detectEol(latestContent),
+                }),
+            });
+            decision = reconciled.decision;
+            return reconciled.content;
+          });
+
+          if (latest === null || !decision || decision.kind !== 'written') {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+
           periodResult.modified += 1;
           result.modified += 1;
         } catch {
