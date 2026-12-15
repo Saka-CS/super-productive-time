@@ -74,6 +74,18 @@ function ageClause(read) {
     : 'no hours snapshot available';
 }
 
+function unchangedNotice(key, read) {
+  return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
+}
+
+function changedDuringWriteNotice(key) {
+  return `${NOTICE_PREFIX}${key} changed while the hours block was being written; nothing was written.`;
+}
+
+function notFoundNotice() {
+  return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
+}
+
 function reasonText(reason) {
   return REASON_TEXT[reason] || reason || 'unknown reason';
 }
@@ -92,9 +104,7 @@ async function decorateNote(env, path, action, prepared = null) {
     const content = await env.vault.read(path);
     if (typeof content !== 'string') {
       outcome.reason = 'note-not-found';
-      if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
-      }
+      if (action === 'refresh') outcome.notice = notFoundNotice();
       return outcome;
     }
 
@@ -158,11 +168,14 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
+    const insertion = settings.insertion || 'after-frontmatter';
     const block = renderBlock(recognition, read.snapshot, settings, {
       moment: env.moment,
       eol: detectEol(content),
     });
-    const applied = applyBlock(content, block, settings.insertion || 'after-frontmatter');
+    // The outer read decides whether a write is needed at all; a current note
+    // is never handed to the atomic operation.
+    const applied = applyBlock(content, block, insertion);
 
     if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
       outcome.reason = applied.parse.reason;
@@ -173,15 +186,74 @@ async function decorateNote(env, path, action, prepared = null) {
     if (!applied.changed) {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
-      outcome.notice = `${NOTICE_PREFIX}${recognition.key} is already up to date (${ageClause(read)}).`;
+      outcome.notice = unchangedNotice(recognition.key, read);
       return outcome;
     }
 
-    await env.vault.write(path, applied.content);
+    // The note may have changed since the outer read (sync, another command).
+    // Re-parse and re-render from the latest bytes inside the atomic callback,
+    // and return them unchanged whenever the block can no longer be written
+    // safely. `decision` records what really happened so the outcome can never
+    // claim a write the callback did not make.
+    let decision = null;
+    const latest = await env.vault.process(path, (current) => {
+      const latestMarkers = parseMarkers(current);
+      if (latestMarkers.state === 'ambiguous' || latestMarkers.state === 'malformed') {
+        decision = { kind: 'refused' };
+        return current;
+      }
+      // A create never replaces a block that arrived during the write.
+      if (action === 'create' && latestMarkers.state === 'complete') {
+        decision = { kind: 'refused' };
+        return current;
+      }
+
+      const latestBlock = renderBlock(recognition, read.snapshot, settings, {
+        moment: env.moment,
+        eol: detectEol(current),
+      });
+      const latestApplied = applyBlock(current, latestBlock, insertion);
+
+      if (latestApplied.markers === 'ambiguous' || latestApplied.markers === 'malformed') {
+        decision = { kind: 'refused' };
+        return current;
+      }
+      if (!latestApplied.changed) {
+        decision = { kind: 'unchanged' };
+        return current;
+      }
+
+      decision = {
+        kind: 'written',
+        markers: latestApplied.markers,
+        parse: latestApplied.parse,
+      };
+      return latestApplied.content;
+    });
+
+    if (latest === null) {
+      outcome.reason = 'note-not-found';
+      outcome.notice = notFoundNotice();
+      return outcome;
+    }
+
+    if (!decision || decision.kind === 'refused') {
+      outcome.reason = 'changed-during-write';
+      outcome.notice = changedDuringWriteNotice(recognition.key);
+      return outcome;
+    }
+
+    if (decision.kind === 'unchanged') {
+      outcome.status = 'unchanged';
+      outcome.reason = 'up-to-date';
+      outcome.notice = unchangedNotice(recognition.key, read);
+      return outcome;
+    }
+
     outcome.status = 'written';
     outcome.changed = true;
     const verb = action === 'create' ? 'added hours block to' : 'refreshed hours block in';
-    const skipped = applied.markers === 'none' ? skippedText(applied.parse) : '';
+    const skipped = decision.markers === 'none' ? skippedText(decision.parse) : '';
     outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
     return outcome;
   } catch {

@@ -23,7 +23,15 @@
  *   @property {(path: string) => Promise<string|null>} vault.read
  *     Resolves to the file's text, or null when the file does not exist.
  *   @property {(path: string, data: string) => Promise<void>} vault.write
- *     Replaces the file's content; creates the file when absent.
+ *     Replaces the file's content; creates the file when absent. Used for new
+ *     notes and the snapshot, where there is no prior content to race against.
+ *   @property {(path: string, transform: (data: string) => string|Promise<string>)
+ *     => Promise<string|null>} vault.process
+ *     Atomically rewrites an existing file: reads the latest text, applies
+ *     `transform`, and writes the returned text. Resolves to the new text, or
+ *     null when the file no longer exists. It never creates a file. Used for
+ *     every existing-note write, so a concurrent change is re-checked against
+ *     the latest bytes instead of overwriting them.
  *   @property {(path: string) => Promise<boolean>} vault.exists
  *   @property {(path: string) => Promise<void>} vault.createFolder
  *     Idempotent: creating an existing folder is not an error.

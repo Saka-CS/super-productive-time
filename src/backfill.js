@@ -500,12 +500,19 @@ async function executeBackfill(env, selection) {
           }
 
           const content = await env.vault.read(note.path);
-          if (typeof content !== 'string') throw new Error('note disappeared');
+          if (typeof content !== 'string') {
+            // The note vanished after planning; creating over it would lose
+            // writing we could not see, so it is skipped rather than failed.
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
 
           const block = renderBlock(recognition, snapshot, settings, {
             moment: env.moment,
             eol: detectEol(content),
           });
+          // The outer read decides whether this existing note needs a write.
           const applied = applyBlock(content, block, insertion);
           if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
             periodResult.skipped += 1;
@@ -518,7 +525,40 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          await env.vault.write(note.path, applied.content);
+          // Re-check the note immediately before writing. A refusal or an
+          // already-current note counts as skipped, never as modified.
+          let version = null;
+          const latest = await env.vault.process(note.path, (current) => {
+            const markers = parseMarkers(current);
+            if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+              version = 'skipped';
+              return current;
+            }
+
+            const latestBlock = renderBlock(recognition, snapshot, settings, {
+              moment: env.moment,
+              eol: detectEol(current),
+            });
+            const latestApplied = applyBlock(current, latestBlock, insertion);
+            if (
+              latestApplied.markers === 'ambiguous' ||
+              latestApplied.markers === 'malformed' ||
+              !latestApplied.changed
+            ) {
+              version = 'skipped';
+              return current;
+            }
+
+            version = 'modified';
+            return latestApplied.content;
+          });
+
+          if (latest === null || version !== 'modified') {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+
           periodResult.modified += 1;
           result.modified += 1;
         } catch {
