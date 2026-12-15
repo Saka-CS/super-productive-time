@@ -275,7 +275,7 @@ test('a note with one malformed marker is reported and left byte for byte alone 
   const outcome = await createEngine(env).onNoteCreated(PERIOD_NOTES.daily);
 
   assert.equal(outcome.status, 'skipped');
-  assert.equal(outcome.reason, 'malformed-markers');
+  assert.equal(outcome.reason, 'missing-end-marker');
   assert.equal(outcome.changed, false);
   assert.match(outcome.notice, /markers.*incomplete/);
   assert.deepEqual(writes, []);

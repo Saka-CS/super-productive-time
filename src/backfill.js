@@ -15,7 +15,7 @@
 const { PERIODS, PERIOD_LABELS } = require('./settings.js');
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
-const { markerState, renderBlock, applyBlock } = require('./render.js');
+const { parseMarkers, renderBlock, applyBlock } = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -188,14 +188,15 @@ async function computePlan(env, { write }) {
           continue;
         }
 
-        const markers = markerState(content);
+        const markers = parseMarkers(content);
         if (markers.state === 'complete') {
           note.state = 'skip';
           note.reason = 'already-has-markers';
           row.skip += 1;
-        } else if (markers.state === 'malformed') {
+        } else if (markers.state === 'ambiguous' || markers.state === 'malformed') {
           note.state = 'skip';
-          note.reason = 'malformed-markers';
+          note.reason = markers.reason;
+          note.line = markers.line;
           row.skip += 1;
         } else {
           note.state = 'modify';
@@ -493,6 +494,11 @@ async function executeBackfill(env, selection) {
           if (typeof content !== 'string') throw new Error('note disappeared');
 
           const applied = applyBlock(content, block, insertion);
+          if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
           if (!applied.changed) {
             periodResult.skipped += 1;
             result.skipped += 1;
