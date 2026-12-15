@@ -528,12 +528,19 @@ async function executeBackfill(env, selection) {
           }
 
           const content = await env.vault.read(note.path);
-          if (typeof content !== 'string') throw new Error('note disappeared');
+          if (typeof content !== 'string') {
+            // The note vanished after planning; creating over it would lose
+            // writing we could not see, so it is skipped rather than failed.
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
 
           const block = renderBlock(recognition, snapshot, settings, {
             moment: env.moment,
             eol: detectEol(content),
           });
+          // The outer read decides whether this existing note needs a write.
           const applied = applyBlock(content, block, insertion);
           if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
             periodResult.skipped += 1;
@@ -546,7 +553,40 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          await env.vault.write(note.path, applied.content);
+          // Re-check the note immediately before writing. A refusal or an
+          // already-current note counts as skipped, never as modified.
+          let version = null;
+          const latest = await env.vault.process(note.path, (current) => {
+            const markers = parseMarkers(current);
+            if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+              version = 'skipped';
+              return current;
+            }
+
+            const latestBlock = renderBlock(recognition, snapshot, settings, {
+              moment: env.moment,
+              eol: detectEol(current),
+            });
+            const latestApplied = applyBlock(current, latestBlock, insertion);
+            if (
+              latestApplied.markers === 'ambiguous' ||
+              latestApplied.markers === 'malformed' ||
+              !latestApplied.changed
+            ) {
+              version = 'skipped';
+              return current;
+            }
+
+            version = 'modified';
+            return latestApplied.content;
+          });
+
+          if (latest === null || version !== 'modified') {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+
           periodResult.modified += 1;
           result.modified += 1;
         } catch {
@@ -832,6 +872,18 @@ function ageClause(read) {
     : 'no hours snapshot available';
 }
 
+function unchangedNotice(key, read) {
+  return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
+}
+
+function changedDuringWriteNotice(key) {
+  return `${NOTICE_PREFIX}${key} changed while the hours block was being written; nothing was written.`;
+}
+
+function notFoundNotice() {
+  return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
+}
+
 function reasonText(reason) {
   return REASON_TEXT[reason] || reason || 'unknown reason';
 }
@@ -850,9 +902,7 @@ async function decorateNote(env, path, action, prepared = null) {
     const content = await env.vault.read(path);
     if (typeof content !== 'string') {
       outcome.reason = 'note-not-found';
-      if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
-      }
+      if (action === 'refresh') outcome.notice = notFoundNotice();
       return outcome;
     }
 
@@ -916,11 +966,14 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
+    const insertion = settings.insertion || 'after-frontmatter';
     const block = renderBlock(recognition, read.snapshot, settings, {
       moment: env.moment,
       eol: detectEol(content),
     });
-    const applied = applyBlock(content, block, settings.insertion || 'after-frontmatter');
+    // The outer read decides whether a write is needed at all; a current note
+    // is never handed to the atomic operation.
+    const applied = applyBlock(content, block, insertion);
 
     if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
       outcome.reason = applied.parse.reason;
@@ -931,15 +984,74 @@ async function decorateNote(env, path, action, prepared = null) {
     if (!applied.changed) {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
-      outcome.notice = `${NOTICE_PREFIX}${recognition.key} is already up to date (${ageClause(read)}).`;
+      outcome.notice = unchangedNotice(recognition.key, read);
       return outcome;
     }
 
-    await env.vault.write(path, applied.content);
+    // The note may have changed since the outer read (sync, another command).
+    // Re-parse and re-render from the latest bytes inside the atomic callback,
+    // and return them unchanged whenever the block can no longer be written
+    // safely. `decision` records what really happened so the outcome can never
+    // claim a write the callback did not make.
+    let decision = null;
+    const latest = await env.vault.process(path, (current) => {
+      const latestMarkers = parseMarkers(current);
+      if (latestMarkers.state === 'ambiguous' || latestMarkers.state === 'malformed') {
+        decision = { kind: 'refused' };
+        return current;
+      }
+      // A create never replaces a block that arrived during the write.
+      if (action === 'create' && latestMarkers.state === 'complete') {
+        decision = { kind: 'refused' };
+        return current;
+      }
+
+      const latestBlock = renderBlock(recognition, read.snapshot, settings, {
+        moment: env.moment,
+        eol: detectEol(current),
+      });
+      const latestApplied = applyBlock(current, latestBlock, insertion);
+
+      if (latestApplied.markers === 'ambiguous' || latestApplied.markers === 'malformed') {
+        decision = { kind: 'refused' };
+        return current;
+      }
+      if (!latestApplied.changed) {
+        decision = { kind: 'unchanged' };
+        return current;
+      }
+
+      decision = {
+        kind: 'written',
+        markers: latestApplied.markers,
+        parse: latestApplied.parse,
+      };
+      return latestApplied.content;
+    });
+
+    if (latest === null) {
+      outcome.reason = 'note-not-found';
+      outcome.notice = notFoundNotice();
+      return outcome;
+    }
+
+    if (!decision || decision.kind === 'refused') {
+      outcome.reason = 'changed-during-write';
+      outcome.notice = changedDuringWriteNotice(recognition.key);
+      return outcome;
+    }
+
+    if (decision.kind === 'unchanged') {
+      outcome.status = 'unchanged';
+      outcome.reason = 'up-to-date';
+      outcome.notice = unchangedNotice(recognition.key, read);
+      return outcome;
+    }
+
     outcome.status = 'written';
     outcome.changed = true;
     const verb = action === 'create' ? 'added hours block to' : 'refreshed hours block in';
-    const skipped = applied.markers === 'none' ? skippedText(applied.parse) : '';
+    const skipped = decision.markers === 'none' ? skippedText(decision.parse) : '';
     outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
     return outcome;
   } catch {
@@ -1343,7 +1455,15 @@ __define("engine.js", function (module, exports, __require) {
  *   @property {(path: string) => Promise<string|null>} vault.read
  *     Resolves to the file's text, or null when the file does not exist.
  *   @property {(path: string, data: string) => Promise<void>} vault.write
- *     Replaces the file's content; creates the file when absent.
+ *     Replaces the file's content; creates the file when absent. Used for new
+ *     notes and the snapshot, where there is no prior content to race against.
+ *   @property {(path: string, transform: (data: string) => string|Promise<string>)
+ *     => Promise<string|null>} vault.process
+ *     Atomically rewrites an existing file: reads the latest text, applies
+ *     `transform`, and writes the returned text. Resolves to the new text, or
+ *     null when the file no longer exists. It never creates a file. Used for
+ *     every existing-note write, so a concurrent change is re-checked against
+ *     the latest bytes instead of overwriting them.
  *   @property {(path: string) => Promise<boolean>} vault.exists
  *   @property {(path: string) => Promise<void>} vault.createFolder
  *     Idempotent: creating an existing folder is not an error.
@@ -3415,6 +3535,15 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
           const parent = normalized.split('/').slice(0, -1).join('/');
           if (parent) await ensureFolder(parent);
           await vault.create(normalized, data);
+        },
+
+        // Translation only: normalise the path, require an existing note, and
+        // let Obsidian run the read-transform-write atomically. A note that
+        // vanished resolves to null; this never creates a file.
+        async process(path, transform) {
+          const file = vault.getAbstractFileByPath(normalizePath(path));
+          if (!(file instanceof TFile)) return null;
+          return vault.process(file, transform);
         },
 
         async exists(path) {

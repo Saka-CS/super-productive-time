@@ -314,6 +314,15 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
           await vault.create(normalized, data);
         },
 
+        // Translation only: normalise the path, require an existing note, and
+        // let Obsidian run the read-transform-write atomically. A note that
+        // vanished resolves to null; this never creates a file.
+        async process(path, transform) {
+          const file = vault.getAbstractFileByPath(normalizePath(path));
+          if (!(file instanceof TFile)) return null;
+          return vault.process(file, transform);
+        },
+
         async exists(path) {
           return exists(path);
         },
