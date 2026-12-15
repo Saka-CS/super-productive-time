@@ -84,8 +84,10 @@ creates a note except the backfill, which asks first.
 ### Refresh tracked hours (this note)
 
 Refreshes the hours block in the note you are looking at. If the note is not a
-recognized period note, or already contains an incomplete pair of markers, a Notice
-explains why and nothing is written. Does not create notes.
+recognized period note, or contains duplicate or incomplete markers, a Notice
+explains why and nothing is written. If the note changes while the refresh is
+running, the write is refused rather than overwriting the newer content. Does not
+create notes.
 
 ### Refresh tracked hours (all periods for today)
 
@@ -97,8 +99,9 @@ nothing. Reports how many notes were refreshed and how old the snapshot is, e.g.
 ### Refresh all period notes
 
 Refreshes every recognized period note under the configured period folders. It never
-creates a note and does not report missing ones; it repairs what exists. Reports the
-count and the snapshot age.
+creates a note and does not report missing ones; it repairs what exists. Notes with
+ambiguous or malformed markers are counted as not refreshed and left untouched.
+Reports the count and the snapshot age.
 
 ### Backfill tracked hours
 
@@ -192,6 +195,8 @@ The backfill writes history. It never does so silently:
 - Existing notes **without** a block are modified by inserting the block at the
   configured insertion point; their bytes outside the block are untouched.
 - Notes **with** a block are skipped, so running the backfill twice is harmless.
+- Notes with **ambiguous or malformed** markers are also skipped and counted, so
+  the summary never claims a note it could not safely change.
 - A note that exists but cannot be read is skipped rather than recreated, and a
   note that appears while the backfill runs is never overwritten.
 - Afterwards a Notice reports created, modified and skipped counts and the snapshot
@@ -250,6 +255,16 @@ XDG and snap paths have been exercised on a real machine.
   `<!-- sp-hours:end -->`. Everything outside those markers is preserved byte for byte;
   the acceptance run checks that for creation, in-place refresh, bulk refresh and
   backfill.
+- The markers are a contract, not a substring search. A marker line must be exactly
+  `<!-- sp-hours:start -->` or `<!-- sp-hours:end -->` at column zero; trailing spaces
+  and tabs are allowed and consumed. Marker-shaped text inside YAML frontmatter,
+  fenced code, quotes, indented code, or with text after it is ignored, and the
+  Notice names the first ignored line when it matters.
+- Duplicate or incomplete markers are refused: nothing is written, no pair is chosen
+  and no duplicate is deleted. The Notice names the conflicting line.
+- Existing-note writes go through Obsidian's atomic process operation. A note that
+  changes during a refresh is not overwritten; the refresh is skipped and reported as
+  changed during the write.
 - The only file this plugin writes outside period notes is
   `super-productive-time/snapshot.json`, which lives inside the vault so any sync
   mechanism carries it.
