@@ -7,7 +7,7 @@
 
 const { recognizeNote } = require('./periods.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
-const { renderBlock, applyBlock, parseMarkers } = require('./render.js');
+const { renderBlock, applyBlock, parseMarkers, detectEol } = require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
 
@@ -158,7 +158,10 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
-    const block = renderBlock(recognition, read.snapshot, settings, { moment: env.moment });
+    const block = renderBlock(recognition, read.snapshot, settings, {
+      moment: env.moment,
+      eol: detectEol(content),
+    });
     const applied = applyBlock(content, block, settings.insertion || 'after-frontmatter');
 
     if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
