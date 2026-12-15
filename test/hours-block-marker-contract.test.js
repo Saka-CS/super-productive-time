@@ -531,6 +531,6 @@ test('the configured insertion point is still honoured for a markerless note', a
 
   assert.equal(
     harness.readFile(WEEKLY_NOTE),
-    `${content}\n\n${BLOCK}\n`,
+    `${content}\n\n${BLOCK}`,
   );
 });

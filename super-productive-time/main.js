@@ -43,7 +43,7 @@ __define("backfill.js", function (module, exports, __require) {
 const { PERIODS, PERIOD_LABELS } = __require('./settings.js');
 const periods = __require('./periods.js');
 const snapshotModule = __require('./snapshot.js');
-const { parseMarkers, renderBlock, applyBlock } = __require('./render.js');
+const { parseMarkers, detectEol, renderBlock, applyBlock } = __require('./render.js');
 const { NOTICE_PREFIX } = __require('./decorate.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -369,8 +369,10 @@ function parseNoteDate(moment, key, series, format, recognition) {
   return moment(recognition.startDate, 'YYYY-MM-DD', true);
 }
 
-function contentForCreate(
-  block,
+function contentForCreate({
+  recognition,
+  snapshot,
+  settings,
   mode,
   templateContents,
   insertion,
@@ -379,8 +381,11 @@ function contentForCreate(
   format,
   moment,
   now,
-) {
-  if (mode !== 'template') return `${block}\n`;
+}) {
+  if (mode !== 'template') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
 
   const resolved = applyTemplateTokens(
     templateContents,
@@ -390,7 +395,13 @@ function contentForCreate(
     moment,
     now,
   );
-  if (resolved.trim() === '') return `${block}\n`;
+  if (resolved.trim() === '') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
+
+  const eol = detectEol(templateContents);
+  const block = renderBlock(recognition, snapshot, settings, { moment, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -482,10 +493,6 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          const block = renderBlock(recognition, snapshot, settings, {
-            moment: env.moment,
-          });
-
           if (note.state === 'create') {
             const date = parseNoteDate(
               env.moment,
@@ -494,17 +501,19 @@ async function executeBackfill(env, selection) {
               options.format,
               recognition,
             );
-            const content = contentForCreate(
-              block,
+            const content = contentForCreate({
+              recognition,
+              snapshot,
+              settings,
               mode,
               templateContents,
               insertion,
-              row.period,
+              period: row.period,
               date,
-              options.format,
-              env.moment,
+              format: options.format,
+              moment: env.moment,
               now,
-            );
+            });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
               // The path became occupied after planning; never create over it.
@@ -521,6 +530,10 @@ async function executeBackfill(env, selection) {
           const content = await env.vault.read(note.path);
           if (typeof content !== 'string') throw new Error('note disappeared');
 
+          const block = renderBlock(recognition, snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(content),
+          });
           const applied = applyBlock(content, block, insertion);
           if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
             periodResult.skipped += 1;
@@ -752,7 +765,7 @@ __define("decorate.js", function (module, exports, __require) {
 
 const { recognizeNote } = __require('./periods.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
-const { renderBlock, applyBlock, parseMarkers } = __require('./render.js');
+const { renderBlock, applyBlock, parseMarkers, detectEol } = __require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
 
@@ -903,7 +916,10 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
-    const block = renderBlock(recognition, read.snapshot, settings, { moment: env.moment });
+    const block = renderBlock(recognition, read.snapshot, settings, {
+      moment: env.moment,
+      eol: detectEol(content),
+    });
     const applied = applyBlock(content, block, settings.insertion || 'after-frontmatter');
 
     if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
@@ -2198,6 +2214,43 @@ function trimTrailingSpace(text) {
   return text.replace(/[ \t]+$/, '');
 }
 
+/**
+ * The note's dominant line ending among CRLF, LF and lone CR. A tie, a note
+ * with no line ending and empty content all use LF.
+ */
+function detectEol(content) {
+  const text = typeof content === 'string' ? content : '';
+  let crlf = 0;
+  let lf = 0;
+  let cr = 0;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '\r') {
+      if (text[index + 1] === '\n') {
+        crlf += 1;
+        index += 1;
+      } else {
+        cr += 1;
+      }
+    } else if (char === '\n') {
+      lf += 1;
+    }
+  }
+
+  if (crlf > lf && crlf > cr) return '\r\n';
+  if (cr > lf && cr > crlf) return '\r';
+  return '\n';
+}
+
+function endsWithLineTerminator(text) {
+  return /(?:\r\n|\n|\r)$/.test(text);
+}
+
+function convertEol(text, eol) {
+  return text.replace(/\r\n|\r|\n/g, eol);
+}
+
 function containsMarkerToken(text) {
   return text.includes(MARKERS.start) || text.includes(MARKERS.end);
 }
@@ -2484,19 +2537,19 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   return rows;
 }
 
-function rowTable(labelHeading, rows, settings) {
-  const header = `| ${labelHeading} | Hours |\n| :--- | ---: |`;
+function rowTable(labelHeading, rows, settings, eol = '\n') {
+  const header = `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
   const body = rows.map(
     (row) => `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`,
   );
-  return [header, ...body].join('\n');
+  return [header, ...body].join(eol);
 }
 
-function projectTable(projects, totalMs, settings) {
+function projectTable(projects, totalMs, settings, eol = '\n') {
   const showShare = settings.showShare !== false;
   const header = showShare
-    ? '| Project | Hours | Share |\n| :--- | ---: | ---: |'
-    : '| Project | Hours |\n| :--- | ---: |';
+    ? `| Project | Hours | Share |${eol}| :--- | ---: | ---: |`
+    : `| Project | Hours |${eol}| :--- | ---: |`;
 
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
@@ -2507,11 +2560,11 @@ function projectTable(projects, totalMs, settings) {
     return cells.join('');
   });
 
-  return [header, ...rows].join('\n');
+  return [header, ...rows].join(eol);
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, periodDays, settings, moment }) {
+function renderBody({ period, totals, periodDays, settings, moment, eol = '\n' }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -2523,7 +2576,7 @@ function renderBody({ period, totals, periodDays, settings, moment }) {
 
   if (totals.totalMs <= 0) {
     chunks.push('No tracked time.');
-    return chunks.join('\n\n');
+    return chunks.join(`${eol}${eol}`);
   }
 
   if (sectionEnabled(period, sections, 'total')) {
@@ -2533,22 +2586,23 @@ function renderBody({ period, totals, periodDays, settings, moment }) {
     chunks.push(`**Days worked: ${totals.trackedDays}**`);
   }
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
-    chunks.push(projectTable(totals.projects, totals.totalMs, settings));
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
   }
   if (sectionEnabled(period, sections, 'byWeek')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings));
+    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings, eol));
   }
   if (sectionEnabled(period, sections, 'byMonth')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings));
+    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings, eol));
   }
 
-  return chunks.join('\n\n');
+  return chunks.join(`${eol}${eol}`);
 }
 
 /** The canonical marker-delimited block for a recognition + snapshot. */
 function renderBlock(recognition, snapshot, settings, context = {}) {
+  const eol = context.eol || '\n';
   const totals = periodTotals(
     (snapshot && snapshot.days) || {},
     recognition.days,
@@ -2559,34 +2613,49 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     periodDays: recognition.days,
     settings,
     moment: context.moment,
+    eol,
   });
-  return `${MARKERS.start}\n${body}\n${MARKERS.end}`;
+  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
 }
 
 /** The byte offset after a closed frontmatter, or after the BOM when there is none. */
 function frontmatterEnd(content) {
   const bom = content.startsWith(BOM) ? BOM.length : 0;
-  const rest = content.slice(bom);
-  const match = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(rest);
-  return match ? bom + match.index + match[0].length : bom;
+  const lines = splitLines(content);
+  if (lines.length === 0) return bom;
+
+  const first = lines[0].text.slice(bom);
+  if (trimTrailingSpace(first) !== '---') return bom;
+
+  for (let index = 1; index < lines.length; index += 1) {
+    if (trimTrailingSpace(lines[index].text) === '---') {
+      return lines[index].end;
+    }
+  }
+
+  return bom;
 }
 
-function insertBlock(content, block, insertion = 'after-frontmatter') {
+function insertBlock(content, block, insertion = 'after-frontmatter', eol = detectEol(content)) {
   if (insertion === 'end') {
     // Preserve every original byte: append rather than trimming the tail.
-    if (content.length === 0) return `${block}\n`;
-    const separator = content.endsWith('\n') ? '\n' : '\n\n';
-    return `${content}${separator}${block}\n`;
+    if (content.length === 0) return `${block}${eol}`;
+    if (endsWithLineTerminator(content)) return `${content}${eol}${block}${eol}`;
+    return `${content}${eol}${eol}${block}`;
   }
 
   const split = frontmatterEnd(content);
   let before = content.slice(0, split);
   const after = content.slice(split);
+  const bomOnly = before === BOM;
   // A BOM by itself is not a line; never put a newline between it and the block.
-  if (before.length > 0 && before !== BOM && !before.endsWith('\n')) before += '\n';
+  if (before.length > 0 && !bomOnly && !endsWithLineTerminator(before)) before += eol;
 
-  if (!after) return `${before}${block}\n`;
-  return `${before}${block}\n\n${after}`;
+  if (after) return `${before}${block}${eol}${eol}${after}`;
+  if (content.length === 0) return `${block}${eol}`;
+  if (bomOnly) return `${BOM}${block}`;
+  if (endsWithLineTerminator(content)) return `${before}${block}${eol}`;
+  return `${before}${block}`;
 }
 
 /**
@@ -2594,6 +2663,8 @@ function insertBlock(content, block, insertion = 'after-frontmatter') {
  * @returns {{content: string, changed: boolean, markers: string, parse: object}}
  */
 function applyBlock(content, block, insertion = 'after-frontmatter') {
+  const eol = detectEol(content);
+  const alignedBlock = convertEol(block, eol);
   const parsed = parseMarkers(content);
 
   if (parsed.state === 'ambiguous' || parsed.state === 'malformed') {
@@ -2601,12 +2672,12 @@ function applyBlock(content, block, insertion = 'after-frontmatter') {
   }
 
   if (parsed.state === 'complete') {
-    const next = `${content.slice(0, parsed.spanStart)}${block}${content.slice(parsed.spanEnd)}`;
+    const next = `${content.slice(0, parsed.spanStart)}${alignedBlock}${content.slice(parsed.spanEnd)}`;
     return { content: next, changed: next !== content, markers: 'complete', parse: parsed };
   }
 
   return {
-    content: insertBlock(content, block, insertion),
+    content: insertBlock(content, alignedBlock, insertion, eol),
     changed: true,
     markers: 'none',
     parse: parsed,
@@ -2619,6 +2690,7 @@ module.exports = {
   escapeTitle,
   formatHours,
   parseMarkers,
+  detectEol,
   APPLICABLE_SECTIONS,
   applicableSections,
   periodTotals,

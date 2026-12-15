@@ -15,7 +15,7 @@
 const { PERIODS, PERIOD_LABELS } = require('./settings.js');
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
-const { parseMarkers, renderBlock, applyBlock } = require('./render.js');
+const { parseMarkers, detectEol, renderBlock, applyBlock } = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -341,8 +341,10 @@ function parseNoteDate(moment, key, series, format, recognition) {
   return moment(recognition.startDate, 'YYYY-MM-DD', true);
 }
 
-function contentForCreate(
-  block,
+function contentForCreate({
+  recognition,
+  snapshot,
+  settings,
   mode,
   templateContents,
   insertion,
@@ -351,8 +353,11 @@ function contentForCreate(
   format,
   moment,
   now,
-) {
-  if (mode !== 'template') return `${block}\n`;
+}) {
+  if (mode !== 'template') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
 
   const resolved = applyTemplateTokens(
     templateContents,
@@ -362,7 +367,13 @@ function contentForCreate(
     moment,
     now,
   );
-  if (resolved.trim() === '') return `${block}\n`;
+  if (resolved.trim() === '') {
+    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    return `${block}\n`;
+  }
+
+  const eol = detectEol(templateContents);
+  const block = renderBlock(recognition, snapshot, settings, { moment, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -454,10 +465,6 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          const block = renderBlock(recognition, snapshot, settings, {
-            moment: env.moment,
-          });
-
           if (note.state === 'create') {
             const date = parseNoteDate(
               env.moment,
@@ -466,17 +473,19 @@ async function executeBackfill(env, selection) {
               options.format,
               recognition,
             );
-            const content = contentForCreate(
-              block,
+            const content = contentForCreate({
+              recognition,
+              snapshot,
+              settings,
               mode,
               templateContents,
               insertion,
-              row.period,
+              period: row.period,
               date,
-              options.format,
-              env.moment,
+              format: options.format,
+              moment: env.moment,
               now,
-            );
+            });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
               // The path became occupied after planning; never create over it.
@@ -493,6 +502,10 @@ async function executeBackfill(env, selection) {
           const content = await env.vault.read(note.path);
           if (typeof content !== 'string') throw new Error('note disappeared');
 
+          const block = renderBlock(recognition, snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(content),
+          });
           const applied = applyBlock(content, block, insertion);
           if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
             periodResult.skipped += 1;
