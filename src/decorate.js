@@ -7,7 +7,13 @@
 
 const { recognizeNote } = require('./periods.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
-const { renderBlock, applyBlock, parseMarkers, detectEol } = require('./render.js');
+const {
+  renderBlock,
+  applyBlock,
+  parseMarkers,
+  detectEol,
+  reconcileLatestBlock,
+} = require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
 
@@ -177,12 +183,6 @@ async function decorateNote(env, path, action, prepared = null) {
     // is never handed to the atomic operation.
     const applied = applyBlock(content, block, insertion);
 
-    if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
-      outcome.reason = applied.parse.reason;
-      outcome.notice = markerNotice(applied.parse);
-      return outcome;
-    }
-
     if (!applied.changed) {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
@@ -197,38 +197,17 @@ async function decorateNote(env, path, action, prepared = null) {
     // claim a write the callback did not make.
     let decision = null;
     const latest = await env.vault.process(path, (current) => {
-      const latestMarkers = parseMarkers(current);
-      if (latestMarkers.state === 'ambiguous' || latestMarkers.state === 'malformed') {
-        decision = { kind: 'refused' };
-        return current;
-      }
-      // A create never replaces a block that arrived during the write.
-      if (action === 'create' && latestMarkers.state === 'complete') {
-        decision = { kind: 'refused' };
-        return current;
-      }
-
-      const latestBlock = renderBlock(recognition, read.snapshot, settings, {
-        moment: env.moment,
-        eol: detectEol(current),
+      const reconciled = reconcileLatestBlock(current, {
+        insertion,
+        refuseComplete: action === 'create',
+        render: (latestContent) =>
+          renderBlock(recognition, read.snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(latestContent),
+          }),
       });
-      const latestApplied = applyBlock(current, latestBlock, insertion);
-
-      if (latestApplied.markers === 'ambiguous' || latestApplied.markers === 'malformed') {
-        decision = { kind: 'refused' };
-        return current;
-      }
-      if (!latestApplied.changed) {
-        decision = { kind: 'unchanged' };
-        return current;
-      }
-
-      decision = {
-        kind: 'written',
-        markers: latestApplied.markers,
-        parse: latestApplied.parse,
-      };
-      return latestApplied.content;
+      decision = reconciled.decision;
+      return reconciled.content;
     });
 
     if (latest === null) {

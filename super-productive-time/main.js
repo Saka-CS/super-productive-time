@@ -43,7 +43,13 @@ __define("backfill.js", function (module, exports, __require) {
 const { PERIODS, PERIOD_LABELS } = __require('./settings.js');
 const periods = __require('./periods.js');
 const snapshotModule = __require('./snapshot.js');
-const { parseMarkers, detectEol, renderBlock, applyBlock } = __require('./render.js');
+const {
+  parseMarkers,
+  detectEol,
+  renderBlock,
+  applyBlock,
+  reconcileLatestBlock,
+} = __require('./render.js');
 const { NOTICE_PREFIX } = __require('./decorate.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -224,7 +230,6 @@ async function computePlan(env, { write }) {
         } else if (markers.state === 'ambiguous' || markers.state === 'malformed') {
           note.state = 'skip';
           note.reason = markers.reason;
-          note.line = markers.line;
           row.skip += 1;
         } else {
           note.state = 'modify';
@@ -541,12 +546,9 @@ async function executeBackfill(env, selection) {
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
+          // applyBlock leaves ambiguous/malformed content unchanged, so the
+          // changed check covers both refusal and an already-current note.
           const applied = applyBlock(content, block, insertion);
-          if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
-            periodResult.skipped += 1;
-            result.skipped += 1;
-            continue;
-          }
           if (!applied.changed) {
             periodResult.skipped += 1;
             result.skipped += 1;
@@ -555,33 +557,21 @@ async function executeBackfill(env, selection) {
 
           // Re-check the note immediately before writing. A refusal or an
           // already-current note counts as skipped, never as modified.
-          let version = null;
+          let decision = null;
           const latest = await env.vault.process(note.path, (current) => {
-            const markers = parseMarkers(current);
-            if (markers.state === 'ambiguous' || markers.state === 'malformed') {
-              version = 'skipped';
-              return current;
-            }
-
-            const latestBlock = renderBlock(recognition, snapshot, settings, {
-              moment: env.moment,
-              eol: detectEol(current),
+            const reconciled = reconcileLatestBlock(current, {
+              insertion,
+              render: (latestContent) =>
+                renderBlock(recognition, snapshot, settings, {
+                  moment: env.moment,
+                  eol: detectEol(latestContent),
+                }),
             });
-            const latestApplied = applyBlock(current, latestBlock, insertion);
-            if (
-              latestApplied.markers === 'ambiguous' ||
-              latestApplied.markers === 'malformed' ||
-              !latestApplied.changed
-            ) {
-              version = 'skipped';
-              return current;
-            }
-
-            version = 'modified';
-            return latestApplied.content;
+            decision = reconciled.decision;
+            return reconciled.content;
           });
 
-          if (latest === null || version !== 'modified') {
+          if (latest === null || !decision || decision.kind !== 'written') {
             periodResult.skipped += 1;
             result.skipped += 1;
             continue;
@@ -805,7 +795,13 @@ __define("decorate.js", function (module, exports, __require) {
 
 const { recognizeNote } = __require('./periods.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
-const { renderBlock, applyBlock, parseMarkers, detectEol } = __require('./render.js');
+const {
+  renderBlock,
+  applyBlock,
+  parseMarkers,
+  detectEol,
+  reconcileLatestBlock,
+} = __require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
 
@@ -975,12 +971,6 @@ async function decorateNote(env, path, action, prepared = null) {
     // is never handed to the atomic operation.
     const applied = applyBlock(content, block, insertion);
 
-    if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
-      outcome.reason = applied.parse.reason;
-      outcome.notice = markerNotice(applied.parse);
-      return outcome;
-    }
-
     if (!applied.changed) {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
@@ -995,38 +985,17 @@ async function decorateNote(env, path, action, prepared = null) {
     // claim a write the callback did not make.
     let decision = null;
     const latest = await env.vault.process(path, (current) => {
-      const latestMarkers = parseMarkers(current);
-      if (latestMarkers.state === 'ambiguous' || latestMarkers.state === 'malformed') {
-        decision = { kind: 'refused' };
-        return current;
-      }
-      // A create never replaces a block that arrived during the write.
-      if (action === 'create' && latestMarkers.state === 'complete') {
-        decision = { kind: 'refused' };
-        return current;
-      }
-
-      const latestBlock = renderBlock(recognition, read.snapshot, settings, {
-        moment: env.moment,
-        eol: detectEol(current),
+      const reconciled = reconcileLatestBlock(current, {
+        insertion,
+        refuseComplete: action === 'create',
+        render: (latestContent) =>
+          renderBlock(recognition, read.snapshot, settings, {
+            moment: env.moment,
+            eol: detectEol(latestContent),
+          }),
       });
-      const latestApplied = applyBlock(current, latestBlock, insertion);
-
-      if (latestApplied.markers === 'ambiguous' || latestApplied.markers === 'malformed') {
-        decision = { kind: 'refused' };
-        return current;
-      }
-      if (!latestApplied.changed) {
-        decision = { kind: 'unchanged' };
-        return current;
-      }
-
-      decision = {
-        kind: 'written',
-        markers: latestApplied.markers,
-        parse: latestApplied.parse,
-      };
-      return latestApplied.content;
+      decision = reconciled.decision;
+      return reconciled.content;
     });
 
     if (latest === null) {
@@ -2375,9 +2344,14 @@ function containsMarkerToken(text) {
   return text.includes(MARKERS.start) || text.includes(MARKERS.end);
 }
 
+function stripBom(text) {
+  return text.startsWith(BOM) ? text.slice(BOM.length) : text;
+}
+
 function skippedRegion(text) {
-  if (/^[ \t]*>/.test(text)) return 'quote';
-  if (/^[ \t]+/.test(text)) return 'indentation';
+  const line = stripBom(text);
+  if (/^[ \t]*>/.test(line)) return 'quote';
+  if (/^[ \t]+/.test(line)) return 'indentation';
   return 'trailing text';
 }
 
@@ -2403,6 +2377,25 @@ function closesFence(text, fence) {
 }
 
 /**
+ * The single frontmatter-closing rule. YAML frontmatter opens on the first
+ * line at column zero after an optional BOM and closes only on another `---`
+ * line at column zero; `...` is not an Obsidian frontmatter terminator.
+ * Returns `{opened, close}` where `close` is the closing line index or -1.
+ */
+function frontmatterBounds(lines, bom) {
+  if (lines.length === 0) return { opened: false, close: -1 };
+  if (trimTrailingSpace(lines[0].text.slice(bom)) !== '---') {
+    return { opened: false, close: -1 };
+  }
+  for (let index = 1; index < lines.length; index += 1) {
+    if (trimTrailingSpace(lines[index].text) === '---') {
+      return { opened: true, close: index };
+    }
+  }
+  return { opened: true, close: -1 };
+}
+
+/**
  * Locates the hours block.
  *
  * States are `none`, `complete`, `ambiguous` and `malformed`. Ambiguous means
@@ -2425,6 +2418,11 @@ function parseMarkers(content) {
 
   const at = (index) => (index === 0 ? lines[index].text.slice(bom) : lines[index].text);
 
+  // One BOM-aware frontmatter rule shared with `frontmatterEnd`: frontmatter
+  // opens on the first line at column zero and closes only on another `---`
+  // line; `...` is not an Obsidian frontmatter terminator.
+  const frontmatter = frontmatterBounds(lines, bom);
+
   const done = (state, extra = {}) => ({
     state,
     reason: null,
@@ -2438,44 +2436,33 @@ function parseMarkers(content) {
     ...extra,
   });
 
-  // YAML frontmatter opens on the first line at column zero and closes only on
-  // another `---` line; `...` is not an Obsidian frontmatter terminator.
-  let frontmatterClose = -1;
-  if (lines.length > 0 && trimTrailingSpace(at(0)) === '---') {
-    for (let index = 1; index < lines.length; index += 1) {
-      if (trimTrailingSpace(lines[index].text) === '---') {
-        frontmatterClose = index;
-        break;
-      }
-    }
-
-    if (frontmatterClose === -1) {
+  if (frontmatter.opened) {
+    if (frontmatter.close === -1) {
       for (let index = 0; index < lines.length; index += 1) {
-        if (containsMarkerToken(lines[index].text)) {
+        if (containsMarkerToken(at(index))) {
           skipped.push({ line: index + 1, region: 'frontmatter' });
         }
       }
       return done('malformed', { reason: 'unclosed-frontmatter', line: 1 });
     }
 
-    for (let index = 0; index <= frontmatterClose; index += 1) {
-      if (containsMarkerToken(lines[index].text)) {
+    for (let index = 0; index <= frontmatter.close; index += 1) {
+      if (containsMarkerToken(at(index))) {
         skipped.push({ line: index + 1, region: 'frontmatter' });
       }
     }
   }
 
-  const bodyStart = frontmatterClose >= 0 ? frontmatterClose + 1 : 0;
+  const bodyStart = frontmatter.opened ? frontmatter.close + 1 : 0;
   let fence = null;
 
   for (let index = bodyStart; index < lines.length; index += 1) {
-    const raw = lines[index].text;
     const candidate = at(index);
 
     if (fence) {
       if (closesFence(candidate, fence)) {
         fence = null;
-      } else if (containsMarkerToken(raw)) {
+      } else if (containsMarkerToken(candidate)) {
         skipped.push({ line: index + 1, region: 'fence' });
       }
       continue;
@@ -2483,6 +2470,11 @@ function parseMarkers(content) {
 
     const opened = openingFence(candidate);
     if (opened) {
+      // Marker-shaped text on the fence opener line is still inside the fence
+      // and must be reported like any other skipped fence line.
+      if (containsMarkerToken(candidate)) {
+        skipped.push({ line: index + 1, region: 'fence' });
+      }
       fence = opened;
       continue;
     }
@@ -2496,18 +2488,22 @@ function parseMarkers(content) {
       ends.push({ line: index + 1, index });
       continue;
     }
-    if (containsMarkerToken(raw)) {
-      skipped.push({ line: index + 1, region: skippedRegion(raw) });
+    if (containsMarkerToken(candidate)) {
+      skipped.push({ line: index + 1, region: skippedRegion(candidate) });
     }
   }
 
   // Count every marker before deciding. A second start or end is never made
   // to look like the only pair.
   if (starts.length > 1 || ends.length > 1) {
-    const multipleStart = starts.length > 1;
+    // The first conflicting line is the earlier of the first duplicate start
+    // and the first duplicate end, which also covers nesting.
+    const secondStart = starts.length > 1 ? starts[1].line : Infinity;
+    const secondEnd = ends.length > 1 ? ends[1].line : Infinity;
+    const multipleStart = secondStart < secondEnd;
     return done('ambiguous', {
       reason: 'ambiguous-markers',
-      line: multipleStart ? starts[1].line : ends[1].line,
+      line: multipleStart ? secondStart : secondEnd,
       ambiguity: multipleStart ? 'multiple-start' : 'multiple-end',
     });
   }
@@ -2742,18 +2738,9 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
 function frontmatterEnd(content) {
   const bom = content.startsWith(BOM) ? BOM.length : 0;
   const lines = splitLines(content);
-  if (lines.length === 0) return bom;
-
-  const first = lines[0].text.slice(bom);
-  if (trimTrailingSpace(first) !== '---') return bom;
-
-  for (let index = 1; index < lines.length; index += 1) {
-    if (trimTrailingSpace(lines[index].text) === '---') {
-      return lines[index].end;
-    }
-  }
-
-  return bom;
+  const frontmatter = frontmatterBounds(lines, bom);
+  if (!frontmatter.opened || frontmatter.close === -1) return bom;
+  return lines[frontmatter.close].end;
 }
 
 function insertBlock(content, block, insertion = 'after-frontmatter', eol = detectEol(content)) {
@@ -2804,6 +2791,45 @@ function applyBlock(content, block, insertion = 'after-frontmatter') {
   };
 }
 
+/**
+ * Re-applies a rendered block to the latest note bytes inside an atomic write.
+ *
+ * Decorate and backfill share this exact decision shape so a change to the
+ * marker contract (re-parse, re-render with the latest line ending, replace or
+ * insert, refuse or no-op) lives in one place while each caller keeps its own
+ * outcome and Notice semantics.
+ *
+ * @param {string} current latest note content inside the atomic callback
+ * @param {object} options
+ * @param {(content: string) => string} options.render renders the block for latest content
+ * @param {string} options.insertion insertion point for a markerless note
+ * @param {boolean} [options.refuseComplete] refuse a complete block that arrived during the write
+ * @returns {{content: string, decision: {kind: string, markers?: string, parse?: object}}}
+ */
+function reconcileLatestBlock(current, { render, insertion, refuseComplete = false }) {
+  const markers = parseMarkers(current);
+  if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+    return { content: current, decision: { kind: 'refused' } };
+  }
+  // A create never replaces a block that arrived during the write.
+  if (refuseComplete && markers.state === 'complete') {
+    return { content: current, decision: { kind: 'refused' } };
+  }
+
+  const applied = applyBlock(current, render(current), insertion);
+  if (!applied.changed) {
+    return { content: current, decision: { kind: 'unchanged' } };
+  }
+  return {
+    content: applied.content,
+    decision: {
+      kind: 'written',
+      markers: applied.markers,
+      parse: applied.parse,
+    },
+  };
+}
+
 module.exports = {
   MARKERS,
   MS_PER_HOUR,
@@ -2817,6 +2843,7 @@ module.exports = {
   renderBlock,
   insertBlock,
   applyBlock,
+  reconcileLatestBlock,
 };
 });
 

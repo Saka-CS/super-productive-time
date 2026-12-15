@@ -48,6 +48,13 @@ const BLOCK = `<!-- sp-hours:start -->
 | Draw A Box | 1.50 h | 100% |
 <!-- sp-hours:end -->`;
 
+function withEol(block, eol) {
+  return block.replace(/\n/g, eol);
+}
+
+const BLOCK_CRLF = withEol(BLOCK, '\r\n');
+const BLOCK_CR = withEol(BLOCK, '\r');
+
 function makeEnv(content, options = {}) {
   const created = createEnv({
     now: NOW,
@@ -100,6 +107,24 @@ async function assertInserted(content, expected, noticePattern) {
   return harness;
 }
 
+async function assertRoundTrip(content, expected, options = {}) {
+  const settings = createDefaultSettings();
+  settings.insertion = options.insertion || 'after-frontmatter';
+  const harness = makeEnv(content, { settings });
+
+  const first = await harness.engine.refreshNote(WEEKLY_NOTE);
+  assert.equal(first.status, 'written');
+  assert.equal(first.changed, true);
+  assert.equal(harness.readFile(WEEKLY_NOTE), expected);
+  if (options.checkFirst) options.checkFirst(first);
+
+  const second = await harness.engine.refreshNote(WEEKLY_NOTE);
+  assert.equal(second.status, 'unchanged', 'the second run must be a no-op');
+  assert.equal(second.changed, false);
+  assert.equal(harness.readFile(WEEKLY_NOTE), expected, 'the second run must produce zero diff');
+  return harness;
+}
+
 // ---------------------------------------------------------------------------
 // Refusals: ambiguous, malformed and unclosed frontmatter
 // ---------------------------------------------------------------------------
@@ -134,6 +159,13 @@ const REFUSALS = [
     notice: /more than one start marker/,
   },
   {
+    name: 'an end duplicate before a start duplicate names the earlier end line',
+    content: [START, END, END, START, ''].join('\n'),
+    reason: 'ambiguous-markers',
+    line: 3,
+    notice: /more than one end marker/,
+  },
+  {
     name: 'a start marker with no end marker is malformed',
     content: ['Intro.', '', START, 'stale numbers', ''].join('\n'),
     reason: 'missing-end-marker',
@@ -157,6 +189,13 @@ const REFUSALS = [
   {
     name: 'an unclosed frontmatter block is refused at line one',
     content: ['---', 'tags: journal', '', START, 'stale', ''].join('\n'),
+    reason: 'unclosed-frontmatter',
+    line: 1,
+    notice: /frontmatter.*not closed/,
+  },
+  {
+    name: '... does not terminate Obsidian frontmatter so the block stays unclosed',
+    content: ['---', 'tags: journal', '...', '', START, 'stale', END, ''].join('\n'),
     reason: 'unclosed-frontmatter',
     line: 1,
     notice: /frontmatter.*not closed/,
@@ -239,6 +278,38 @@ const IGNORED = [
       return `${frontmatter}${BLOCK}\n\n${content.slice(frontmatter.length)}`;
     },
   },
+  {
+    name: 'a quoted marker after a BOM is classified as a quote',
+    body: [`${BOM}> ${START}`, `> ${END}`, ''],
+    line: 1,
+    notice: /inside a quote/,
+    expected: (content) => `${BOM}${BLOCK}\n\n${content.slice(1)}`,
+  },
+  {
+    name: 'an indented marker after a BOM is classified as indentation',
+    body: [`${BOM}    ${START}`, `    ${END}`, ''],
+    line: 1,
+    notice: /indented as code/,
+    expected: (content) => `${BOM}${BLOCK}\n\n${content.slice(1)}`,
+  },
+  {
+    name: 'a marker on a backtick fence opener line is ignored and reported',
+    body: ['Intro.', '', `\`\`\` ${START}`, 'sample', '```', '', 'Outro.', ''],
+    line: 3,
+    notice: /fenced code block/,
+  },
+  {
+    name: 'a marker on a tilde fence opener line is ignored and reported',
+    body: ['Intro.', '', `~~~ ${START}`, 'sample', '~~~', '', 'Outro.', ''],
+    line: 3,
+    notice: /fenced code block/,
+  },
+  {
+    name: 'a backtick fence info string containing a backtick is not a fence',
+    body: ['Intro.', '', '```not`a fence', `${START} extra`, `${END} extra`, ''],
+    line: 4,
+    notice: /text on the marker line/,
+  },
 ];
 
 for (const fixture of IGNORED) {
@@ -247,6 +318,178 @@ for (const fixture of IGNORED) {
     const expected = fixture.expected ? fixture.expected(content) : `${BLOCK}\n\n${content}`;
     const harness = await assertInserted(content, expected, new RegExp(`line ${fixture.line}`));
     assert.match(harness.outcome.notice, fixture.notice);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Preservation fixtures: every outside byte kept, and a second run is a no-op
+// ---------------------------------------------------------------------------
+
+const ROUND_TRIPS = [
+  {
+    name: 'BOM plus frontmatter keeps the BOM first and inserts the block after the frontmatter',
+    content: BOM + ['---', 'tags: journal', '---', '# Week 51', ''].join('\n'),
+    expected:
+      BOM + ['---', 'tags: journal', '---', BLOCK, '', '# Week 51', ''].join('\n'),
+    check: (after) => assert.equal(after[0], BOM, 'the BOM stays at byte zero'),
+  },
+  {
+    name: 'BOM without frontmatter keeps the BOM first and inserts the block after it',
+    content: BOM + '# Week 51\n',
+    expected: BOM + `${BLOCK}\n\n# Week 51\n`,
+    check: (after) => {
+      assert.equal(after[0], BOM, 'the BOM stays at byte zero');
+      assert.ok(after.startsWith(`${BOM}${START}`), 'no newline is placed before the block');
+    },
+  },
+  {
+    name: 'BOM plus CRLF frontmatter is detected and receives a CRLF block after it',
+    content: BOM + ['---', 'tags: journal', '---', '# Week 51', ''].join('\r\n'),
+    expected:
+      BOM +
+      `---\r\ntags: journal\r\n---\r\n${BLOCK_CRLF}\r\n\r\n# Week 51\r\n`,
+    check: (after) => assert.equal(after[0], BOM),
+  },
+  {
+    name: 'BOM plus lone-CR frontmatter is detected and receives a CR block after it',
+    content: BOM + ['---', 'tags: journal', '---', 'Body.', ''].join('\r'),
+    expected: BOM + `---\rtags: journal\r---\r${BLOCK_CR}\r\rBody.\r`,
+    check: (after) => assert.equal(after[0], BOM),
+  },
+  {
+    name: 'a CRLF note receives a CRLF block and CRLF separators',
+    content: ['# Week 51', '', 'Journal line.', ''].join('\r\n'),
+    expected: `${BLOCK_CRLF}\r\n\r\n# Week 51\r\n\r\nJournal line.\r\n`,
+  },
+  {
+    name: 'a mixed-ending note uses its CRLF majority without changing surrounding lines',
+    content: '# Week 51\r\n\r\nJournal line.\n\r\nOutro.\r\n',
+    expected: `${BLOCK_CRLF}\r\n\r\n# Week 51\r\n\r\nJournal line.\n\r\nOutro.\r\n`,
+  },
+  {
+    name: 'a mixed-ending note uses its LF majority without changing surrounding lines',
+    content: '# Week 51\n\nJournal line.\r\nOutro.\n',
+    expected: `${BLOCK}\n\n# Week 51\n\nJournal line.\r\nOutro.\n`,
+  },
+  {
+    name: 'a mixed-ending note uses its lone-CR majority without changing surrounding lines',
+    content: '# Week 51\r\rJournal line.\nOutro.\r',
+    expected: `${BLOCK_CR}\r\r# Week 51\r\rJournal line.\nOutro.\r`,
+  },
+  {
+    name: 'a CRLF and LF tie uses LF for generated text and keeps the mixed bytes',
+    content: '# Week 51\r\nJournal line.\n',
+    expected: `${BLOCK}\n\n# Week 51\r\nJournal line.\n`,
+  },
+  {
+    name: 'a lone-CR and CRLF tie uses LF for generated text and keeps the mixed bytes',
+    content: 'Line one\r\nLine two\r',
+    expected: `${BLOCK}\n\nLine one\r\nLine two\r`,
+  },
+  {
+    name: 'a single-line note without a line ending uses LF and keeps its absent trailing newline',
+    content: 'Just one line without newline',
+    expected: `${BLOCK}\n\nJust one line without newline`,
+  },
+  {
+    name: 'an empty note receives an LF block',
+    content: '',
+    expected: `${BLOCK}\n`,
+  },
+  {
+    name: 'end insertion of a trailing-newline note uses LF separators and keeps its final newline',
+    content: '# Week 51\n\nJournal line.\n',
+    insertion: 'end',
+    expected: `# Week 51\n\nJournal line.\n\n${BLOCK}\n`,
+  },
+  {
+    name: 'end insertion of a note without a trailing newline keeps that absence',
+    content: '# Week 51\n\nLast line without newline',
+    insertion: 'end',
+    expected: `# Week 51\n\nLast line without newline\n\n${BLOCK}`,
+  },
+  {
+    name: 'a frontmatter-only note without a trailing newline keeps that absence after insertion',
+    content: '---\ntags: journal\n---',
+    expected: `---\ntags: journal\n---\n${BLOCK}`,
+  },
+  {
+    name: 'replacement in a note without a trailing newline keeps that absence',
+    content: `Intro.\n\n${START}\nstale numbers\n${END}`,
+    expected: `Intro.\n\n${BLOCK}`,
+  },
+  {
+    name: 'replacement in a CRLF note keeps every surrounding byte and the CRLF block',
+    content: `---\r\ntags: journal\r\n---\r\nIntro.\r\n\r\n${START}\r\nstale numbers\r\n${END}\r\n\r\nOutro.\r\n`,
+    expected: `---\r\ntags: journal\r\n---\r\nIntro.\r\n\r\n${BLOCK_CRLF}\r\n\r\nOutro.\r\n`,
+  },
+  {
+    name: 'replacement in a mixed note uses the dominant ending and preserves the mixed surroundings',
+    content: `Intro.\n${START}\r\nstale numbers\r\n${END}\nOutro.\r\n`,
+    expected: `Intro.\n${BLOCK_CRLF}\nOutro.\r\n`,
+  },
+  {
+    name: 'replacement in a BOM note with CRLF keeps the BOM first and the CRLF block',
+    content: BOM + `---\r\ntags: journal\r\n---\r\n${START}\r\nstale numbers\r\n${END}\r\n`,
+    expected: BOM + `---\r\ntags: journal\r\n---\r\n${BLOCK_CRLF}\r\n`,
+    check: (after) => assert.equal(after[0], BOM),
+  },
+  {
+    name: 'a valid pair plus a fenced sample refreshes only the real block and stays silent',
+    content: [
+      '---',
+      'tags: journal',
+      '---',
+      'Intro.',
+      '',
+      START,
+      'stale numbers',
+      END,
+      '',
+      '```',
+      START,
+      'sample',
+      END,
+      '```',
+      '',
+      'Outro.',
+      '',
+    ].join('\n'),
+    expected: [
+      '---',
+      'tags: journal',
+      '---',
+      'Intro.',
+      '',
+      BLOCK,
+      '',
+      '```',
+      START,
+      'sample',
+      END,
+      '```',
+      '',
+      'Outro.',
+      '',
+    ].join('\n'),
+    checkFirst: (first) => assert.doesNotMatch(first.notice, /Marker-shaped text/),
+  },
+  {
+    name: 'a backtick fence info string with a backtick is not a fence so the markers after it are real',
+    content: ['Intro.', '', '```not`a real fence', START, 'stale numbers', END, '', 'Outro.', ''].join(
+      '\n',
+    ),
+    expected: ['Intro.', '', '```not`a real fence', BLOCK, '', 'Outro.', ''].join('\n'),
+  },
+];
+
+for (const fixture of ROUND_TRIPS) {
+  test(fixture.name, async () => {
+    const harness = await assertRoundTrip(fixture.content, fixture.expected, {
+      insertion: fixture.insertion,
+      checkFirst: fixture.checkFirst,
+    });
+    if (fixture.check) fixture.check(harness.readFile(WEEKLY_NOTE));
   });
 }
 
@@ -315,54 +558,6 @@ test('the whole marker lines are replaced, consuming trailing spaces and tabs', 
   assert.equal(harness.outcome.status, 'written');
   assert.equal(harness.readFile(WEEKLY_NOTE), expected);
   assert.doesNotMatch(harness.readFile(WEEKLY_NOTE), /stale numbers/);
-});
-
-test('a valid pair plus a fenced sample refreshes only the real block and stays silent', async () => {
-  const content = [
-    '---',
-    'tags: journal',
-    '---',
-    'Intro.',
-    '',
-    START,
-    'stale numbers',
-    END,
-    '',
-    '```',
-    START,
-    'sample',
-    END,
-    '```',
-    '',
-    'Outro.',
-    '',
-  ].join('\n');
-  const expected = [
-    '---',
-    'tags: journal',
-    '---',
-    'Intro.',
-    '',
-    BLOCK,
-    '',
-    '```',
-    START,
-    'sample',
-    END,
-    '```',
-    '',
-    'Outro.',
-    '',
-  ].join('\n');
-
-  const harness = await refresh(content);
-
-  assert.equal(harness.outcome.status, 'written');
-  assert.equal(harness.readFile(WEEKLY_NOTE), expected);
-  assert.doesNotMatch(harness.outcome.notice, /Marker-shaped text/);
-
-  const second = await harness.engine.refreshNote(WEEKLY_NOTE);
-  assert.equal(second.status, 'unchanged');
 });
 
 test('a complete block that is already current is unchanged and writes nothing', async () => {
