@@ -13,6 +13,7 @@ const MARKERS = {
   end: '<!-- sp-hours:end -->',
 };
 
+const BOM = '\uFEFF';
 const MS_PER_HOUR = 60 * 60 * 1000;
 
 function escapeTitle(title) {
@@ -31,12 +32,214 @@ function decimalsOf(settings) {
     : 2;
 }
 
-function markerState(content) {
-  const start = content.indexOf(MARKERS.start);
-  const end = content.indexOf(MARKERS.end);
-  if (start === -1 && end === -1) return { state: 'none' };
-  if (start === -1 || end === -1 || end < start) return { state: 'malformed' };
-  return { state: 'complete', start, end: end + MARKERS.end.length };
+// ---------------------------------------------------------------------------
+// The strict hours-block locator
+// ---------------------------------------------------------------------------
+//
+// A marker is a contract, not a substring guess. The note is read as lines; an
+// optional BOM, a closed YAML frontmatter block and fenced code are skipped,
+// and a marker line is accepted only when it is exactly the token at column
+// zero after trailing spaces and tabs. Every marker line is counted, so a
+// duplicate or a nested pair can never be silently ignored.
+
+/** Splits content into lines, keeping the byte offsets of text and terminators. */
+function splitLines(content) {
+  const lines = [];
+  let cursor = 0;
+
+  while (cursor < content.length) {
+    const start = cursor;
+    let textEnd = cursor;
+    while (textEnd < content.length && content[textEnd] !== '\n' && content[textEnd] !== '\r') {
+      textEnd += 1;
+    }
+
+    let end = textEnd;
+    if (end < content.length) {
+      if (content[end] === '\r' && content[end + 1] === '\n') end += 2;
+      else end += 1;
+    }
+
+    lines.push({ start, textEnd, end, text: content.slice(start, textEnd) });
+    cursor = end;
+  }
+
+  return lines;
+}
+
+function trimTrailingSpace(text) {
+  return text.replace(/[ \t]+$/, '');
+}
+
+function containsMarkerToken(text) {
+  return text.includes(MARKERS.start) || text.includes(MARKERS.end);
+}
+
+function skippedRegion(text) {
+  if (/^[ \t]*>/.test(text)) return 'quote';
+  if (/^[ \t]+/.test(text)) return 'indentation';
+  return 'trailing text';
+}
+
+/** A backtick/tilde run of three or more, indented at most three spaces. */
+function openingFence(text) {
+  const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(text);
+  if (!match) return null;
+
+  const run = match[2];
+  const info = match[3];
+  // A backtick fence info string containing a backtick is not a fence.
+  if (run[0] === '`' && info.includes('`')) return null;
+
+  return { char: run[0], length: run.length };
+}
+
+/** A closing run matches the opener's character and is at least as long. */
+function closesFence(text, fence) {
+  const match = /^( {0,3})(`{3,}|~{3,})[ \t]*$/.exec(text);
+  return Boolean(
+    match && match[2][0] === fence.char && match[2].length >= fence.length,
+  );
+}
+
+/**
+ * Locates the hours block.
+ *
+ * States are `none`, `complete`, `ambiguous` and `malformed`. Ambiguous means
+ * more than one start or end marker; malformed means one side only, reversed
+ * order, or unclosed frontmatter. `skipped` records marker-shaped lines that
+ * were not accepted, with their 1-based line number and region.
+ *
+ * @returns {{state: string, reason: string|null, line: number|null,
+ *   starts: number[], ends: number[], spanStart: number|null,
+ *   spanEnd: number|null, ambiguity: string|null,
+ *   skipped: {line: number, region: string}[]}}
+ */
+function parseMarkers(content) {
+  const text = typeof content === 'string' ? content : '';
+  const bom = text.startsWith(BOM) ? BOM.length : 0;
+  const lines = splitLines(text);
+  const skipped = [];
+  const starts = [];
+  const ends = [];
+
+  const at = (index) => (index === 0 ? lines[index].text.slice(bom) : lines[index].text);
+
+  const done = (state, extra = {}) => ({
+    state,
+    reason: null,
+    line: null,
+    starts: starts.map((entry) => entry.line),
+    ends: ends.map((entry) => entry.line),
+    spanStart: null,
+    spanEnd: null,
+    ambiguity: null,
+    skipped,
+    ...extra,
+  });
+
+  // YAML frontmatter opens on the first line at column zero and closes only on
+  // another `---` line; `...` is not an Obsidian frontmatter terminator.
+  let frontmatterClose = -1;
+  if (lines.length > 0 && trimTrailingSpace(at(0)) === '---') {
+    for (let index = 1; index < lines.length; index += 1) {
+      if (trimTrailingSpace(lines[index].text) === '---') {
+        frontmatterClose = index;
+        break;
+      }
+    }
+
+    if (frontmatterClose === -1) {
+      for (let index = 0; index < lines.length; index += 1) {
+        if (containsMarkerToken(lines[index].text)) {
+          skipped.push({ line: index + 1, region: 'frontmatter' });
+        }
+      }
+      return done('malformed', { reason: 'unclosed-frontmatter', line: 1 });
+    }
+
+    for (let index = 0; index <= frontmatterClose; index += 1) {
+      if (containsMarkerToken(lines[index].text)) {
+        skipped.push({ line: index + 1, region: 'frontmatter' });
+      }
+    }
+  }
+
+  const bodyStart = frontmatterClose >= 0 ? frontmatterClose + 1 : 0;
+  let fence = null;
+
+  for (let index = bodyStart; index < lines.length; index += 1) {
+    const raw = lines[index].text;
+    const candidate = at(index);
+
+    if (fence) {
+      if (closesFence(candidate, fence)) {
+        fence = null;
+      } else if (containsMarkerToken(raw)) {
+        skipped.push({ line: index + 1, region: 'fence' });
+      }
+      continue;
+    }
+
+    const opened = openingFence(candidate);
+    if (opened) {
+      fence = opened;
+      continue;
+    }
+
+    const trimmed = trimTrailingSpace(candidate);
+    if (trimmed === MARKERS.start) {
+      starts.push({ line: index + 1, index });
+      continue;
+    }
+    if (trimmed === MARKERS.end) {
+      ends.push({ line: index + 1, index });
+      continue;
+    }
+    if (containsMarkerToken(raw)) {
+      skipped.push({ line: index + 1, region: skippedRegion(raw) });
+    }
+  }
+
+  // Count every marker before deciding. A second start or end is never made
+  // to look like the only pair.
+  if (starts.length > 1 || ends.length > 1) {
+    const multipleStart = starts.length > 1;
+    return done('ambiguous', {
+      reason: 'ambiguous-markers',
+      line: multipleStart ? starts[1].line : ends[1].line,
+      ambiguity: multipleStart ? 'multiple-start' : 'multiple-end',
+    });
+  }
+
+  if (starts.length === 1 && ends.length === 1) {
+    if (starts[0].line < ends[0].line) {
+      const startLine = lines[starts[0].index];
+      const endLine = lines[ends[0].index];
+      // The span starts at the first character after the BOM but otherwise at
+      // the start of the marker line, and ends after the end marker's text,
+      // consuming its trailing spaces and tabs but not its terminator.
+      const spanStart = startLine.start + (starts[0].index === 0 ? bom : 0);
+      return done('complete', {
+        line: starts[0].line,
+        spanStart,
+        spanEnd: endLine.textEnd,
+      });
+    }
+    return done('malformed', {
+      reason: 'reversed-markers',
+      line: ends[0].line,
+    });
+  }
+
+  if (starts.length === 1) {
+    return done('malformed', { reason: 'missing-end-marker', line: starts[0].line });
+  }
+  if (ends.length === 1) {
+    return done('malformed', { reason: 'missing-start-marker', line: ends[0].line });
+  }
+
+  return done('none');
 }
 
 /** Totals for one period, taken only from snapshot days inside the period. */
@@ -233,9 +436,12 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
   return `${MARKERS.start}\n${body}\n${MARKERS.end}`;
 }
 
+/** The byte offset after a closed frontmatter, or after the BOM when there is none. */
 function frontmatterEnd(content) {
-  const match = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
-  return match ? match.index + match[0].length : 0;
+  const bom = content.startsWith(BOM) ? BOM.length : 0;
+  const rest = content.slice(bom);
+  const match = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(rest);
+  return match ? bom + match.index + match[0].length : bom;
 }
 
 function insertBlock(content, block, insertion = 'after-frontmatter') {
@@ -249,7 +455,8 @@ function insertBlock(content, block, insertion = 'after-frontmatter') {
   const split = frontmatterEnd(content);
   let before = content.slice(0, split);
   const after = content.slice(split);
-  if (before.length > 0 && !before.endsWith('\n')) before += '\n';
+  // A BOM by itself is not a line; never put a newline between it and the block.
+  if (before.length > 0 && before !== BOM && !before.endsWith('\n')) before += '\n';
 
   if (!after) return `${before}${block}\n`;
   return `${before}${block}\n\n${after}`;
@@ -257,18 +464,26 @@ function insertBlock(content, block, insertion = 'after-frontmatter') {
 
 /**
  * Applies a rendered block to note content.
- * @returns {{content: string, changed: boolean, markers: string}}
+ * @returns {{content: string, changed: boolean, markers: string, parse: object}}
  */
 function applyBlock(content, block, insertion = 'after-frontmatter') {
-  const state = markerState(content);
-  if (state.state === 'malformed') {
-    return { content, changed: false, markers: 'malformed' };
+  const parsed = parseMarkers(content);
+
+  if (parsed.state === 'ambiguous' || parsed.state === 'malformed') {
+    return { content, changed: false, markers: parsed.state, parse: parsed };
   }
-  if (state.state === 'complete') {
-    const next = `${content.slice(0, state.start)}${block}${content.slice(state.end)}`;
-    return { content: next, changed: next !== content, markers: 'complete' };
+
+  if (parsed.state === 'complete') {
+    const next = `${content.slice(0, parsed.spanStart)}${block}${content.slice(parsed.spanEnd)}`;
+    return { content: next, changed: next !== content, markers: 'complete', parse: parsed };
   }
-  return { content: insertBlock(content, block, insertion), changed: true, markers: 'none' };
+
+  return {
+    content: insertBlock(content, block, insertion),
+    changed: true,
+    markers: 'none',
+    parse: parsed,
+  };
 }
 
 module.exports = {
@@ -276,7 +491,7 @@ module.exports = {
   MS_PER_HOUR,
   escapeTitle,
   formatHours,
-  markerState,
+  parseMarkers,
   APPLICABLE_SECTIONS,
   applicableSections,
   periodTotals,
