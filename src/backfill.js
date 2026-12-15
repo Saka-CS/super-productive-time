@@ -15,7 +15,13 @@
 const { PERIODS, PERIOD_LABELS } = require('./settings.js');
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
-const { parseMarkers, detectEol, renderBlock, applyBlock } = require('./render.js');
+const {
+  parseMarkers,
+  detectEol,
+  renderBlock,
+  applyBlock,
+  reconcileLatestBlock,
+} = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -196,7 +202,6 @@ async function computePlan(env, { write }) {
         } else if (markers.state === 'ambiguous' || markers.state === 'malformed') {
           note.state = 'skip';
           note.reason = markers.reason;
-          note.line = markers.line;
           row.skip += 1;
         } else {
           note.state = 'modify';
@@ -513,12 +518,9 @@ async function executeBackfill(env, selection) {
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
+          // applyBlock leaves ambiguous/malformed content unchanged, so the
+          // changed check covers both refusal and an already-current note.
           const applied = applyBlock(content, block, insertion);
-          if (applied.markers === 'ambiguous' || applied.markers === 'malformed') {
-            periodResult.skipped += 1;
-            result.skipped += 1;
-            continue;
-          }
           if (!applied.changed) {
             periodResult.skipped += 1;
             result.skipped += 1;
@@ -527,33 +529,21 @@ async function executeBackfill(env, selection) {
 
           // Re-check the note immediately before writing. A refusal or an
           // already-current note counts as skipped, never as modified.
-          let version = null;
+          let decision = null;
           const latest = await env.vault.process(note.path, (current) => {
-            const markers = parseMarkers(current);
-            if (markers.state === 'ambiguous' || markers.state === 'malformed') {
-              version = 'skipped';
-              return current;
-            }
-
-            const latestBlock = renderBlock(recognition, snapshot, settings, {
-              moment: env.moment,
-              eol: detectEol(current),
+            const reconciled = reconcileLatestBlock(current, {
+              insertion,
+              render: (latestContent) =>
+                renderBlock(recognition, snapshot, settings, {
+                  moment: env.moment,
+                  eol: detectEol(latestContent),
+                }),
             });
-            const latestApplied = applyBlock(current, latestBlock, insertion);
-            if (
-              latestApplied.markers === 'ambiguous' ||
-              latestApplied.markers === 'malformed' ||
-              !latestApplied.changed
-            ) {
-              version = 'skipped';
-              return current;
-            }
-
-            version = 'modified';
-            return latestApplied.content;
+            decision = reconciled.decision;
+            return reconciled.content;
           });
 
-          if (latest === null || version !== 'modified') {
+          if (latest === null || !decision || decision.kind !== 'written') {
             periodResult.skipped += 1;
             result.skipped += 1;
             continue;
