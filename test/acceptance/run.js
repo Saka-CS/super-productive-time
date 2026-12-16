@@ -1154,6 +1154,7 @@ async function scenarioH(runRoot) {
   });
 }
 
+// ---------------------------------------------------------------------------
 // Scenario I — actionable marker and snapshot notices
 // ---------------------------------------------------------------------------
 
@@ -1296,7 +1297,7 @@ async function scenarioI(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario I — actionable settings status panel
+// Scenario J — actionable settings status panel
 // ---------------------------------------------------------------------------
 
 async function panelText(tab) {
@@ -1305,8 +1306,8 @@ async function panelText(tab) {
   return settingsText(tab.containerEl);
 }
 
-async function scenarioI(runRoot) {
-  group('Scenario I — actionable settings status panel');
+async function scenarioJ(runRoot) {
+  group('Scenario J — actionable settings status panel');
 
   const cpOptions = fixture.calendarPlusOptions();
   cpOptions.weekly.folder = '';
@@ -1318,7 +1319,7 @@ async function scenarioI(runRoot) {
     template: '',
   };
 
-  const ctx = await setup({ runRoot, label: 'i-status-panel', cpOptions });
+  const ctx = await setup({ runRoot, label: 'j-status-panel', cpOptions });
   ctx.plugin.settings.periods.monthly.enabled = false;
   const tab = ctx.plugin.settingTabs[0];
 
@@ -1469,10 +1470,10 @@ async function scenarioI(runRoot) {
     ]) {
       assert.equal(text.includes(code), false, `the panel leaked ${code}`);
     }
-    facts.scenarioI = { panel: 'no raw reason codes' };
+    facts.scenarioJ = { panel: 'no raw reason codes' };
   });
 
-  const mobile = await setup({ runRoot, label: 'i-status-panel-mobile', desktop: false });
+  const mobile = await setup({ runRoot, label: 'j-status-panel-mobile', desktop: false });
   await check('on mobile the backup row stays as specified', async () => {
     const text = await panelText(mobile.plugin.settingTabs[0]);
     assert.ok(
@@ -1505,6 +1506,7 @@ async function main() {
     await scenarioG(runRoot);
     await scenarioH(runRoot);
     await scenarioI(runRoot);
+    await scenarioJ(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
@@ -1558,6 +1560,9 @@ async function main() {
   }
   if (facts.scenarioI) {
     console.log(`Repairs:  ${facts.scenarioI.markerCases} marker refusals stay actionable`);
+  }
+  if (facts.scenarioJ) {
+    console.log(`Panel:    ${facts.scenarioJ.panel}`);
   }
   console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
   console.log(
