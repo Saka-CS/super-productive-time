@@ -7,12 +7,27 @@ const { createEngine, SNAPSHOT_PATH } = require('../src/engine.js');
 const {
   createEnv,
   weeklyOnlyConfig,
+  fivePeriodConfig,
   backup,
   task,
 } = require('./helpers.js');
 
 const WEEKLY_NOTE = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';
+const DAILY_FOLDER = '99 - Meta/01 - Periodic Notes/Daily';
+const DAILY_NOTE = `${DAILY_FOLDER}/2026-12-15.md`;
 const NOW = '2026-12-14T10:00:00+03:00';
+
+/** The triggering vault: Daily enabled with no folder, every other period off. */
+function dailyWithoutFolder({ dailyEnabled = true } = {}) {
+  return {
+    daily: { enabled: dailyEnabled, format: 'YYYY-MM-DD', folder: '', template: '' },
+    weekly: { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' },
+    monthly: { enabled: false, format: 'YYYY-MM', folder: '', template: '' },
+    quarterly: { enabled: false, format: 'YYYY-[Q]Q', folder: '', template: '' },
+    yearly: { enabled: false, format: 'YYYY', folder: '', template: '' },
+    secondDaily: { enabled: false, format: 'YYYY-MM-DD', folder: '', template: '' },
+  };
+}
 
 const ONE_AND_A_HALF_HOURS = `<!-- sp-hours:start -->
 ## Tracked hours
@@ -251,4 +266,220 @@ test('incomplete markers are reported and never overwritten', async () => {
   assert.match(outcome.notice, /markers.*incomplete/);
   assert.deepEqual(writes, []);
   assert.equal(readFile(WEEKLY_NOTE), content);
+});
+
+test('the triggering case names the missing Daily folder in Calendar Plus', async () => {
+  const content = '# 2026-12-15\n';
+  const { env, writes, readFile } = createEnv({
+    now: NOW,
+    cp: dailyWithoutFolder(),
+    files: { [DAILY_NOTE]: content },
+  });
+
+  const outcome = await createEngine(env).refreshNote(DAILY_NOTE);
+
+  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note: no Daily folder is set in " +
+      'Calendar Plus. Set the Daily folder in Calendar Plus settings; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+  assert.equal(readFile(DAILY_NOTE), content);
+});
+
+test('an inferred period disabled in Calendar Plus names that period and its setting', async () => {
+  const { env, writes } = createEnv({
+    now: NOW,
+    cp: dailyWithoutFolder({ dailyEnabled: false }),
+    files: { [DAILY_NOTE]: '# 2026-12-15\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote(DAILY_NOTE);
+
+  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note: Daily is disabled in " +
+      'Calendar Plus. Enable Daily in Calendar Plus settings; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('an inferred period switched off in this plugin points at this plugin settings', async () => {
+  const cp = dailyWithoutFolder();
+  cp.daily.folder = DAILY_FOLDER;
+  const settings = require('../src/settings.js').createDefaultSettings();
+  settings.periods.daily.enabled = false;
+  const { env, writes } = createEnv({
+    now: NOW,
+    cp,
+    settings,
+    files: { [DAILY_NOTE]: '# 2026-12-15\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote(DAILY_NOTE);
+
+  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note: Daily is switched off in " +
+      'Super Productive Time. Turn Daily back on in Super Productive Time settings; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('a note whose period kind cannot be inferred gets the generic period guidance', async () => {
+  const { env, writes } = createEnv({
+    now: NOW,
+    cp: dailyWithoutFolder(),
+    files: { 'Journal/entry.md': 'A journal entry.\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote('Journal/entry.md');
+
+  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note because no periodic notes are " +
+      "ready in Calendar Plus. Enable the periods you use and set their Daily, Weekly, " +
+      'Monthly, Quarterly and Yearly folders in Calendar Plus settings, and check they are on ' +
+      'in Super Productive Time settings; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('a basename matching several period kinds falls back to the generic message', async () => {
+  const cp = dailyWithoutFolder();
+  cp.daily.format = 'YYYY-MM';
+  cp.monthly.format = 'YYYY-MM';
+  const { env } = createEnv({
+    now: NOW,
+    cp,
+    files: { 'Journal/2026-12.md': 'A note.\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote('Journal/2026-12.md');
+
+  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note because no periodic notes are " +
+      "ready in Calendar Plus. Enable the periods you use and set their Daily, Weekly, " +
+      'Monthly, Quarterly and Yearly folders in Calendar Plus settings, and check they are on ' +
+      'in Super Productive Time settings; nothing was written.',
+  );
+});
+
+test('a note outside the folders names the inferred period folder when unambiguous', async () => {
+  const cp = fivePeriodConfig();
+  cp.daily.folder = '';
+  const { env, writes } = createEnv({
+    now: NOW,
+    cp,
+    files: { [DAILY_NOTE]: 'A daily note.\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote(DAILY_NOTE);
+
+  assert.equal(outcome.reason, 'not-in-period-folder');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
+      'Daily folder. Move it into the Daily folder or change the Daily folder in Calendar Plus ' +
+      'settings; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('a note outside the folders with an unknown period kind stays generic', async () => {
+  const { env } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    files: { 'Journal/notes.md': 'Notes.\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote('Journal/notes.md');
+
+  assert.equal(outcome.reason, 'not-in-period-folder');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
+      'periodic-notes folder. Move it into a configured folder or set its folder in Calendar ' +
+      'Plus settings; nothing was written.',
+  );
+});
+
+test('a wrong title in one series names that series filename format', async () => {
+  const { env, writes } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    files: { [`${DAILY_FOLDER}/2026-12-14-extra.md`]: 'Bad title.\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote(`${DAILY_FOLDER}/2026-12-14-extra.md`);
+
+  assert.equal(outcome.reason, 'title-does-not-match-format');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+      'Daily filename format (YYYY-MM-DD). Rename the note to match that format or change the ' +
+      'format in Calendar Plus settings; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('a wrong title inside several series folders stays generic', async () => {
+  const cp = fivePeriodConfig();
+  cp.monthly.folder = DAILY_FOLDER;
+  const path = `${DAILY_FOLDER}/not-a-date.md`;
+  const { env } = createEnv({ now: NOW, cp, files: { [path]: 'Bad title.\n' } });
+
+  const outcome = await createEngine(env).refreshNote(path);
+
+  assert.equal(outcome.reason, 'title-does-not-match-format');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+      'configured filename format. Rename the note to match the format or change it in ' +
+      'Calendar Plus settings; nothing was written.',
+  );
+});
+
+test('missing Calendar Plus uses the catalog cause, install hint, and consequence', async () => {
+  const { env, writes } = createEnv({
+    now: NOW,
+    cp: null,
+    files: { [WEEKLY_NOTE]: '# Week 51\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  assert.equal(outcome.reason, 'calendar-plus-missing');
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: this note isn\'t a periodic note: Calendar Plus is not installed ' +
+      'or enabled. Install and enable Calendar Plus, then reload Obsidian; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('a non-Markdown note is explained with a way forward and nothing written', async () => {
+  const { env, writes, readFile } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    files: { 'Journal/2026-12-14.txt': 'Plain text.\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote('Journal/2026-12-14.txt');
+
+  assert.equal(outcome.reason, 'not-a-markdown-note');
+  assert.equal(
+    outcome.notice,
+    "Super Productive Time: this note isn't a periodic note because it isn't a Markdown (.md) " +
+      'file. Open a Markdown note and try again; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+  assert.equal(readFile('Journal/2026-12-14.txt'), 'Plain text.\n');
 });

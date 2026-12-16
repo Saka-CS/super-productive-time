@@ -109,6 +109,9 @@
  * ---------------------------------------------------------------------------
  *
  * `recognizeNote(path)`  the period a note belongs to, or why it is not one.
+ *                        A refusal may carry an internal `diagnostics` object
+ *                        with the inferred period kind/series and, for a wrong
+ *                        title, the expected format. It changes no outcome.
  * `periodStatus()`       every period series with its configured state.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,

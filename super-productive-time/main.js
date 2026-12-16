@@ -794,6 +794,7 @@ __define("decorate.js", function (module, exports, __require) {
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = __require('./periods.js');
+const { recognitionText } = __require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
 const {
   renderBlock,
@@ -804,14 +805,6 @@ const {
 } = __require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
-
-const REASON_TEXT = {
-  'calendar-plus-missing': 'Calendar Plus is not installed or enabled',
-  'no-configured-period': 'no period is configured in Calendar Plus',
-  'not-in-period-folder': 'it is not inside a configured period folder',
-  'title-does-not-match-format': 'its title does not match the configured period format',
-  'not-a-markdown-note': 'it is not a Markdown note',
-};
 
 const SKIPPED_REGION_TEXT = {
   frontmatter: 'inside YAML frontmatter',
@@ -880,10 +873,6 @@ function notFoundNotice() {
   return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
 }
 
-function reasonText(reason) {
-  return REASON_TEXT[reason] || reason || 'unknown reason';
-}
-
 /**
  * @param {'create'|'refresh'} action
  * @param {{read: object, capability: object|null, build: object|null}|null} prepared
@@ -925,9 +914,7 @@ async function decorateNote(env, path, action, prepared = null) {
     if (!recognition.recognized) {
       outcome.reason = recognition.reason;
       if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}this note is not a recognised period note: ${reasonText(
-          recognition.reason,
-        )}; nothing was written.`;
+        outcome.notice = `${NOTICE_PREFIX}${recognitionText(recognition)}`;
       }
       return outcome;
     }
@@ -1033,8 +1020,223 @@ async function decorateNote(env, path, action, prepared = null) {
 
 module.exports = {
   NOTICE_PREFIX,
-  REASON_TEXT,
   decorateNote,
+};
+});
+
+__define("diagnosis.js", function (module, exports, __require) {
+'use strict';
+
+// The shared diagnosis catalog.
+//
+// Every user-facing diagnostic sentence is built here so one cause cannot drift
+// into different wording on different surfaces. The keys are the stable reason
+// codes the engine and the adapter already return; the values are plain
+// functions of the period label, because the same cause reads differently for
+// Daily, Second daily, Weekly, Monthly, Quarterly and Yearly.
+//
+// The catalog is internal: it is not exported from the engine and it is not a
+// public API. Surfaces ask it for a cause and a hint, then add their own
+// consequence (`nothing was written`, `the note was left unchanged`, ...).
+//
+// A missing mapping must never expose a raw reason code. `describeReason`
+// therefore falls back to the unknown row from the spec.
+
+/** The short label a period or series is named by in a sentence. */
+const PERIOD_LABELS = {
+  daily: 'Daily',
+  secondDaily: 'Second daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+/** The standard closing sentence for an unexpected failure. */
+const UNEXPECTED_FAILURE = 'Try again; if this keeps happening, report this message.';
+
+/** The same sentence, named for surfaces that simply need a retry hint. */
+const RETRY_REPORT = UNEXPECTED_FAILURE;
+
+/** Why no note can be recognised when no period series is ready. */
+const NO_PERIODS_READY = 'no periodic notes are ready in Calendar Plus';
+
+/** The generic remediation for a note whose period kind cannot be inferred. */
+const CONFIGURE_PERIODS =
+  'Enable the periods you use and set their Daily, Weekly, Monthly, Quarterly and Yearly ' +
+  'folders in Calendar Plus settings, and check they are on in Super Productive Time settings.';
+
+/**
+ * Cause and hint per stable reason code. `label` is the series or kind label
+ * already chosen by the caller (for example `Daily` or `Second daily`).
+ *
+ * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
+ */
+const REASONS = {
+  'calendar-plus-missing': () => ({
+    cause: 'Calendar Plus is not installed or enabled',
+    hint: 'Install and enable Calendar Plus, then reload Obsidian.',
+  }),
+  'disabled-in-calendar-plus': ({ label }) => ({
+    cause: `${label} is disabled in Calendar Plus`,
+    hint: `Enable ${label} in Calendar Plus settings.`,
+  }),
+  'empty-folder': ({ label }) => ({
+    cause: `no ${label} folder is set in Calendar Plus`,
+    hint: `Set the ${label} folder in Calendar Plus settings.`,
+  }),
+  'same-folder-as-daily': () => ({
+    cause: 'Second daily uses the same folder as Daily',
+    hint: 'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
+  }),
+  'disabled-in-settings': ({ label }) => ({
+    cause: `${label} is switched off in Super Productive Time`,
+    hint: `Turn ${label} back on in Super Productive Time settings.`,
+  }),
+  'empty-format': ({ label }) => ({
+    cause: `no ${label} filename format is set in Calendar Plus`,
+    hint: `Set a filename format for ${label} in Calendar Plus settings.`,
+  }),
+  'not-configured': ({ label }) => ({
+    cause: `${label} is not configured`,
+    hint: `Choose a folder for ${label} in Calendar Plus settings.`,
+  }),
+};
+
+/** The unknown row: a reason with no prose never leaks its raw code. */
+function unknownReason({ label }) {
+  return {
+    cause: `${label} is not configured as expected`,
+    hint: 'Check the period in Calendar Plus settings and in Super Productive Time settings.',
+  };
+}
+
+/**
+ * Cause and hint for a reason code. Unknown codes use the generic row.
+ *
+ * @param {string|null} reason
+ * @param {{period?: string, series?: string, label?: string}} [context]
+ * @returns {{cause: string, hint: string}}
+ */
+function describeReason(reason, context = {}) {
+  const label =
+    context.label ||
+    PERIOD_LABELS[context.series] ||
+    PERIOD_LABELS[context.period] ||
+    'the period';
+  const build = REASONS[reason] || unknownReason;
+  return build({ label });
+}
+
+/** The generic cause and hint for a note whose period kind cannot be inferred. */
+function noPeriodsReady() {
+  return { cause: NO_PERIODS_READY, hint: CONFIGURE_PERIODS };
+}
+
+/** `hint` loses its final full stop so it can be joined to a consequence. */
+function withoutFullStop(text) {
+  return String(text).replace(/\.$/, '');
+}
+
+/**
+ * Joins a cause and hint to a surface-specific consequence, matching the
+ * message contract: cause, then fix, then what happened to the vault.
+ *
+ * @param {{cause: string, hint: string}} parts
+ * @param {string} consequence without a final full stop
+ */
+function withConsequence(parts, consequence) {
+  return `${parts.cause}. ${withoutFullStop(parts.hint)}; ${consequence}.`;
+}
+
+/**
+ * The sentence a person sees when a single note is not recognised. The caller
+ * adds the `Super Productive Time: ` prefix.
+ *
+ * @param {{reason: string|null, diagnostics?: object|null}} recognition
+ * @returns {string}
+ */
+function recognitionText(recognition) {
+  const diagnostics = recognition.diagnostics || {};
+  const kindLabel = PERIOD_LABELS[diagnostics.period];
+  const seriesLabel = PERIOD_LABELS[diagnostics.series];
+  const written = 'nothing was written';
+
+  switch (recognition.reason) {
+    case 'calendar-plus-missing':
+      return `this note isn't a periodic note: ${withConsequence(
+        describeReason('calendar-plus-missing'),
+        written,
+      )}`;
+
+    case 'not-a-markdown-note':
+      return (
+        "this note isn't a periodic note because it isn't a Markdown (.md) file. " +
+        `Open a Markdown note and try again; ${written}.`
+      );
+
+    case 'no-configured-period': {
+      if (seriesLabel && diagnostics.reason) {
+        return `this note isn't a periodic note: ${withConsequence(
+          describeReason(diagnostics.reason, { series: diagnostics.series }),
+          written,
+        )}`;
+      }
+      return `this note isn't a periodic note because ${withConsequence(
+        noPeriodsReady(),
+        written,
+      )}`;
+    }
+
+    case 'not-in-period-folder':
+      if (kindLabel) {
+        return (
+          `this note isn't a periodic note: it isn't inside a configured ${kindLabel} folder. ` +
+          `Move it into the ${kindLabel} folder or change the ${kindLabel} folder in ` +
+          `Calendar Plus settings; ${written}.`
+        );
+      }
+      return (
+        "this note isn't a periodic note: it isn't inside a configured periodic-notes folder. " +
+        `Move it into a configured folder or set its folder in Calendar Plus settings; ${written}.`
+      );
+
+    case 'title-does-not-match-format':
+      if (seriesLabel && diagnostics.format) {
+        return (
+          `this note isn't a periodic note: its title doesn't match the ${seriesLabel} ` +
+          `filename format (${diagnostics.format}). Rename the note to match that format or ` +
+          `change the format in Calendar Plus settings; ${written}.`
+        );
+      }
+      return (
+        "this note isn't a periodic note: its title doesn't match the configured filename " +
+        `format. Rename the note to match the format or change it in Calendar Plus settings; ` +
+        `${written}.`
+      );
+
+    default:
+      return `this note isn't a periodic note: ${withConsequence(
+        describeReason(recognition.reason, {
+          period: diagnostics.period,
+          series: diagnostics.series,
+        }),
+        written,
+      )}`;
+  }
+}
+
+module.exports = {
+  PERIOD_LABELS,
+  RETRY_REPORT,
+  UNEXPECTED_FAILURE,
+  NO_PERIODS_READY,
+  CONFIGURE_PERIODS,
+  REASONS,
+  describeReason,
+  noPeriodsReady,
+  withConsequence,
+  recognitionText,
 };
 });
 
@@ -1510,6 +1712,9 @@ __define("engine.js", function (module, exports, __require) {
  * ---------------------------------------------------------------------------
  *
  * `recognizeNote(path)`  the period a note belongs to, or why it is not one.
+ *                        A refusal may carry an internal `diagnostics` object
+ *                        with the inferred period kind/series and, for a wrong
+ *                        title, the expected format. It changes no outcome.
  * `periodStatus()`       every period series with its configured state.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
@@ -1818,7 +2023,7 @@ function resolvePeriods(cpOptions, settings) {
     const period = periodOfSeries(series);
     const format = raw && typeof raw.format === 'string' ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
-    const entry = { series, period, format, folder };
+    const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled === true) };
 
     let reason = null;
     if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
@@ -1834,6 +2039,86 @@ function resolvePeriods(cpOptions, settings) {
   }
 
   return { configured, unconfigured };
+}
+
+/**
+ * Every series Calendar Plus knows about, in series order, with its configured
+ * state. Type inference needs the series that are *not* usable too: a note may
+ * match the Daily format while the Daily folder is missing.
+ */
+function seriesEntries(cpOptions, settings) {
+  if (!cpOptions || typeof cpOptions !== 'object') return [];
+  const { configured, unconfigured } = resolvePeriods(cpOptions, settings);
+  const bySeries = new Map();
+  for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
+  for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
+  return SERIES.map((series) => bySeries.get(series)).filter(Boolean);
+}
+
+/** Whether a basename round-trips through one series' configured format. */
+function matchesFormat(moment, entry, key) {
+  if (!entry.format) return false;
+  const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+  return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
+}
+
+/**
+ * Matches a note's basename against every Calendar Plus series' filename
+ * format, using the same effective-format and weekly-format rules recognition
+ * uses. `secondDaily` collapses into the `daily` period kind.
+ *
+ * @returns {{key: string, matches: object[], kinds: string[]}}
+ */
+function inferFromFormat(env, cpOptions, path) {
+  const key = basenameOf(path).replace(/\.md$/i, '');
+  const matches = seriesEntries(cpOptions, env.settings()).filter((entry) =>
+    matchesFormat(env.moment, entry, key),
+  );
+  const kinds = [];
+  for (const entry of matches) {
+    if (!kinds.includes(entry.period)) kinds.push(entry.period);
+  }
+  return { key, matches, kinds };
+}
+
+/**
+ * Diagnosis for a note whose period is not ready. Exactly one matching kind is
+ * specific enough to name; zero or several fall back to the generic message.
+ * The chosen series is the first enabled one in series order, so a second daily
+ * series never masks a working daily series.
+ */
+function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
+  const inferred = inferFromFormat(env, cpOptions, path);
+  if (inferred.kinds.length !== 1) return null;
+
+  const kind = inferred.kinds[0];
+  const candidates = inferred.matches.filter((entry) => entry.period === kind);
+  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  return {
+    period: kind,
+    series: chosen.series,
+    format: chosen.format || null,
+    reason: chosen.reason || 'not-configured',
+  };
+}
+
+/** Diagnosis for a note outside every configured folder, when unambiguous. */
+function outsideFolderDiagnostics(env, cpOptions, path) {
+  const inferred = inferFromFormat(env, cpOptions, path);
+  if (inferred.kinds.length !== 1) return null;
+
+  const kind = inferred.kinds[0];
+  const candidates = inferred.matches.filter((entry) => entry.period === kind);
+  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  return { period: kind, series: chosen.series };
+}
+
+/** Diagnosis for a note inside exactly one series' folder but with a wrong title. */
+function titleFormatDiagnostics(candidates) {
+  if (candidates.length !== 1) return null;
+  const [entry] = candidates;
+  if (!entry.format) return null;
+  return { period: entry.period, series: entry.series, format: entry.format };
 }
 
 /** Status of every period series, for reporting and the settings panel. */
@@ -1912,7 +2197,12 @@ function recognizeNote(env, path) {
 
   const { configured } = resolvePeriods(cpOptions, env.settings());
   if (configured.length === 0) {
-    return { recognized: false, reason: 'no-configured-period' };
+    const diagnostics = noConfiguredPeriodDiagnostics(env, cpOptions, normalized);
+    return {
+      recognized: false,
+      reason: 'no-configured-period',
+      ...(diagnostics ? { diagnostics } : {}),
+    };
   }
 
   const key = basenameOf(normalized).replace(/\.md$/i, '');
@@ -1921,7 +2211,12 @@ function recognizeNote(env, path) {
     .sort((a, b) => b.folder.length - a.folder.length || SERIES.indexOf(a.series) - SERIES.indexOf(b.series));
 
   if (candidates.length === 0) {
-    return { recognized: false, reason: 'not-in-period-folder' };
+    const diagnostics = outsideFolderDiagnostics(env, cpOptions, normalized);
+    return {
+      recognized: false,
+      reason: 'not-in-period-folder',
+      ...(diagnostics ? { diagnostics } : {}),
+    };
   }
 
   const moment = env.moment;
@@ -1946,7 +2241,12 @@ function recognizeNote(env, path) {
     };
   }
 
-  return { recognized: false, reason: 'title-does-not-match-format' };
+  const titleDiagnostics = titleFormatDiagnostics(candidates);
+  return {
+    recognized: false,
+    reason: 'title-does-not-match-format',
+    ...(titleDiagnostics ? { diagnostics: titleDiagnostics } : {}),
+  };
 }
 
 module.exports = {
@@ -1959,6 +2259,8 @@ module.exports = {
   effectiveFormat,
   parsePeriodKey,
   resolvePeriods,
+  seriesEntries,
+  inferFromFormat,
   periodStatus,
   recognizeNote,
 };

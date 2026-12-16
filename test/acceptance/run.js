@@ -193,7 +193,7 @@ function buttonOf(setting, text) {
  * Builds one vault, installs the plugin the way a person installs it, and loads
  * the real adapter with the Obsidian stub.
  */
-async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes = {} }) {
+async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes = {}, cpOptions = null }) {
   const root = path.join(runRoot, label);
   paths.assertDisposableRoot(root);
   const guard = paths.createWriteGuard([root]);
@@ -239,10 +239,11 @@ async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes
   const backupName = fixture.BACKUP_NAMES[backup];
   gfs.writeFileSync(path.join(backupsDir, backupName), fixture.backupText(backupObject), 'utf8');
 
+  const liveCalendarPlus = cpOptions || fixture.calendarPlusOptions();
   const harness = createObsidian({
     vaultRoot,
     fakeHome,
-    cpOptions: fixture.calendarPlusOptions(),
+    cpOptions: liveCalendarPlus,
     desktop,
     fs: gfs,
   });
@@ -276,7 +277,7 @@ async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes
     mdFiles: (folder) => markdownUnder(vaultRoot, folder),
     periodPath: (period, key = KEYS[period]) => `${FOLDER[period]}/${key}.md`,
     command: (id) => plugin.commands.find((command) => command.id === id),
-    calendarPlusOptions: fixture.calendarPlusOptions(),
+    calendarPlusOptions: liveCalendarPlus,
     addBackup(variant) {
       const name = fixture.BACKUP_NAMES[variant];
       const build = fixture.BACKUP_BUILDERS[variant];
@@ -886,6 +887,157 @@ async function scenarioF(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario G — actionable recognition notices
+// ---------------------------------------------------------------------------
+
+/** The triggering vault: Daily enabled with no folder, every other period off. */
+function recognitionCalendarPlus() {
+  return {
+    daily: { enabled: true, format: 'YYYY-MM-DD', folder: '', template: '' },
+    weekly: { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' },
+    monthly: { enabled: false, format: 'YYYY-MM', folder: '', template: '' },
+    quarterly: { enabled: false, format: 'YYYY-[Q]Q', folder: '', template: '' },
+    yearly: { enabled: false, format: 'YYYY', folder: '', template: '' },
+    secondDaily: { enabled: false, format: 'YYYY-MM-DD', folder: '', template: '' },
+  };
+}
+
+const GENERIC_NOT_READY =
+  "Super Productive Time: this note isn't a periodic note because no periodic notes are ready " +
+  'in Calendar Plus. Enable the periods you use and set their Daily, Weekly, Monthly, Quarterly ' +
+  'and Yearly folders in Calendar Plus settings, and check they are on in Super Productive Time ' +
+  'settings; nothing was written.';
+
+async function scenarioG(runRoot) {
+  group('Scenario G — actionable recognition notices');
+
+  const triggerPath = `${FOLDER.daily}/2026-12-15.md`;
+  const triggerText = '# 2026-12-15\n\nA daily note written by hand.\n';
+  const ctx = await setup({
+    runRoot,
+    label: 'g-recognition',
+    cpOptions: recognitionCalendarPlus(),
+    preNotes: { [triggerPath]: triggerText },
+  });
+  ctx.clearNotices();
+
+  const refreshActive = async (vaultPath) => {
+    ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(vaultPath);
+    await ctx.command('refresh-this-note').callback();
+  };
+
+  await check('the triggering case names the missing Daily folder and writes nothing', async () => {
+    await refreshActive(triggerPath);
+    assert.equal(
+      ctx.lastNotice(),
+      "Super Productive Time: this note isn't a periodic note: no Daily folder is set in " +
+        'Calendar Plus. Set the Daily folder in Calendar Plus settings; nothing was written.',
+    );
+    assert.equal(ctx.read(triggerPath), triggerText);
+  });
+
+  await check('a period disabled in Calendar Plus is named with its setting', async () => {
+    ctx.calendarPlusOptions.daily.enabled = false;
+    await refreshActive(triggerPath);
+    assert.equal(
+      ctx.lastNotice(),
+      "Super Productive Time: this note isn't a periodic note: Daily is disabled in Calendar " +
+        'Plus. Enable Daily in Calendar Plus settings; nothing was written.',
+    );
+    assert.equal(ctx.read(triggerPath), triggerText);
+  });
+
+  await check('a period switched off in this plugin points at this plugin settings', async () => {
+    ctx.calendarPlusOptions.daily.enabled = true;
+    ctx.calendarPlusOptions.daily.folder = FOLDER.daily;
+    ctx.plugin.settings.periods.daily.enabled = false;
+    await refreshActive(triggerPath);
+    assert.equal(
+      ctx.lastNotice(),
+      "Super Productive Time: this note isn't a periodic note: Daily is switched off in Super " +
+        'Productive Time. Turn Daily back on in Super Productive Time settings; nothing was written.',
+    );
+    ctx.plugin.settings.periods.daily.enabled = true;
+    assert.equal(ctx.read(triggerPath), triggerText);
+  });
+
+  await check('a note whose period kind cannot be inferred gets the generic guidance', async () => {
+    // Return to a vault where Daily is the only enabled period and it has no
+    // folder, so no period series is ready.
+    const offline = recognitionCalendarPlus();
+    ctx.harness.app.plugins.plugins['calendar-plus'].options = offline;
+    ctx.calendarPlusOptions = offline;
+
+    const journalPath = 'Journal/entry.md';
+    const journalText = 'A journal entry.\n';
+    ctx.write(journalPath, journalText);
+    await refreshActive(journalPath);
+    assert.equal(ctx.lastNotice(), GENERIC_NOT_READY);
+    assert.equal(ctx.read(journalPath), journalText);
+  });
+
+  await check('a basename matching several period kinds falls back to the generic message', async () => {
+    const ambiguousPath = 'Journal/2026-12.md';
+    const ambiguousText = 'A note.\n';
+    ctx.write(ambiguousPath, ambiguousText);
+    ctx.calendarPlusOptions.daily.format = 'YYYY-MM';
+    ctx.calendarPlusOptions.monthly.format = 'YYYY-MM';
+    await refreshActive(ambiguousPath);
+    assert.equal(ctx.lastNotice(), GENERIC_NOT_READY);
+    assert.equal(ctx.read(ambiguousPath), ambiguousText);
+  });
+
+  await check('a note outside the folders names the inferred Daily folder', async () => {
+    // Put Calendar Plus back the way a configured vault looks, then open a
+    // daily-shaped note somewhere outside every period folder.
+    ctx.harness.app.plugins.plugins['calendar-plus'].options = fixture.calendarPlusOptions();
+    const outsidePath = 'Journal/2026-12-14.md';
+    const outsideText = 'Outside every period folder.\n';
+    ctx.write(outsidePath, outsideText);
+    await refreshActive(outsidePath);
+    assert.equal(
+      ctx.lastNotice(),
+      "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
+        'Daily folder. Move it into the Daily folder or change the Daily folder in Calendar ' +
+        'Plus settings; nothing was written.',
+    );
+    assert.equal(ctx.read(outsidePath), outsideText);
+  });
+
+  await check('a wrong title in one series folder names that filename format', async () => {
+    const nearMissPath = `${FOLDER.daily}/2026-12-14-extra.md`;
+    const nearMissText = 'A near miss.\n';
+    ctx.write(nearMissPath, nearMissText);
+    await refreshActive(nearMissPath);
+    assert.equal(
+      ctx.lastNotice(),
+      "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+        'Daily filename format (YYYY-MM-DD). Rename the note to match that format or change the ' +
+        'format in Calendar Plus settings; nothing was written.',
+    );
+    assert.equal(ctx.read(nearMissPath), nearMissText);
+  });
+
+  await check('no recognition notice exposes an internal reason code', () => {
+    const notices = ctx.notes().join('\n');
+    for (const code of [
+      'calendar-plus-missing',
+      'no-configured-period',
+      'not-in-period-folder',
+      'title-does-not-match-format',
+      'not-a-markdown-note',
+      'empty-folder',
+      'disabled-in-calendar-plus',
+      'disabled-in-settings',
+      'same-folder-as-daily',
+    ]) {
+      assert.equal(notices.includes(code), false, `a Notice leaked the code ${code}`);
+    }
+    facts.scenarioG = { notices: ctx.notes().length };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -906,6 +1058,7 @@ async function main() {
     await scenarioD(runRoot);
     await scenarioE(runRoot);
     await scenarioF(runRoot);
+    await scenarioG(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
@@ -953,6 +1106,9 @@ async function main() {
   }
   if (facts.scenarioF) {
     console.log(`Refusal:  duplicate hours blocks left byte-identical (line ${facts.scenarioF.line})`);
+  }
+  if (facts.scenarioG) {
+    console.log(`Recognition: ${facts.scenarioG.notices} Notices, no raw reason codes`);
   }
   console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
   console.log(

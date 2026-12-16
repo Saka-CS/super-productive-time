@@ -346,13 +346,22 @@ test('refreshing a note that is not a period note says so clearly and writes not
   const outside = await engine.refreshNote(unrelated);
   assert.equal(outside.status, 'skipped');
   assert.equal(outside.reason, 'not-in-period-folder');
-  assert.match(outside.notice, /not a recognised period note/);
-  assert.match(outside.notice, /nothing was written/);
+  assert.equal(
+    outside.notice,
+    "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
+      'Daily folder. Move it into the Daily folder or change the Daily folder in Calendar Plus ' +
+      'settings; nothing was written.',
+  );
 
   const title = await engine.refreshNote(nearMiss);
   assert.equal(title.status, 'skipped');
   assert.equal(title.reason, 'title-does-not-match-format');
-  assert.match(title.notice, /not a recognised period note/);
+  assert.equal(
+    title.notice,
+    "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+      'Weekly filename format (gggg-[W]ww). Rename the note to match that format or change the ' +
+      'format in Calendar Plus settings; nothing was written.',
+  );
 
   assert.deepEqual(writes, []);
   assert.equal(readFile(unrelated), 'Journal text.\n');
