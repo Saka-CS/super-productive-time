@@ -1,6 +1,6 @@
 'use strict';
 
-// Backfill: writing history into period notes behind a warning.
+// Backfill: writing history into periodic notes behind a warning.
 //
 // Planning is derived entirely from the live snapshot and the live Calendar
 // Plus configuration. It counts what would happen to every period key that
@@ -90,7 +90,7 @@ function notePath(folder, key) {
 /**
  * Builds the plan. `write` is false for the read-only plan the modal shows and
  * true for execution, which persists the snapshot once before writing notes.
- * Planning never writes a period note, creates a folder or touches the
+ * Planning never writes a periodic note, creates a folder or touches the
  * snapshot: cancelling leaves the vault byte-identical.
  */
 async function computePlan(env, { write }) {

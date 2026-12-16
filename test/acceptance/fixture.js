@@ -383,7 +383,7 @@ function noteContentFor(period, date, format) {
 const JOURNAL_LINE = 'Wrote this line by hand before the plugin touched the file.';
 
 const UNRELATED_NOTE = 'Scratch/ideas.md';
-const UNRELATED_TEXT = '# Ideas\n\nNot a period note; leave it alone.\n';
+const UNRELATED_TEXT = '# Ideas\n\nNot a periodic note; leave it alone.\n';
 
 module.exports = {
   HOUR_MS,

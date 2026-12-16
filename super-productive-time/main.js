@@ -28,7 +28,7 @@ function __require(name) {
 __define("backfill.js", function (module, exports, __require) {
 'use strict';
 
-// Backfill: writing history into period notes behind a warning.
+// Backfill: writing history into periodic notes behind a warning.
 //
 // Planning is derived entirely from the live snapshot and the live Calendar
 // Plus configuration. It counts what would happen to every period key that
@@ -118,7 +118,7 @@ function notePath(folder, key) {
 /**
  * Builds the plan. `write` is false for the read-only plan the modal shows and
  * true for execution, which persists the snapshot once before writing notes.
- * Planning never writes a period note, creates a folder or touches the
+ * Planning never writes a periodic note, creates a folder or touches the
  * snapshot: cancelling leaves the vault byte-identical.
  */
 async function computePlan(env, { write }) {
@@ -1843,7 +1843,7 @@ __define("engine.js", function (module, exports, __require) {
  *                   monthly, quarterly and yearly periods containing "today"
  *                   (the injected clock). A period without a note is not
  *                   reported and nothing is created.
- * `refreshAll()`    refreshes every recognized period note under the configured
+ * `refreshAll()`    refreshes every recognized periodic note under the configured
  *                   period folders. Nothing is created; notes that fail
  *                   recognition are left byte for byte alone.
  *
@@ -1862,7 +1862,7 @@ __define("engine.js", function (module, exports, __require) {
  *
  * `planBackfill()`      read-only plan for the backfill command. On desktop it
  *                        refreshes the snapshot first, like a render; it never
- *                        writes a period note or creates a folder. Resolves to
+ *                        writes a periodic note or creates a folder. Resolves to
  *                        {rows, totals, summary, snapshot, trackedDays, notice}.
  *                        Each row is
  *                        {period, label, configured, reason, reasonText,
@@ -1993,7 +1993,7 @@ __define("periods.js", function (module, exports, __require) {
 // engine asks `env.calendarPlus()` for the live options on every call and
 // `env.settings()` for the plugin's own per-period switches.
 //
-// A note is a period note only when
+// A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
@@ -2268,7 +2268,7 @@ function rangeDays(parsed, unit) {
 }
 
 /**
- * Recognises `path` as a period note. The result carries the seven (or
+ * Recognises `path` as a periodic note. The result carries the seven (or
  * month/year) day keys, because every later operation aggregates by day.
  */
 function recognizeNote(env, path) {

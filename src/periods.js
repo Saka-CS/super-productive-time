@@ -6,7 +6,7 @@
 // engine asks `env.calendarPlus()` for the live options on every call and
 // `env.settings()` for the plugin's own per-period switches.
 //
-// A note is a period note only when
+// A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
@@ -281,7 +281,7 @@ function rangeDays(parsed, unit) {
 }
 
 /**
- * Recognises `path` as a period note. The result carries the seven (or
+ * Recognises `path` as a periodic note. The result carries the seven (or
  * month/year) day keys, because every later operation aggregates by day.
  */
 function recognizeNote(env, path) {

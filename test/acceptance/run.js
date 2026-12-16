@@ -306,7 +306,7 @@ async function setup({
   return ctx;
 }
 
-/** Creates a period note the way Calendar Plus would: template content, then the create event. */
+/** Creates a periodic note the way Calendar Plus would: template content, then the create event. */
 async function createPeriodNote(ctx, period, key = KEYS[period]) {
   const options = ctx.calendarPlusOptions[period];
   const templateText = fixture.noteContentFor(period, '2026-12-14', options.format);
@@ -688,7 +688,7 @@ async function scenarioD(runRoot) {
   const ctx = await setup({ runRoot, label: 'd-bulk-refresh' });
   const folders = Object.values(FOLDER);
 
-  await check('all fifteen period notes exist before the refresh', async () => {
+  await check('all fifteen periodic notes exist before the refresh', async () => {
     const plan = await ctx.plugin.engine.planBackfill();
     const selection = plan.rows
       .filter((row) => row.configured)

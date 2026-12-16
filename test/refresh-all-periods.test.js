@@ -1,6 +1,6 @@
 'use strict';
 
-// Bulk refresh: "all periods for today" and "all period notes".
+// Bulk refresh: "all periods for today" and "all periodic notes".
 //
 // Every test drives only the engine's public operations and asserts what a
 // person would see in the vault: which notes changed, which were left byte for
@@ -151,7 +151,7 @@ test('all periods for today creates nothing for periods that have no note', asyn
   }
 });
 
-test('refresh all period notes refreshes every recognized note and leaves unrelated and near-miss notes alone', async () => {
+test('refresh all periodic notes refreshes every recognized note and leaves unrelated and near-miss notes alone', async () => {
   const nearMissWeek = `${WEEKLY_FOLDER}/2026-W99.md`;
   const notAPeriodNote = `${WEEKLY_FOLDER}/notes.md`;
   const unrelated = 'Journal/2026-12-14.md';
@@ -197,7 +197,7 @@ test('refresh all period notes refreshes every recognized note and leaves unrela
   assert.deepEqual([...store.keys()].filter((path) => path.endsWith('.md')).sort(), mdBefore);
 });
 
-test('refresh all period notes keeps text outside the markers byte-identical and is idempotent', async () => {
+test('refresh all periodic notes keeps text outside the markers byte-identical and is idempotent', async () => {
   const original = [
     '---',
     'tags: journal',
@@ -342,7 +342,7 @@ test('without Calendar Plus both bulk refreshes explain why and write nothing', 
   assert.deepEqual(writes, []);
 });
 
-test('refreshing a note that is not a period note says so clearly and writes nothing', async () => {
+test('refreshing a note that is not a periodic note says so clearly and writes nothing', async () => {
   const unrelated = 'Journal/2026-12-14.md';
   const nearMiss = `${WEEKLY_FOLDER}/2026-W99.md`;
   const { env, writes, readFile } = createEnv({
