@@ -351,7 +351,7 @@ async function scenarioA(runRoot) {
       [
         'Refresh tracked hours (this note)',
         'Refresh tracked hours (all periods for today)',
-        'Refresh all period notes',
+        'Refresh all periodic notes',
         'Backfill tracked hours',
       ],
     );
@@ -683,7 +683,7 @@ function ctx_path(period, key) {
 // ---------------------------------------------------------------------------
 
 async function scenarioD(runRoot) {
-  group('Scenario D — refreshing every period note');
+  group('Scenario D — refreshing every periodic note');
 
   const ctx = await setup({ runRoot, label: 'd-bulk-refresh' });
   const folders = Object.values(FOLDER);
@@ -711,7 +711,7 @@ async function scenarioD(runRoot) {
     await waitFor(() => ctx.notes().length > 0, 'the refresh-today Notice');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: refreshed 5 period notes for today (snapshot just now).',
+      'Super Productive Time: refreshed 5 periodic notes for today (snapshot just now).',
     );
     facts.scenarioD = { today: 5 };
   });
@@ -728,13 +728,13 @@ async function scenarioD(runRoot) {
     assert.equal(ctx.read(dailyPath), dailyBefore, 'a day without new time is unchanged');
   });
 
-  await check('"refresh all period notes" reports fifteen and creates nothing', async () => {
+  await check('"refresh all periodic notes" reports fifteen and creates nothing', async () => {
     ctx.clearNotices();
     await ctx.command('refresh-all').callback();
     await waitFor(() => ctx.notes().length > 0, 'the refresh-all Notice');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: refreshed 15 period notes (snapshot just now).',
+      'Super Productive Time: refreshed 15 periodic notes (snapshot just now).',
     );
     assert.equal(ctx.mdFiles().length, countBefore, 'no note may be created');
     assert.equal(ctx.exists(ctx.periodPath('daily', '2026-12-16')), false, 'no daily note appears');
@@ -774,6 +774,22 @@ async function scenarioE(runRoot) {
       'Super Productive Time: added hours block to 2026-12-14 (no hours snapshot available).',
     );
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must not write a snapshot');
+  });
+
+  await check('a mobile refresh with an existing block and no snapshot says how to get one', async () => {
+    const dailyPath = ctx.periodPath('daily', '2026-12-14');
+    const before = ctx.read(dailyPath);
+    ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(dailyPath);
+    ctx.clearNotices();
+    await ctx.command('refresh-this-note').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the mobile no-snapshot Notice');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: no hours snapshot is available; left the existing block in ' +
+        '2026-12-14 unchanged. Refresh on desktop or wait for sync.',
+    );
+    assert.equal(ctx.read(dailyPath), before, 'the existing block must survive byte for byte');
+    assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must still write no snapshot');
   });
 
   await check('with a synced snapshot, mobile renders its numbers and reports the age', async () => {
@@ -885,7 +901,8 @@ async function scenarioF(runRoot) {
     assert.equal(
       ctx.lastNotice(),
       'Super Productive Time: the hours markers are ambiguous: more than one start marker was ' +
-        `found (line ${AMBIGUOUS_LINE}); nothing was written.`,
+        `found (line ${AMBIGUOUS_LINE}). Leave one start marker and one end marker, then try ` +
+        'again; nothing was written.',
     );
     facts.scenarioF = { line: AMBIGUOUS_LINE };
   });
@@ -1054,15 +1071,255 @@ async function scenarioG(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario H — startup, Detect, and fallback failures
+// Scenario H — actionable bulk refresh notices
+// ---------------------------------------------------------------------------
+
+/** Calendar Plus with every period switched off, so nothing is ready. */
+function noPeriodsReadyCalendarPlus() {
+  const options = recognitionCalendarPlus();
+  for (const entry of Object.values(options)) {
+    entry.enabled = false;
+    entry.folder = '';
+  }
+  return options;
+}
+
+async function scenarioH(runRoot) {
+  group('Scenario H — actionable bulk refresh notices');
+
+  const dailyPath = `${FOLDER.daily}/2026-12-14.md`;
+  const dailyText = '# 2026-12-14\n\nA daily note.\n';
+
+  await check('bulk refresh with no periods ready gives the generic guidance and writes nothing', async () => {
+    const ctx = await setup({
+      runRoot,
+      label: 'h-no-periods',
+      cpOptions: noPeriodsReadyCalendarPlus(),
+      preNotes: { [dailyPath]: dailyText },
+    });
+    const before = treeHash(ctx.vaultRoot, Object.values(FOLDER));
+
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the no-periods-ready Notice');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: no periodic notes are ready in Calendar Plus. Enable the periods ' +
+        'you use and set their Daily, Weekly, Monthly, Quarterly and Yearly folders in Calendar ' +
+        'Plus settings, and check they are on in Super Productive Time settings; nothing was written.',
+    );
+    assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before);
+    assert.equal(ctx.read(dailyPath), dailyText);
+  });
+
+  await check('bulk refresh without Calendar Plus gives the install/enable/reload fix and writes nothing', async () => {
+    const ctx = await setup({
+      runRoot,
+      label: 'h-calendar-plus-missing',
+      preNotes: { [dailyPath]: dailyText },
+    });
+    delete ctx.harness.app.plugins.plugins['calendar-plus'];
+    const before = treeHash(ctx.vaultRoot, Object.values(FOLDER));
+
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the Calendar Plus missing Notice');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable ' +
+        'Calendar Plus, then reload Obsidian; nothing was written.',
+    );
+    assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before);
+    assert.equal(ctx.read(dailyPath), dailyText);
+  });
+
+  await check('a summary with failed notes keeps their names and says to refresh them individually', async () => {
+    const ambiguous = [
+      '---',
+      'tags: [daily]',
+      '---',
+      '# 2026-12-14',
+      '',
+      START,
+      'first block',
+      START,
+      'duplicate start',
+      END,
+      '',
+    ].join('\n');
+    const weeklyPath = ctx_path('weekly', '2026-W51');
+    const ctx = await setup({
+      runRoot,
+      label: 'h-bulk-failures',
+      preNotes: { [dailyPath]: ambiguous, [weeklyPath]: '# 2026-W51\n\nA weekly note.\n' },
+    });
+
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the partial-failure Notice');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: refreshed 1 periodic note (snapshot just now); 1 note could not ' +
+        'be refreshed: 2026-12-14. Refresh those notes individually for details.',
+    );
+    assert.equal(ctx.read(dailyPath), ambiguous, 'the failed note is left byte-identical');
+    assert.ok(ctx.read(weeklyPath).includes(START), 'the healthy note is refreshed');
+  });
+}
+
+// Scenario I — actionable marker and snapshot notices
+// ---------------------------------------------------------------------------
+
+/**
+ * Notes the strict marker contract must refuse. Each one keeps its line
+ * numbers and tells the person how to repair it, and never gets written.
+ */
+const MARKER_CASES = [
+  {
+    name: 'a duplicate start marker asks for one marker pair',
+    key: '2026-12-13',
+    text: [
+      '# 2026-12-13',
+      '',
+      START,
+      '',
+      '**Total: 1.00 h**',
+      '',
+      END,
+      '',
+      START,
+      '',
+      '**Total: 9.00 h**',
+      '',
+      END,
+      '',
+    ].join('\n'),
+    notice:
+      'Super Productive Time: the hours markers are ambiguous: more than one start marker was ' +
+      'found (line 9). Leave one start marker and one end marker, then try again; nothing was written.',
+  },
+  {
+    name: 'a start marker without an end marker says where to add one',
+    key: '2026-12-12',
+    text: ['# 2026-12-12', '', START, 'stale numbers', ''].join('\n'),
+    notice:
+      'Super Productive Time: the hours markers are incomplete: the start marker on line 3 has ' +
+      'no end marker. Add an end marker after it, then try again; nothing was written.',
+  },
+  {
+    name: 'an end marker without a start marker says where to add one',
+    key: '2026-12-11',
+    text: ['# 2026-12-11', '', END, ''].join('\n'),
+    notice:
+      'Super Productive Time: the hours markers are incomplete: the end marker on line 3 has ' +
+      'no start marker. Add a start marker before it, then try again; nothing was written.',
+  },
+  {
+    name: 'reversed markers keep both line numbers and say which comes first',
+    key: '2026-12-10',
+    text: ['# 2026-12-10', '', END, '', 'Middle.', '', START, ''].join('\n'),
+    notice:
+      'Super Productive Time: the hours markers are out of order: the end marker on line 3 ' +
+      'comes before the start marker on line 7. Put the start marker before the end marker, ' +
+      'then try again; nothing was written.',
+  },
+  {
+    name: 'unclosed frontmatter says to close it with ---',
+    key: '2026-12-09',
+    text: ['---', 'date: 2026-12-09', '', '# 2026-12-09', ''].join('\n'),
+    notice:
+      'Super Productive Time: the YAML frontmatter starting on line 1 is not closed. Close it ' +
+      'with ---, then try again; nothing was written.',
+  },
+];
+
+async function scenarioI(runRoot) {
+  group('Scenario I — actionable marker and snapshot notices');
+
+  const preNotes = Object.fromEntries(
+    MARKER_CASES.map((fixture) => [ctx_path('daily', fixture.key), fixture.text]),
+  );
+  preNotes[ctx_path('daily', '2026-12-14')] = '# 2026-12-14\n\nA daily note.\n';
+
+  const ctx = await setup({ runRoot, label: 'i-marker-snapshot', preNotes });
+  const refreshActive = async (vaultPath) => {
+    ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(vaultPath);
+    await ctx.command('refresh-this-note').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the refusal Notice');
+  };
+
+  for (const fixture of MARKER_CASES) {
+    await check(fixture.name, async () => {
+      const vaultPath = ctx_path('daily', fixture.key);
+      const noteFile = path.join(ctx.vaultRoot, vaultPath);
+      const writesBefore = ctx.guard.writes.filter((written) => written === noteFile).length;
+
+      ctx.clearNotices();
+      await refreshActive(vaultPath);
+
+      assert.equal(ctx.lastNotice(), fixture.notice);
+      assert.equal(ctx.read(vaultPath), fixture.text, 'a refusal leaves every byte alone');
+      assert.equal(
+        ctx.guard.writes.filter((written) => written === noteFile).length,
+        writesBefore,
+        'a refused note is never written',
+      );
+    });
+  }
+
+  await check('desktop create with no readable backup asks for the folder or Detect', async () => {
+    ctx.gfs.rmSync(path.join(ctx.vaultRoot, SNAPSHOT_PATH), { force: true });
+    // The folder stays readable, so the plugin has a capability to report on,
+    // but no backup inside it parses as Super Productivity data.
+    ctx.gfs.writeFileSync(
+      path.join(ctx.backupsDir, fixture.BACKUP_NAMES.base),
+      '{ not a backup',
+      'utf8',
+    );
+    ctx.clearNotices();
+
+    const note = await createPeriodNote(ctx, 'daily', '2026-12-08');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: no readable Super Productivity backup was found; the note was ' +
+        'left unchanged. Choose your backup folder in Super Productive Time settings or use ' +
+        'Detect, then try again.',
+    );
+    assert.equal(note.text, note.preDecoration, 'the note was left unchanged');
+    assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'no snapshot can be built without a backup');
+  });
+
+  await check('desktop refresh with no snapshot says where to get one', async () => {
+    const dailyPath = ctx.periodPath('daily', '2026-12-14');
+    const before = ctx.read(dailyPath);
+
+    ctx.clearNotices();
+    await refreshActive(dailyPath);
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: no hours snapshot is available; the note was left unchanged. ' +
+        'Refresh on desktop after choosing your Super Productivity backup folder, or wait for ' +
+        'sync on mobile.',
+    );
+    assert.equal(ctx.read(dailyPath), before, 'the note was left unchanged');
+    facts.scenarioI = { markerCases: MARKER_CASES.length };
+  });
+}
+
+// Scenario J — startup, Detect, and fallback failures
 // ---------------------------------------------------------------------------
 
 const STARTUP_MISSING_CALENDAR_PLUS =
   'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable it, ' +
   "then reload Obsidian; periodic notes won't be updated until then.";
 
-async function scenarioH(runRoot) {
-  group('Scenario H — startup, Detect, and fallback failures');
+async function scenarioJ(runRoot) {
+  group('Scenario J — startup, Detect, and fallback failures');
 
   await check('starting without Calendar Plus says how to install it and what stays off', async () => {
     const ctx = await setup({
@@ -1075,7 +1332,7 @@ async function scenarioH(runRoot) {
     for (const folder of Object.values(FOLDER)) {
       assert.equal(ctx.mdFiles(folder).length, 0, `${folder} must hold no note after startup`);
     }
-    facts.scenarioH = { startup: ctx.notes().length };
+    facts.scenarioJ = { startup: ctx.notes().length };
   });
 
   const ctx = await setup({ runRoot, label: 'h-failures' });
@@ -1314,6 +1571,8 @@ async function main() {
     await scenarioF(runRoot);
     await scenarioG(runRoot);
     await scenarioH(runRoot);
+    await scenarioI(runRoot);
+    await scenarioJ(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
@@ -1364,6 +1623,9 @@ async function main() {
   }
   if (facts.scenarioG) {
     console.log(`Recognition: ${facts.scenarioG.notices} Notices, no raw reason codes`);
+  }
+  if (facts.scenarioI) {
+    console.log(`Repairs:  ${facts.scenarioI.markerCases} marker refusals stay actionable`);
   }
   console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
   console.log(

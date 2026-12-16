@@ -794,7 +794,7 @@ __define("decorate.js", function (module, exports, __require) {
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = __require('./periods.js');
-const { recognitionText } = __require('./diagnosis.js');
+const { RETRY_REPORT, recognitionText } = __require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
 const {
   renderBlock,
@@ -820,17 +820,17 @@ function markerNotice(parsed) {
     case 'ambiguous-markers':
       return `${NOTICE_PREFIX}the hours markers are ambiguous: more than one ${
         parsed.ambiguity === 'multiple-end' ? 'end' : 'start'
-      } marker was found (line ${parsed.line}); nothing was written.`;
+      } marker was found (line ${parsed.line}). Leave one start marker and one end marker, then try again; nothing was written.`;
     case 'missing-end-marker':
-      return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker. Add an end marker after it, then try again; nothing was written.`;
     case 'missing-start-marker':
-      return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker. Add a start marker before it, then try again; nothing was written.`;
     case 'reversed-markers':
-      return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}. Put the start marker before the end marker, then try again; nothing was written.`;
     case 'unclosed-frontmatter':
-      return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed; nothing was written.`;
+      return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed. Close it with ---, then try again; nothing was written.`;
     default:
-      return `${NOTICE_PREFIX}the hours markers could not be read safely; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers could not be read safely. Check the markers and try again; nothing was written.`;
   }
 }
 
@@ -866,11 +866,11 @@ function unchangedNotice(key, read) {
 }
 
 function changedDuringWriteNotice(key) {
-  return `${NOTICE_PREFIX}${key} changed while the hours block was being written; nothing was written.`;
+  return `${NOTICE_PREFIX}${key} changed while the hours block was being written. Refresh it again; nothing was written.`;
 }
 
 function notFoundNotice() {
-  return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
+  return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
 }
 
 /**
@@ -936,15 +936,15 @@ async function decorateNote(env, path, action, prepared = null) {
       outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
       outcome.notice =
         action === 'create'
-          ? `${NOTICE_PREFIX}no readable Super Productivity backup was found; the note was left unchanged.`
-          : `${NOTICE_PREFIX}no hours snapshot is available; the note was left unchanged.`;
+          ? `${NOTICE_PREFIX}no readable Super Productivity backup was found; the note was left unchanged. Choose your backup folder in Super Productive Time settings or use Detect, then try again.`
+          : `${NOTICE_PREFIX}no hours snapshot is available; the note was left unchanged. Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync on mobile.`;
       return outcome;
     }
 
     if (!read.snapshot && markers.state === 'complete' && action === 'refresh') {
       outcome.status = 'no-data';
       outcome.reason = read.reason || 'no-snapshot';
-      outcome.notice = `${NOTICE_PREFIX}no hours snapshot is available; left the existing block in ${recognition.key} unchanged.`;
+      outcome.notice = `${NOTICE_PREFIX}no hours snapshot is available; left the existing block in ${recognition.key} unchanged. Refresh on desktop or wait for sync.`;
       return outcome;
     }
 
@@ -1013,7 +1013,7 @@ async function decorateNote(env, path, action, prepared = null) {
   } catch {
     outcome.status = 'error';
     outcome.reason = 'unexpected-error';
-    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed.`;
+    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${RETRY_REPORT}`;
     return outcome;
   }
 }
@@ -2372,7 +2372,7 @@ module.exports = {
 __define("refresh.js", function (module, exports, __require) {
 'use strict';
 
-// Bulk refresh: repairing many existing period notes in one operation.
+// Bulk refresh: repairing many existing periodic notes in one operation.
 //
 // Neither operation creates a note. Each one builds the snapshot at most once,
 // then hands that same snapshot to the ordinary single-note refresh, so marker
@@ -2386,20 +2386,25 @@ const {
 } = __require('./periods.js');
 const { prepareSnapshot, formatAge, snapshotInfo } = __require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = __require('./decorate.js');
+const {
+  describeReason,
+  noPeriodsReady,
+  withConsequence,
+} = __require('./diagnosis.js');
 
 /** The five period series "all periods for today" covers. */
 const TODAY_SERIES = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
-
-const NO_PERIOD_TEXT = {
-  'calendar-plus-missing': 'Calendar Plus is not installed or enabled; nothing was written.',
-  'no-configured-period': 'no period is configured in Calendar Plus; nothing was written.',
-};
 
 function plural(count, singular, many) {
   return count === 1 ? singular : many;
 }
 
 function noPeriodOutcome(reason) {
+  const parts =
+    reason === 'calendar-plus-missing'
+      ? describeReason('calendar-plus-missing')
+      : noPeriodsReady();
+
   return {
     action: 'refresh',
     status: 'skipped',
@@ -2409,7 +2414,7 @@ function noPeriodOutcome(reason) {
     changed: false,
     snapshot: null,
     reason,
-    notice: `${NOTICE_PREFIX}${NO_PERIOD_TEXT[reason]}`,
+    notice: `${NOTICE_PREFIX}${withConsequence(parts, 'nothing was written')}`,
     results: [],
   };
 }
@@ -2456,7 +2461,7 @@ async function todayPaths(env, configured) {
   return paths;
 }
 
-/** Every recognized period note under the configured period folders. */
+/** Every recognized periodic note under the configured period folders. */
 async function allPeriodPaths(env, configured) {
   const folders = [...new Set(configured.map((entry) => entry.folder))];
   const found = new Set();
@@ -2489,8 +2494,8 @@ function summary({ scope, read, total, results, written, failed }) {
   const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : 'no hours snapshot available';
   let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
     refreshed,
-    'period note',
-    'period notes',
+    'periodic note',
+    'periodic notes',
   )}${scope} (${age})`;
 
   if (failed > 0) {
@@ -2499,9 +2504,10 @@ function summary({ scope, read, total, results, written, failed }) {
       .map((result) => basenameOf(result.path).replace(/\.md$/i, ''));
     notice += `; ${failed} ${plural(failed, 'note', 'notes')} could not be refreshed`;
     if (labels.length > 0) notice += `: ${labels.join(', ')}`;
+    notice += '. Refresh those notes individually for details.';
+  } else {
+    notice += '.';
   }
-
-  notice += '.';
 
   const status =
     failed > 0 ? 'error' : written > 0 ? 'written' : total > 0 ? 'unchanged' : 'skipped';
@@ -2585,7 +2591,7 @@ async function refreshToday(env) {
   return refreshPaths(env, paths, ' for today');
 }
 
-/** Refreshes every recognized period note that already exists. */
+/** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
   const { reason, configured } = configuredPeriods(env);
   if (reason) return noPeriodOutcome(reason);
@@ -3709,7 +3715,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
     this.addCommand({
       id: REFRESH_ALL_COMMAND_ID,
-      name: 'Refresh all period notes',
+      name: 'Refresh all periodic notes',
       callback: () => this.refreshPeriods('refreshAll'),
     });
 

@@ -160,12 +160,21 @@ test('on desktop, an unreadable backups directory is a no-op with an explanation
   const created = await engine.onNoteCreated(WEEKLY_NOTE);
   assert.equal(created.status, 'no-data');
   assert.equal(created.reason, 'no-readable-backup');
-  assert.match(created.notice, /no readable Super Productivity backup/);
-  assert.match(created.notice, /left unchanged/);
+  assert.equal(
+    created.notice,
+    'Super Productive Time: no readable Super Productivity backup was found; the note was left ' +
+      'unchanged. Choose your backup folder in Super Productive Time settings or use Detect, ' +
+      'then try again.',
+  );
 
   const refreshed = await engine.refreshNote(WEEKLY_NOTE);
   assert.equal(refreshed.status, 'no-data');
-  assert.match(refreshed.notice, /left unchanged/);
+  assert.equal(
+    refreshed.notice,
+    'Super Productive Time: no hours snapshot is available; the note was left unchanged. ' +
+      'Refresh on desktop after choosing your Super Productivity backup folder, or wait for ' +
+      'sync on mobile.',
+  );
 
   assert.deepEqual(writes, []);
   assert.equal(readFile(WEEKLY_NOTE), '# Week 51\n');
@@ -183,7 +192,11 @@ test('refresh with no snapshot leaves an existing block untouched instead of era
   const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
 
   assert.equal(outcome.status, 'no-data');
-  assert.match(outcome.notice, /no hours snapshot is available/);
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: no hours snapshot is available; left the existing block in ' +
+      '2026-W51 unchanged. Refresh on desktop or wait for sync.',
+  );
   assert.deepEqual(writes, []);
   assert.equal(readFile(WEEKLY_NOTE), content);
 });
@@ -463,6 +476,36 @@ test('missing Calendar Plus uses the catalog cause, install hint, and consequenc
       'or enabled. Install and enable Calendar Plus, then reload Obsidian; nothing was written.',
   );
   assert.deepEqual(writes, []);
+});
+
+test('an unexpected decoration failure keeps the consequence and adds the retry sentence', async () => {
+  for (const action of ['refresh', 'create']) {
+    const { env, writes } = createEnv({
+      now: NOW,
+      cp: weeklyOnlyConfig(),
+      files: { [WEEKLY_NOTE]: '# Week 51\n' },
+    });
+    env.vault.read = async () => {
+      throw new Error('the vault read exploded');
+    };
+
+    const engine = createEngine(env);
+    const outcome =
+      action === 'refresh'
+        ? await engine.refreshNote(WEEKLY_NOTE)
+        : await engine.onNoteCreated(WEEKLY_NOTE);
+
+    assert.equal(outcome.status, 'error', action);
+    assert.equal(outcome.reason, 'unexpected-error', action);
+    assert.equal(outcome.changed, false, action);
+    assert.equal(
+      outcome.notice,
+      'Super Productive Time: the hours block could not be written; nothing was changed. ' +
+        'Try again; if this keeps happening, report this message.',
+      action,
+    );
+    assert.deepEqual(writes, [], action);
+  }
 });
 
 test('a non-Markdown note is explained with a way forward and nothing written', async () => {

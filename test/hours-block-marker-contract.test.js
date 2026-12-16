@@ -84,10 +84,7 @@ async function assertRefused(content, expected) {
   assert.equal(outcome.status, 'skipped', 'a refusal is never reported as written');
   assert.equal(outcome.reason, expected.reason);
   assert.equal(outcome.changed, false);
-  if (expected.line !== undefined) {
-    assert.match(outcome.notice, new RegExp(`line ${expected.line}`));
-  }
-  if (expected.notice) assert.match(outcome.notice, expected.notice);
+  assert.equal(outcome.notice, expected.notice, 'the Notice names the line and the repair');
   assert.deepEqual(harness.writesTo(WEEKLY_NOTE), [], 'no write is attempted');
   return harness;
 }
@@ -134,71 +131,82 @@ const REFUSALS = [
     name: 'two complete pairs are ambiguous instead of choosing the first',
     content: [START, 'first', END, '', START, 'second', END, ''].join('\n'),
     reason: 'ambiguous-markers',
-    line: 5,
-    notice: /more than one start marker/,
+    notice:
+      'Super Productive Time: the hours markers are ambiguous: more than one start marker was ' +
+      'found (line 5). Leave one start marker and one end marker, then try again; nothing was written.',
   },
   {
     name: 'two start markers and one end marker are ambiguous',
     content: [START, START, END, ''].join('\n'),
     reason: 'ambiguous-markers',
-    line: 2,
-    notice: /more than one start marker/,
+    notice:
+      'Super Productive Time: the hours markers are ambiguous: more than one start marker was ' +
+      'found (line 2). Leave one start marker and one end marker, then try again; nothing was written.',
   },
   {
     name: 'one start marker and two end markers are ambiguous',
     content: [START, END, END, ''].join('\n'),
     reason: 'ambiguous-markers',
-    line: 3,
-    notice: /more than one end marker/,
+    notice:
+      'Super Productive Time: the hours markers are ambiguous: more than one end marker was ' +
+      'found (line 3). Leave one start marker and one end marker, then try again; nothing was written.',
   },
   {
     name: 'nested pairs are ambiguous',
     content: [START, START, END, END, ''].join('\n'),
     reason: 'ambiguous-markers',
-    line: 2,
-    notice: /more than one start marker/,
+    notice:
+      'Super Productive Time: the hours markers are ambiguous: more than one start marker was ' +
+      'found (line 2). Leave one start marker and one end marker, then try again; nothing was written.',
   },
   {
     name: 'an end duplicate before a start duplicate names the earlier end line',
     content: [START, END, END, START, ''].join('\n'),
     reason: 'ambiguous-markers',
-    line: 3,
-    notice: /more than one end marker/,
+    notice:
+      'Super Productive Time: the hours markers are ambiguous: more than one end marker was ' +
+      'found (line 3). Leave one start marker and one end marker, then try again; nothing was written.',
   },
   {
     name: 'a start marker with no end marker is malformed',
     content: ['Intro.', '', START, 'stale numbers', ''].join('\n'),
     reason: 'missing-end-marker',
-    line: 3,
-    notice: /has no end marker/,
+    notice:
+      'Super Productive Time: the hours markers are incomplete: the start marker on line 3 has ' +
+      'no end marker. Add an end marker after it, then try again; nothing was written.',
   },
   {
     name: 'an end marker with no start marker is malformed',
     content: ['Intro.', '', END, ''].join('\n'),
     reason: 'missing-start-marker',
-    line: 3,
-    notice: /has no start marker/,
+    notice:
+      'Super Productive Time: the hours markers are incomplete: the end marker on line 3 has ' +
+      'no start marker. Add a start marker before it, then try again; nothing was written.',
   },
   {
     name: 'an end before a start is malformed and never spliced backwards',
     content: ['Intro.', '', END, '', 'Middle.', '', START, ''].join('\n'),
     reason: 'reversed-markers',
-    line: 3,
-    notice: /out of order.*line 3.*line 7/,
+    notice:
+      'Super Productive Time: the hours markers are out of order: the end marker on line 3 ' +
+      'comes before the start marker on line 7. Put the start marker before the end marker, ' +
+      'then try again; nothing was written.',
   },
   {
     name: 'an unclosed frontmatter block is refused at line one',
     content: ['---', 'tags: journal', '', START, 'stale', ''].join('\n'),
     reason: 'unclosed-frontmatter',
-    line: 1,
-    notice: /frontmatter.*not closed/,
+    notice:
+      'Super Productive Time: the YAML frontmatter starting on line 1 is not closed. Close it ' +
+      'with ---, then try again; nothing was written.',
   },
   {
     name: '... does not terminate Obsidian frontmatter so the block stays unclosed',
     content: ['---', 'tags: journal', '...', '', START, 'stale', END, ''].join('\n'),
     reason: 'unclosed-frontmatter',
-    line: 1,
-    notice: /frontmatter.*not closed/,
+    notice:
+      'Super Productive Time: the YAML frontmatter starting on line 1 is not closed. Close it ' +
+      'with ---, then try again; nothing was written.',
   },
 ];
 

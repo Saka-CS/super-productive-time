@@ -94,11 +94,11 @@ create notes.
 Refreshes the existing daily, weekly, monthly, quarterly and yearly notes that contain
 today. Periods without a note for today are silently left alone — this command creates
 nothing. Reports how many notes were refreshed and how old the snapshot is, e.g.
-`Super Productive Time: refreshed 5 period notes for today (snapshot just now).`
+`Super Productive Time: refreshed 5 periodic notes for today (snapshot just now).`
 
-### Refresh all period notes
+### Refresh all periodic notes
 
-Refreshes every recognized period note under the configured period folders. It never
+Refreshes every recognized periodic note under the configured period folders. It never
 creates a note and does not report missing ones; it repairs what exists. Notes with
 ambiguous or malformed markers are counted as not refreshed and left untouched.
 Reports the count and the snapshot age.
