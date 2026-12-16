@@ -321,6 +321,35 @@ test('a manually set but unreadable directory is explained by the backups status
   assert.match(status.reasonText, /could not be read/);
 });
 
+test('a manually set directory without JSON backups is explained by the backups status', async () => {
+  const discovery = profile({ dirs: { [CUSTOM]: { 'notes.txt': 'not a backup' } } });
+  const settings = createDefaultSettings();
+  settings.backupsDir = CUSTOM;
+  const { env } = envWith(discovery, { settings });
+
+  const status = await createEngine(env).backupsStatus();
+
+  assert.equal(status.ok, false);
+  assert.equal(status.source, 'setting');
+  assert.equal(status.directory, CUSTOM);
+  assert.equal(status.reason, 'no-readable-backup');
+  assert.equal(
+    status.reasonText,
+    'the configured backups directory holds no JSON backup files',
+  );
+});
+
+test('without filesystem access the backups status says so instead of throwing', async () => {
+  const { env } = createEnv({ now: NOW, backups: null, files: {} });
+  env.discovery = () => null;
+
+  const status = await createEngine(env).backupsStatus();
+
+  assert.equal(status.ok, false);
+  assert.equal(status.reason, 'no-filesystem');
+  assert.equal(status.reasonText, 'filesystem access is unavailable on this device');
+});
+
 test('an empty XDG_CONFIG_HOME falls back to ~/.config', async () => {
   const discovery = profile({ dirs: {}, env: { XDG_CONFIG_HOME: '' } });
   const { env } = envWith(discovery);
