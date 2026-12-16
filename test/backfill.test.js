@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
+const periods = require('../src/periods.js');
 const {
   createEnv,
   fivePeriodConfig,
@@ -197,7 +198,135 @@ test('with Calendar Plus missing every row is disabled and nothing is created', 
   assert.deepEqual(writes, []);
 });
 
-test('an empty selection (a cancelled dialog) writes nothing', async () => {
+test('disabled backfill rows use the shared cause and hint for every reason', async () => {
+  const cases = [
+    {
+      name: 'missing folder',
+      period: 'weekly',
+      reason: 'empty-folder',
+      cp: () => {
+        const config = fivePeriodConfig();
+        config.weekly.folder = '';
+        return config;
+      },
+      text:
+        'no Weekly folder is set in Calendar Plus. ' +
+        'Set the Weekly folder in Calendar Plus settings.',
+    },
+    {
+      name: 'disabled in Calendar Plus',
+      period: 'daily',
+      reason: 'disabled-in-calendar-plus',
+      cp: () => weeklyOnlyConfig(),
+      text: 'Daily is disabled in Calendar Plus. Enable Daily in Calendar Plus settings.',
+    },
+    {
+      name: 'disabled in this plugin',
+      period: 'monthly',
+      reason: 'disabled-in-settings',
+      cp: () => fivePeriodConfig(),
+      settings: () => {
+        const settings = createDefaultSettings();
+        settings.periods.monthly.enabled = false;
+        return settings;
+      },
+      text:
+        'Monthly is switched off in Super Productive Time. ' +
+        'Turn Monthly back on in Super Productive Time settings.',
+    },
+    {
+      name: 'missing filename format',
+      period: 'monthly',
+      reason: 'empty-format',
+      cp: () => {
+        const config = fivePeriodConfig();
+        config.monthly.format = '';
+        return config;
+      },
+      text:
+        'no Monthly filename format is set in Calendar Plus. ' +
+        'Set a filename format for Monthly in Calendar Plus settings.',
+    },
+    {
+      name: 'Calendar Plus missing',
+      period: 'daily',
+      reason: 'calendar-plus-missing',
+      cp: () => null,
+      text:
+        'Calendar Plus is not installed or enabled. ' +
+        'Install and enable Calendar Plus, then reload Obsidian.',
+    },
+  ];
+
+  for (const item of cases) {
+    const { env } = createEnv({
+      now: NOW,
+      cp: item.cp(),
+      backups: null,
+      settings: item.settings ? item.settings() : createDefaultSettings(),
+      files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+    });
+
+    const plan = await createEngine(env).planBackfill();
+    const row = plan.rows.find((candidate) => candidate.period === item.period);
+
+    assert.equal(row.configured, false, item.name);
+    assert.equal(row.reason, item.reason, item.name);
+    assert.equal(row.reasonText, item.text, item.name);
+    assert.equal(row.reasonText.includes(item.reason), false, `${item.name} leaked a reason code`);
+  }
+});
+
+test('an unknown backfill reason falls back to the generic row without the raw code', async () => {
+  const realPeriodStatus = periods.periodStatus;
+  periods.periodStatus = (env) =>
+    realPeriodStatus(env).map((entry) =>
+      entry.series === 'daily'
+        ? { ...entry, configured: false, reason: 'future-unknown-reason', reasonText: null }
+        : entry,
+    );
+
+  try {
+    const { env } = createEnv({
+      now: NOW,
+      cp: fivePeriodConfig(),
+      backups: null,
+      files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+    });
+
+    const plan = await createEngine(env).planBackfill();
+    const row = plan.rows.find((candidate) => candidate.period === 'daily');
+
+    assert.equal(row.reason, 'future-unknown-reason');
+    assert.equal(
+      row.reasonText,
+      'Daily is not configured as expected. ' +
+        'Check the period in Calendar Plus settings and in Super Productive Time settings.',
+    );
+    assert.equal(row.reasonText.includes('future-unknown-reason'), false);
+  } finally {
+    periods.periodStatus = realPeriodStatus;
+  }
+});
+
+test('a plan with no tracked hours says how to create them', async () => {
+  const { env } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: {},
+  });
+
+  const plan = await createEngine(env).planBackfill();
+
+  assert.equal(
+    plan.notice,
+    'Super Productive Time: there are no tracked hours to backfill. ' +
+      'Track time in Super Productivity and refresh the snapshot, then try again.',
+  );
+});
+
+test('an empty selection (a cancelled dialog) writes nothing and says how to proceed', async () => {
   const { env, writes } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
@@ -212,8 +341,78 @@ test('an empty selection (a cancelled dialog) writes nothing', async () => {
 
   assert.equal(result.created, 0);
   assert.equal(result.modified, 0);
-  assert.match(result.notice, /nothing was selected/);
+  assert.equal(
+    result.notice,
+    'Super Productive Time: nothing was selected; no notes were written. ' +
+      'Select at least one period and try again.',
+  );
   assert.deepEqual(writes, []);
+});
+
+test('execution that loses the snapshot says how to make it available again', async () => {
+  const { env, writes } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: {},
+  });
+
+  const result = await createEngine(env).executeBackfill([
+    { period: 'daily', createMode: 'block-only' },
+  ]);
+
+  assert.equal(result.created, 0);
+  assert.equal(result.modified, 0);
+  assert.equal(
+    result.notice,
+    'Super Productive Time: no hours snapshot is available; nothing was written. ' +
+      'Refresh on desktop or wait for sync, then try again.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('an unexpected plan failure uses the standard retry and report sentence', async () => {
+  const { env } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+  });
+  env.calendarPlus = () => {
+    throw new Error('boom');
+  };
+
+  const plan = await createEngine(env).planBackfill();
+
+  assert.equal(
+    plan.notice,
+    'Super Productive Time: the backfill plan could not be prepared. ' +
+      'Try again; if this keeps happening, report this message.',
+  );
+});
+
+test('an unexpected execution failure keeps the consequence and adds retry guidance', async () => {
+  const { env } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+  });
+  env.settings = () => {
+    throw new Error('boom');
+  };
+
+  const result = await createEngine(env).executeBackfill([
+    { period: 'daily', createMode: 'block-only' },
+  ]);
+
+  assert.equal(result.created, 0);
+  assert.equal(result.modified, 0);
+  assert.equal(
+    result.notice,
+    'Super Productive Time: the backfill could not be completed; nothing else was written. ' +
+      'Try again; if this keeps happening, report this message.',
+  );
 });
 
 test('executing writes exactly the planned counts, and a second run only skips', async () => {
@@ -580,5 +779,10 @@ test('a write failure is reported per note without aborting the rest', async () 
   assert.equal(result.failed, 1);
   assert.equal(result.created, 1);
   assert.equal(result.errors[0].reason, 'write-failed');
-  assert.match(result.notice, /1 note could not be written/);
+  assert.equal(
+    result.notice,
+    'Super Productive Time: backfill created 1 note, modified 0 notes, skipped 0 notes ' +
+      '(snapshot 1 hour old); 1 note could not be written. ' +
+      'Run the backfill again to retry failed notes.',
+  );
 });

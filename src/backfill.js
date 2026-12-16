@@ -23,6 +23,7 @@ const {
   reconcileLatestBlock,
 } = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
+const { describeReason, RETRY_REPORT } = require('./diagnosis.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -111,7 +112,9 @@ async function computePlan(env, { write }) {
     plan.trackedDays = days.length;
     if (days.length === 0) {
       plan.summary = summaryFor(plan.totals);
-      plan.notice = `${NOTICE_PREFIX}there are no tracked hours to backfill.`;
+      plan.notice =
+        `${NOTICE_PREFIX}there are no tracked hours to backfill. ` +
+        'Track time in Super Productivity and refresh the snapshot, then try again.';
       return plan;
     }
 
@@ -149,14 +152,16 @@ async function computePlan(env, { write }) {
       if (!configured) {
         if (status && status.configured && hasOptions) {
           row.reason = 'empty-format';
-          row.reasonText = 'no filename format is set in Calendar Plus';
         } else if (status) {
           row.reason = status.reason || 'not-configured';
-          row.reasonText = status.reasonText || 'not configured';
         } else {
           row.reason = 'not-configured';
-          row.reasonText = 'not configured';
         }
+
+        // The same catalog prose the settings panel uses, so a disabled row
+        // here and a status row there can never describe the cause differently.
+        const { cause, hint } = describeReason(row.reason, { period });
+        row.reasonText = `${cause}. ${hint}`;
         plan.rows.push(row);
         continue;
       }
@@ -227,7 +232,7 @@ async function computePlan(env, { write }) {
     plan.rows = [];
     plan.totals = emptyTotals();
     plan.summary = summaryFor(plan.totals);
-    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared.`;
+    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${RETRY_REPORT}`;
     return plan;
   }
 }
@@ -418,7 +423,9 @@ async function executeBackfill(env, selection) {
   }
 
   if (selected.size === 0) {
-    result.notice = `${NOTICE_PREFIX}nothing was selected; no notes were written.`;
+    result.notice =
+      `${NOTICE_PREFIX}nothing was selected; no notes were written. ` +
+      'Select at least one period and try again.';
     return result;
   }
 
@@ -427,7 +434,9 @@ async function executeBackfill(env, selection) {
     result.snapshot = plan.snapshot;
     const read = await snapshotModule.readSnapshot(env);
     if (!read.snapshot) {
-      result.notice = `${NOTICE_PREFIX}no hours snapshot is available; nothing was written.`;
+      result.notice =
+        `${NOTICE_PREFIX}no hours snapshot is available; nothing was written. ` +
+        'Refresh on desktop or wait for sync, then try again.';
       return result;
     }
 
@@ -561,7 +570,9 @@ async function executeBackfill(env, selection) {
       result.periods.push(periodResult);
     }
   } catch {
-    result.notice = `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written.`;
+    result.notice =
+      `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written. ` +
+      RETRY_REPORT;
     return result;
   }
 
@@ -572,7 +583,8 @@ async function executeBackfill(env, selection) {
   const age = result.snapshot
     ? `snapshot ${snapshotModule.formatAge(result.snapshot.ageMs)}`
     : 'no hours snapshot available';
-  result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.`;
+  const retry = result.failed > 0 ? ' Run the backfill again to retry failed notes.' : '';
+  result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
   return result;
 }
 
