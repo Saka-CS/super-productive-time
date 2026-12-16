@@ -21,7 +21,7 @@ exactly one project; work with no explicit project belongs to the inbox project.
 **Period** — One of the five spans a period note can represent: daily, weekly, monthly,
 quarterly, yearly. Use "period", not "periodicity" or "interval".
 
-**Period note** — A note that represents exactly one period. A note is a period note only if it
+**Periodic note** — A note that represents exactly one period. A note is a periodic note only if it
 lives in that period's configured folder *and* its title parses as that period's key.
 
 **Period key** — The name that identifies a period: `2026-12-13`, `2026-W51`, `2026-12`,
