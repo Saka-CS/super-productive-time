@@ -1296,6 +1296,192 @@ async function scenarioI(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario I — actionable settings status panel
+// ---------------------------------------------------------------------------
+
+async function panelText(tab) {
+  tab.display();
+  await sleep(25);
+  return settingsText(tab.containerEl);
+}
+
+async function scenarioI(runRoot) {
+  group('Scenario I — actionable settings status panel');
+
+  const cpOptions = fixture.calendarPlusOptions();
+  cpOptions.weekly.folder = '';
+  cpOptions.quarterly.enabled = false;
+  cpOptions.secondDaily = {
+    enabled: true,
+    format: 'YYYY-MM-DD',
+    folder: cpOptions.daily.folder,
+    template: '',
+  };
+
+  const ctx = await setup({ runRoot, label: 'i-status-panel', cpOptions });
+  ctx.plugin.settings.periods.monthly.enabled = false;
+  const tab = ctx.plugin.settingTabs[0];
+
+  await check('period rows name the cause and the setting to fix', async () => {
+    const text = await panelText(tab);
+    assert.ok(text.includes('Daily: configured'));
+    assert.ok(text.includes('Yearly: configured'));
+    assert.ok(
+      text.includes(
+        'Weekly: not configured — no Weekly folder is set in Calendar Plus. ' +
+          'Set the Weekly folder in Calendar Plus settings.',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        'Monthly: not configured — Monthly is switched off in Super Productive Time. ' +
+          'Turn Monthly back on in Super Productive Time settings.',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        'Quarterly: not configured — Quarterly is disabled in Calendar Plus. ' +
+          'Enable Quarterly in Calendar Plus settings.',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        'Second daily: not configured — Second daily uses the same folder as Daily. ' +
+          'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
+      ),
+    );
+  });
+
+  await check('the valid backups row keeps its old wording', () => {
+    const text = settingsText(tab.containerEl);
+    assert.ok(text.includes(`Backups: ${ctx.backupsDir} (detected automatically).`));
+  });
+
+  await check('a missing snapshot explains how to create one', async () => {
+    ctx.gfs.rmSync(path.join(ctx.vaultRoot, SNAPSHOT_PATH));
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Snapshot age: not available (no snapshot has been written yet). ' +
+          'Refresh a periodic note on desktop to create a snapshot.',
+      ),
+    );
+  });
+
+  await check('an unreadable snapshot explains desktop rebuild versus mobile sync', async () => {
+    ctx.write(SNAPSHOT_PATH, '{ not json');
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Snapshot age: not available (the snapshot file could not be read). ' +
+          'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+      ),
+    );
+  });
+
+  await check('an invalid manual backups directory points at Detect and the setting', async () => {
+    ctx.plugin.settings.backupsDir = '/definitely/not/a/backups/folder';
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Backups: /definitely/not/a/backups/folder could not be used ' +
+          '(the configured backups directory does not exist). ' +
+          'Use Detect or correct the backup folder in Super Productive Time settings.',
+      ),
+    );
+  });
+
+  await check('an unreadable manual backups directory uses the same guidance', async () => {
+    const filePath = path.join(ctx.root, 'not-a-directory');
+    ctx.gfs.writeFileSync(filePath, 'x');
+    ctx.plugin.settings.backupsDir = filePath;
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        `Backups: ${filePath} could not be used ` +
+          '(the configured backups directory could not be read). ' +
+          'Use Detect or correct the backup folder in Super Productive Time settings.',
+      ),
+    );
+  });
+
+  await check('no backups found points at Detect and entering the folder', async () => {
+    ctx.plugin.settings.backupsDir = '';
+    ctx.gfs.rmSync(path.join(ctx.backupsDir, fixture.BACKUP_NAMES.base));
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Backups: not found (no Super Productivity backups were found in the known locations). ' +
+          'Use Detect or enter the backup folder in Super Productive Time settings.',
+      ),
+    );
+  });
+
+  await check('a backups check failure uses the standard retry and report sentence', async () => {
+    const original = ctx.plugin.engine.backupsStatus;
+    ctx.plugin.engine.backupsStatus = async () => {
+      throw new Error('boom');
+    };
+    try {
+      const text = await panelText(tab);
+      assert.ok(
+        text.includes(
+          'Backups: the backups directory could not be checked. ' +
+            'Try again; if this keeps happening, report this message.',
+        ),
+      );
+    } finally {
+      ctx.plugin.engine.backupsStatus = original;
+    }
+  });
+
+  await check('an unavailable status uses the standard retry and report sentence', async () => {
+    const original = ctx.plugin.engine.status;
+    ctx.plugin.engine.status = async () => {
+      throw new Error('boom');
+    };
+    try {
+      const text = await panelText(tab);
+      assert.ok(
+        text.includes(
+          'The status is unavailable. ' +
+            'Try again; if this keeps happening, report this message.',
+        ),
+      );
+      assert.equal(text.includes('Snapshot age:'), false);
+    } finally {
+      ctx.plugin.engine.status = original;
+    }
+  });
+
+  await check('the panel never exposes a raw reason code', async () => {
+    const text = await panelText(tab);
+    for (const code of [
+      'calendar-plus-missing',
+      'empty-folder',
+      'disabled-in-calendar-plus',
+      'disabled-in-settings',
+      'same-folder-as-daily',
+      'no-snapshot',
+      'invalid-snapshot',
+      'no-backups-found',
+      'backups-unreadable',
+    ]) {
+      assert.equal(text.includes(code), false, `the panel leaked ${code}`);
+    }
+    facts.scenarioI = { panel: 'no raw reason codes' };
+  });
+
+  const mobile = await setup({ runRoot, label: 'i-status-panel-mobile', desktop: false });
+  await check('on mobile the backup row stays as specified', async () => {
+    const text = await panelText(mobile.plugin.settingTabs[0]);
+    assert.ok(
+      text.includes('Backups: not available on this device; rendering uses the snapshot in the vault.'),
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 

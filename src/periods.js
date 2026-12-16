@@ -12,6 +12,7 @@
 // The longest (most specific) matching folder wins.
 
 const { PERIODS, periodSettings } = require('./settings.js');
+const { describeReason } = require('./diagnosis.js');
 
 const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -222,21 +223,19 @@ function titleFormatDiagnostics(candidates) {
   return { period: entry.period, series: entry.series, format: entry.format };
 }
 
-/** Status of every period series, for reporting and the settings panel. */
-const PERIOD_REASON_TEXT = {
-  'calendar-plus-missing': 'Calendar Plus is not installed or enabled',
-  'disabled-in-calendar-plus': 'disabled in Calendar Plus',
-  'empty-folder': 'no folder is set in Calendar Plus',
-  'same-folder-as-daily': 'shares the daily notes folder',
-  'disabled-in-settings': 'switched off in this plugin',
-  'not-configured': 'not configured',
-};
-
+/**
+ * Adds the status row text to one period series. The reason prose comes from
+ * the shared diagnosis catalog, so a status row and a Notice can never describe
+ * the same cause differently. The text is the cause followed by its fix; the
+ * settings panel prefixes the period label.
+ */
 function withReasonText(entry) {
-  return {
-    ...entry,
-    reasonText: entry.reason ? PERIOD_REASON_TEXT[entry.reason] || entry.reason : null,
-  };
+  if (!entry.reason) return { ...entry, reasonText: null };
+  const { cause, hint } = describeReason(entry.reason, {
+    series: entry.series,
+    period: entry.period,
+  });
+  return { ...entry, reasonText: `${cause}. ${hint}` };
 }
 
 function periodStatus(env) {

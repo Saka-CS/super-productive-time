@@ -22,6 +22,7 @@ const {
 
 const { createEngine, mergeSettings, PERIODS, PERIOD_LABELS } = require('./engine.js');
 const { desktopOnly } = require('./platform.js');
+const { RETRY_REPORT } = require('./diagnosis.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -52,6 +53,19 @@ const SNAPSHOT_REASON_TEXT = {
   'invalid-snapshot': 'the snapshot file could not be read',
   'snapshot-unreadable': 'the snapshot file could not be read',
 };
+
+// Each unavailable snapshot says how to make it available again. The mobile
+// half of the hint matters because a phone can never rebuild it itself.
+const SNAPSHOT_REASON_HINT = {
+  'no-snapshot': 'Refresh a periodic note on desktop to create a snapshot.',
+  'invalid-snapshot':
+    'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+  'snapshot-unreadable':
+    'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+};
+
+const SNAPSHOT_DEFAULT_HINT =
+  'Refresh a periodic note on desktop or wait for sync on mobile.';
 
 // Only failures a person can act on are surfaced at load. "No backups" is a
 // normal state, not an error, and must not nag on every start.
@@ -470,23 +484,25 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     new Setting(target).setName('Status').setHeading();
 
     if (!status) {
-      target.createEl('p', { text: 'The status is unavailable.' });
+      target.createEl('p', { text: `The status is unavailable. ${RETRY_REPORT}` });
     } else {
       const paragraph = (text) => target.createEl('p', { text });
 
       paragraph(`Snapshot: ${status.snapshotPath}`);
-      paragraph(
-        status.available
-          ? `Snapshot age: ${status.age}`
-          : `Snapshot age: not available (${SNAPSHOT_REASON_TEXT[status.reason] || status.reason}).`,
-      );
+      if (status.available) {
+        paragraph(`Snapshot age: ${status.age}`);
+      } else {
+        const cause = SNAPSHOT_REASON_TEXT[status.reason] || 'the snapshot is unavailable';
+        const hint = SNAPSHOT_REASON_HINT[status.reason] || SNAPSHOT_DEFAULT_HINT;
+        paragraph(`Snapshot age: not available (${cause}). ${hint}`);
+      }
       paragraph(`Tracked days: ${status.trackedDays}`);
     }
 
     const paragraph = (text) => target.createEl('p', { text });
 
     if (!backups) {
-      paragraph('Backups: the backups directory could not be checked.');
+      paragraph(`Backups: the backups directory could not be checked. ${RETRY_REPORT}`);
     } else if (backups.ok) {
       paragraph(
         `Backups: ${backups.directory} (${
@@ -497,10 +513,15 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       paragraph('Backups: not available on this device; rendering uses the snapshot in the vault.');
     } else if (backups.directory) {
       paragraph(
-        `Backups: ${backups.directory} could not be used (${backups.reasonText || backups.reason}).`,
+        `Backups: ${backups.directory} could not be used ` +
+          `(${backups.reasonText || 'the backups directory could not be used'}). ` +
+          'Use Detect or correct the backup folder in Super Productive Time settings.',
       );
     } else {
-      paragraph(`Backups: not found (${backups.reasonText || backups.reason}). Use Detect.`);
+      paragraph(
+        `Backups: not found (${backups.reasonText || 'no Super Productivity backups were found'}). ` +
+          'Use Detect or enter the backup folder in Super Productive Time settings.',
+      );
     }
 
     new Setting(target).setName('Periods').setHeading();
@@ -511,7 +532,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         paragraph(
           period.configured
             ? `${label}: configured`
-            : `${label}: not configured (${period.reasonText || period.reason}).`,
+            : `${label}: not configured — ${period.reasonText || 'not configured'}`,
         );
       }
     }
