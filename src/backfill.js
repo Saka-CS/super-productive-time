@@ -1,6 +1,6 @@
 'use strict';
 
-// Backfill: writing history into period notes behind a warning.
+// Backfill: writing history into periodic notes behind a warning.
 //
 // Planning is derived entirely from the live snapshot and the live Calendar
 // Plus configuration. It counts what would happen to every period key that
@@ -12,7 +12,7 @@
 // It is deliberately a small copy of the three pure pieces that Calendar Plus
 // does not export: the note path, the template text and its tokens.
 
-const { PERIODS, PERIOD_LABELS } = require('./settings.js');
+const { PERIODS } = require('./settings.js');
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
 const {
@@ -23,6 +23,16 @@ const {
   reconcileLatestBlock,
 } = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
+const {
+  PERIOD_LABELS,
+  describeReason,
+  causeHint,
+  RETRY_REPORT,
+  noTrackedHoursText,
+  nothingSelectedText,
+  noBackfillSnapshotText,
+  BACKFILL_FAILED_RETRY,
+} = require('./diagnosis.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -89,7 +99,7 @@ function notePath(folder, key) {
 /**
  * Builds the plan. `write` is false for the read-only plan the modal shows and
  * true for execution, which persists the snapshot once before writing notes.
- * Planning never writes a period note, creates a folder or touches the
+ * Planning never writes a periodic note, creates a folder or touches the
  * snapshot: cancelling leaves the vault byte-identical.
  */
 async function computePlan(env, { write }) {
@@ -111,7 +121,7 @@ async function computePlan(env, { write }) {
     plan.trackedDays = days.length;
     if (days.length === 0) {
       plan.summary = summaryFor(plan.totals);
-      plan.notice = `${NOTICE_PREFIX}there are no tracked hours to backfill.`;
+      plan.notice = `${NOTICE_PREFIX}${noTrackedHoursText()}`;
       return plan;
     }
 
@@ -129,7 +139,7 @@ async function computePlan(env, { write }) {
           status.configured &&
           hasOptions &&
           typeof options.format === 'string' &&
-          options.format.length > 0,
+          options.format.trim().length > 0,
       );
 
       const row = {
@@ -147,16 +157,11 @@ async function computePlan(env, { write }) {
       };
 
       if (!configured) {
-        if (status && status.configured && hasOptions) {
-          row.reason = 'empty-format';
-          row.reasonText = 'no filename format is set in Calendar Plus';
-        } else if (status) {
-          row.reason = status.reason || 'not-configured';
-          row.reasonText = status.reasonText || 'not configured';
-        } else {
-          row.reason = 'not-configured';
-          row.reasonText = 'not configured';
-        }
+        row.reason = (status && status.reason) || 'not-configured';
+
+        // The same catalog prose the settings panel uses, so a disabled row
+        // here and a status row there can never describe the cause differently.
+        row.reasonText = causeHint(describeReason(row.reason, { period }));
         plan.rows.push(row);
         continue;
       }
@@ -227,7 +232,7 @@ async function computePlan(env, { write }) {
     plan.rows = [];
     plan.totals = emptyTotals();
     plan.summary = summaryFor(plan.totals);
-    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared.`;
+    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${RETRY_REPORT}`;
     return plan;
   }
 }
@@ -418,7 +423,7 @@ async function executeBackfill(env, selection) {
   }
 
   if (selected.size === 0) {
-    result.notice = `${NOTICE_PREFIX}nothing was selected; no notes were written.`;
+    result.notice = `${NOTICE_PREFIX}${nothingSelectedText()}`;
     return result;
   }
 
@@ -427,7 +432,7 @@ async function executeBackfill(env, selection) {
     result.snapshot = plan.snapshot;
     const read = await snapshotModule.readSnapshot(env);
     if (!read.snapshot) {
-      result.notice = `${NOTICE_PREFIX}no hours snapshot is available; nothing was written.`;
+      result.notice = `${NOTICE_PREFIX}${noBackfillSnapshotText()}`;
       return result;
     }
 
@@ -561,7 +566,9 @@ async function executeBackfill(env, selection) {
       result.periods.push(periodResult);
     }
   } catch {
-    result.notice = `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written.`;
+    result.notice =
+      `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written. ` +
+      RETRY_REPORT;
     return result;
   }
 
@@ -572,7 +579,8 @@ async function executeBackfill(env, selection) {
   const age = result.snapshot
     ? `snapshot ${snapshotModule.formatAge(result.snapshot.ageMs)}`
     : 'no hours snapshot available';
-  result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.`;
+  const retry = result.failed > 0 ? BACKFILL_FAILED_RETRY : '';
+  result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
   return result;
 }
 

@@ -261,6 +261,31 @@ function existingSnapshot() {
   });
 }
 
+test('discovery failures explain themselves in prose, never a raw reason code', async () => {
+  const noFilesystem = envWith(null, { backups: null, desktop: false });
+  const unavailable = await createEngine(noFilesystem.env).discoverBackups();
+  assert.equal(unavailable.reason, 'no-filesystem');
+  assert.equal(unavailable.reasonText, 'filesystem access is unavailable on this device');
+
+  const nothingFound = envWith(profile({ dirs: {} }));
+  const found = await createEngine(nothingFound.env).discoverBackups();
+  assert.equal(found.reason, 'no-backups-found');
+  assert.equal(found.reasonText, 'in the known locations');
+
+  const unreadable = envWith(profile({ dirs: {}, unreadable: [FLATPAK] }));
+  const blocked = await createEngine(unreadable.env).discoverBackups();
+  assert.equal(blocked.reason, 'no-backups-found');
+  assert.equal(blocked.reasonText, 'some known folders could not be read');
+
+  // The adapter shows this prose as the Detect cause, so it must never be the
+  // stable reason code.
+  const rawCode = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
+  for (const result of [unavailable, found, blocked]) {
+    assert.equal(rawCode.test(result.reasonText), false, result.reasonText);
+    assert.equal(String(result.reasonText).includes(result.reason), false);
+  }
+});
+
 test('no backups anywhere is explained and rendering completes from the last snapshot', async () => {
   const discovery = profile({ dirs: {} });
   const { env, readFile } = envWith(discovery, {
@@ -273,7 +298,7 @@ test('no backups anywhere is explained and rendering completes from the last sna
   const found = await engine.discoverBackups();
   assert.equal(found.ok, false);
   assert.equal(found.reason, 'no-backups-found');
-  assert.match(found.reasonText, /no Super Productivity backups/i);
+  assert.match(found.reasonText, /known locations/i);
 
   const built = await engine.rebuildSnapshot();
   assert.equal(built.ok, false);
@@ -319,6 +344,35 @@ test('a manually set but unreadable directory is explained by the backups status
   assert.equal(status.directory, CUSTOM);
   assert.equal(status.reason, 'backups-unreadable');
   assert.match(status.reasonText, /could not be read/);
+});
+
+test('a manually set directory without JSON backups is explained by the backups status', async () => {
+  const discovery = profile({ dirs: { [CUSTOM]: { 'notes.txt': 'not a backup' } } });
+  const settings = createDefaultSettings();
+  settings.backupsDir = CUSTOM;
+  const { env } = envWith(discovery, { settings });
+
+  const status = await createEngine(env).backupsStatus();
+
+  assert.equal(status.ok, false);
+  assert.equal(status.source, 'setting');
+  assert.equal(status.directory, CUSTOM);
+  assert.equal(status.reason, 'no-readable-backup');
+  assert.equal(
+    status.reasonText,
+    'the configured backups directory holds no JSON backup files',
+  );
+});
+
+test('without filesystem access the backups status says so instead of throwing', async () => {
+  const { env } = createEnv({ now: NOW, backups: null, files: {} });
+  env.discovery = () => null;
+
+  const status = await createEngine(env).backupsStatus();
+
+  assert.equal(status.ok, false);
+  assert.equal(status.reason, 'no-filesystem');
+  assert.equal(status.reasonText, 'filesystem access is unavailable on this device');
 });
 
 test('an empty XDG_CONFIG_HOME falls back to ~/.config', async () => {

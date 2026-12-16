@@ -1,9 +1,9 @@
-# Acceptance record — 2026-12-15
+# Acceptance record — 2026-12-16
 
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 38/38 checks
+- **Result:** PASS — 91/91 checks
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
@@ -64,7 +64,7 @@ days from `2026-12-14_084455.json`.
 ## Load time
 
 Enabling the plugin on desktop ran the real `onLayoutReady` path, which rebuilt the derived snapshot
-from the newest backup before any note existed: the snapshot held the six tracked days and no period
+from the newest backup before any note existed: the snapshot held the six tracked days and no periodic
 note was created. The rebuild was silent (no Notice), because nothing had failed. A later backup
 added to the fake home was picked up by calling the plugin's own rebuild method, proving the same
 path the load uses. On mobile the same load point did not touch the filesystem and did not write the
@@ -84,7 +84,7 @@ refreshed through the real command:
 ## Backfill: promised versus actual
 
 Vault state before the plan: marker-less notes for daily `2026-12-13`, monthly `2026-12` and yearly
-`2026`; a weekly `2026-W51` that already had a block; the other ten period notes missing.
+`2026`; a weekly `2026-W51` that already had a block; the other ten periodic notes missing.
 
 | Period | Creates | Modifies | Skips |
 | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ Vault state before the plan: marker-less notes for daily `2026-12-13`, monthly `
   Notice: `backfill created 6 notes, modified 2 notes, skipped 0 notes (snapshot just now).`
 - The template-created daily `2026-12-14` had its tokens resolved (`date: 2026-12-14`, no `{{`
   remaining); the block-only monthly `2027-01` contained nothing but the block.
-- Running the same selection again: **created 0, modified 0, skipped 8**, and the period-note tree
+- Running the same selection again: **created 0, modified 0, skipped 8**, and the periodic-note tree
   hash was unchanged.
 - Filling in the remaining periods: **created 5, modified 1, skipped 9**. A plan afterwards stated
   `Creates 0 notes, modifies 0 notes` with totals `{create: 0, modify: 0, skip: 15}`, and running it
@@ -109,14 +109,47 @@ Vault state before the plan: marker-less notes for daily `2026-12-13`, monthly `
 
 ## Bulk refresh
 
-After a backfill created all 15 period notes, a newer backup (`2026-12-14_103000.json`) added 2 h on
+After a backfill created all 15 periodic notes, a newer backup (`2026-12-14_103000.json`) added 2 h on
 2026-12-16.
 
-- `Refresh tracked hours (all periods for today)` → `refreshed 5 period notes for today (snapshot
-  just now)`; the week became 10.00 h and the month, quarter and year became 13.00 h, in place.
-- `Refresh all period notes` → `refreshed 15 period notes (snapshot just now)`.
+- `Refresh tracked hours (all periods for today)` → `Super Productive Time: refreshed 5 periodic
+  notes for today (snapshot just now)`; the week became 10.00 h and the month, quarter and year
+  became 13.00 h, in place.
+- `Refresh all periodic notes` → `Super Productive Time: refreshed 15 periodic notes (snapshot just
+  now)`.
 - No note was created (15 before, 15 after; no `2026-12-16` daily note appeared), and the daily
   journal's bytes outside the markers were identical.
+
+## Actionable diagnostics
+
+Scenarios G–L exercise the message contract through the real bundled plugin and assert the exact
+Notice and panel strings, including the `Super Productive Time: ` prefix and the standard
+`Try again; if this keeps happening, report this message.` sentence.
+
+- **Recognition (G)** — the triggering case (Daily enabled with an empty folder, other periods
+  disabled, daily filename) names the missing Daily folder; a disabled Calendar Plus period, a
+  period switched off in Super Productive Time, an outside-folder note and a wrong title each name
+  their own setting; a basename matching several period kinds and a period kind that cannot be
+  inferred both get the generic "enable the periods you use" guidance. Every refusal leaves the note
+  byte-identical, and no Notice contains a raw reason code.
+- **Bulk refresh (H)** — missing Calendar Plus and no-ready-period summaries carry the same install
+  or configure fix as a single-note refresh; a partial failure keeps the failed note names and adds
+  `Refresh those notes individually for details.`
+- **Markers and snapshots (I)** — duplicate, incomplete and reversed markers keep their line numbers
+  and say how to repair them; unclosed frontmatter says to close it with `---`; the desktop
+  no-readable-backup and no-snapshot cases name the backup folder, Detect, desktop refresh and mobile
+  sync.
+- **Settings panel (J)** — each unconfigured period row shows the cause and the setting to fix;
+  missing and unreadable snapshots explain desktop rebuild versus mobile sync; invalid backups
+  directories point at Detect and the setting; check failures use the standard retry sentence; the
+  panel never exposes a raw reason code.
+- **Startup, Detect and catch-alls (K)** — the missing-Calendar-Plus startup Notice says to install
+  and reload; each load-time snapshot rebuild failure keeps its specific hint; Detect failure keeps
+  the cause and points at the backup folder setting; refresh, bulk, backfill, new-note and settings
+  catch-alls all end with retry or report guidance.
+- **Backfill warnings and results (L)** — disabled rows name the period, cause, fix and
+  `Nothing will be written.`; missing tracked hours, nothing selected and a lost snapshot each say
+  how to proceed; failed results tell the person to run the backfill again.
 
 ## Bytes outside the block
 
@@ -140,7 +173,8 @@ marker on line 15 — with journal text before and after them. A real refresh th
   lines survived;
 - recorded no write to the note at all; and
 - reported `Super Productive Time: the hours markers are ambiguous: more than one start
-  marker was found (line 15); nothing was written.`
+  marker was found (line 15). Leave one start marker and one end marker, then try again;
+  nothing was written.`
 
 The unit suite pins the same refusal for bulk refresh (counted as not refreshed) and
 backfill (counted as skipped), together with every other malformed and preservation
@@ -161,7 +195,7 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 ## Safety confirmation
 
-- Every one of the 246 write operations recorded across the six scenarios resolved inside the
+- Every one of the 570 write operations recorded across the acceptance scenarios resolved inside the
   disposable run root; a write outside it would throw at the moment it happened, and the run asserts
   the recorded set explicitly at the end. The refused duplicate-block note was not written at all.
 - The path guard refuses the real vault (`~/Documents/Obsidian`), every known Super Productivity
@@ -215,9 +249,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 9. Run **Backfill tracked hours**, read the summary, cancel, and confirm nothing was created. Then
    run it again, keep only two periods, confirm, and compare against the summary. — *automated
    except the cancel click itself; cancellation is a no-write path in the adapter.*
-10. Run **Refresh tracked hours (all periods for today)** and **Refresh all period notes** and read
+10. Run **Refresh tracked hours (all periods for today)** and **Refresh all periodic notes** and read
     the Notices. — *automated.*
-11. On a phone (or with the vault synced to one), create a period note and confirm the block appears
+11. On a phone (or with the vault synced to one), create a periodic note and confirm the block appears
     with `No tracked time.` or with synced numbers, and that an existing block survives. — *automated
     against the platform flag; real-hardware sync is manual.*
 

@@ -81,8 +81,11 @@ function changedDuringWrite(outcome) {
   assert.equal(outcome.status, 'skipped', 'a refused race is never reported as written');
   assert.equal(outcome.reason, 'changed-during-write');
   assert.equal(outcome.changed, false);
-  assert.match(outcome.notice, /changed while the hours block was being written/);
-  assert.match(outcome.notice, /nothing was written/);
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: 2026-W51 changed while the hours block was being written. ' +
+      'Refresh it again; nothing was written.',
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -188,8 +191,11 @@ test('a note that vanishes during the write is skipped as not found', async () =
   assert.equal(outcome.status, 'skipped');
   assert.equal(outcome.reason, 'note-not-found');
   assert.equal(outcome.changed, false);
-  assert.match(outcome.notice, /could not be read/);
-  assert.match(outcome.notice, /nothing was written/);
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: the note could not be read. Check that it still exists and try ' +
+      'again; nothing was written.',
+  );
   assert.equal(harness.readFile(WEEKLY_NOTE), null);
   assert.deepEqual(harness.writesTo(WEEKLY_NOTE), []);
 });

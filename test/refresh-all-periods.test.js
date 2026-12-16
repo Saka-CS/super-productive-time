@@ -1,6 +1,6 @@
 'use strict';
 
-// Bulk refresh: "all periods for today" and "all period notes".
+// Bulk refresh: "all periods for today" and "all periodic notes".
 //
 // Every test drives only the engine's public operations and asserts what a
 // person would see in the vault: which notes changed, which were left byte for
@@ -107,8 +107,10 @@ test('all periods for today refreshes each existing daily, weekly, monthly, quar
   assert.equal(outcome.snapshot.generatedAt, NOW);
   assert.equal(outcome.snapshot.sourceBackup, '2026-12-14_095500.json');
   assert.equal(outcome.snapshot.ageMs, 0);
-  assert.match(outcome.notice, /refreshed 5 period notes for today/);
-  assert.match(outcome.notice, /snapshot just now/);
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: refreshed 5 periodic notes for today (snapshot just now).',
+  );
 
   const totals = {
     daily: '1.50 h',
@@ -139,7 +141,7 @@ test('all periods for today creates nothing for periods that have no note', asyn
   const outcome = await createEngine(env).refreshToday();
 
   assert.equal(outcome.refreshed, 1);
-  assert.match(outcome.notice, /refreshed 1 period note for today/);
+  assert.match(outcome.notice, /refreshed 1 periodic note for today/);
   assert.deepEqual(
     writes.map((write) => write.path).filter((path) => path.endsWith('.md')),
     [DAILY_NOTE],
@@ -149,7 +151,7 @@ test('all periods for today creates nothing for periods that have no note', asyn
   }
 });
 
-test('refresh all period notes refreshes every recognized note and leaves unrelated and near-miss notes alone', async () => {
+test('refresh all periodic notes refreshes every recognized note and leaves unrelated and near-miss notes alone', async () => {
   const nearMissWeek = `${WEEKLY_FOLDER}/2026-W99.md`;
   const notAPeriodNote = `${WEEKLY_FOLDER}/notes.md`;
   const unrelated = 'Journal/2026-12-14.md';
@@ -175,7 +177,7 @@ test('refresh all period notes refreshes every recognized note and leaves unrela
 
   assert.equal(outcome.refreshed, 4);
   assert.equal(outcome.changed, true);
-  assert.match(outcome.notice, /refreshed 4 period notes/);
+  assert.match(outcome.notice, /refreshed 4 periodic notes/);
   assert.match(outcome.notice, /snapshot just now/);
 
   assert.ok(readFile(YESTERDAY_NOTE).includes('**Total: 1.00 h**'));
@@ -195,7 +197,7 @@ test('refresh all period notes refreshes every recognized note and leaves unrela
   assert.deepEqual([...store.keys()].filter((path) => path.endsWith('.md')).sort(), mdBefore);
 });
 
-test('refresh all period notes keeps text outside the markers byte-identical and is idempotent', async () => {
+test('refresh all periodic notes keeps text outside the markers byte-identical and is idempotent', async () => {
   const original = [
     '---',
     'tags: journal',
@@ -284,7 +286,7 @@ test('a bulk refresh reports the count and the snapshot age from the injected cl
     sourceBackup: '2026-12-14_080000.json',
     ageMs: 2 * HOUR,
   });
-  assert.match(outcome.notice, /refreshed 1 period note/);
+  assert.match(outcome.notice, /refreshed 1 periodic note/);
   assert.match(outcome.notice, /snapshot 2 hours old/);
   assert.deepEqual(writesTo(SNAPSHOT_PATH), []);
 });
@@ -307,8 +309,12 @@ test('with no period configured both bulk refreshes explain why and write nothin
     assert.equal(outcome.status, 'skipped');
     assert.equal(outcome.refreshed, 0);
     assert.equal(outcome.reason, 'no-configured-period');
-    assert.match(outcome.notice, /no period is configured/);
-    assert.match(outcome.notice, /nothing was written/);
+    assert.equal(
+      outcome.notice,
+      'Super Productive Time: no periodic notes are ready in Calendar Plus. Enable the periods ' +
+        'you use and set their Daily, Weekly, Monthly, Quarterly and Yearly folders in Calendar ' +
+        'Plus settings, and check they are on in Super Productive Time settings; nothing was written.',
+    );
   }
 
   assert.deepEqual(writes, []);
@@ -327,12 +333,16 @@ test('without Calendar Plus both bulk refreshes explain why and write nothing', 
   for (const outcome of [await engine.refreshToday(), await engine.refreshAll()]) {
     assert.equal(outcome.status, 'skipped');
     assert.equal(outcome.reason, 'calendar-plus-missing');
-    assert.match(outcome.notice, /Calendar Plus is not installed or enabled/);
+    assert.equal(
+      outcome.notice,
+      'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable ' +
+        'Calendar Plus, then reload Obsidian; nothing was written.',
+    );
   }
   assert.deepEqual(writes, []);
 });
 
-test('refreshing a note that is not a period note says so clearly and writes nothing', async () => {
+test('refreshing a note that is not a periodic note says so clearly and writes nothing', async () => {
   const unrelated = 'Journal/2026-12-14.md';
   const nearMiss = `${WEEKLY_FOLDER}/2026-W99.md`;
   const { env, writes, readFile } = createEnv({
@@ -346,13 +356,22 @@ test('refreshing a note that is not a period note says so clearly and writes not
   const outside = await engine.refreshNote(unrelated);
   assert.equal(outside.status, 'skipped');
   assert.equal(outside.reason, 'not-in-period-folder');
-  assert.match(outside.notice, /not a recognised period note/);
-  assert.match(outside.notice, /nothing was written/);
+  assert.equal(
+    outside.notice,
+    "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
+      'Daily folder. Move it into the Daily folder or change the Daily folder in Calendar Plus ' +
+      'settings; nothing was written.',
+  );
 
   const title = await engine.refreshNote(nearMiss);
   assert.equal(title.status, 'skipped');
   assert.equal(title.reason, 'title-does-not-match-format');
-  assert.match(title.notice, /not a recognised period note/);
+  assert.equal(
+    title.notice,
+    "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+      'Weekly filename format (gggg-[W]ww). Rename the note to match that format or change the ' +
+      'format in Calendar Plus settings; nothing was written.',
+  );
 
   assert.deepEqual(writes, []);
   assert.equal(readFile(unrelated), 'Journal text.\n');
@@ -395,7 +414,7 @@ test('disabled periods and periods with an empty folder are never decorated', as
   const outcome = await createEngine(env).refreshAll();
 
   assert.equal(outcome.refreshed, 1);
-  assert.match(outcome.notice, /refreshed 1 period note/);
+  assert.match(outcome.notice, /refreshed 1 periodic note/);
   assert.ok(readFile(daily).includes('**Total: 1.50 h**'));
   assert.equal(readFile(disabledWeekly), 'Weekly note that must stay.\n');
   assert.equal(readFile(unconfiguredMonthly), 'Monthly note that must stay.\n');
@@ -407,14 +426,22 @@ test('disabled periods and periods with an empty folder are never decorated', as
 
 test('one failing note is reported without aborting the rest of the refresh', async () => {
   const failing = DAILY_NOTE;
+  const generatedAt = '2026-12-14T08:00:00+03:00';
   const { env, readFile, writesTo } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
-    backups: { '2026-12-14_095500.json': backupWithDays() },
+    backups: null,
     files: {
       [failing]: noteWithStaleBlock('daily'),
       [MONTHLY_NOTE]: noteWithStaleBlock('month'),
       [WEEKLY_NOTE]: noteWithStaleBlock('week'),
+      [SNAPSHOT_PATH]: JSON.stringify({
+        generatedAt,
+        sourceBackup: '2026-12-14_080000.json',
+        days: Object.fromEntries(
+          Object.entries(TRACKED_DAYS).map(([day, ms]) => [day, { 'Draw A Box': ms }]),
+        ),
+      }),
     },
   });
 
@@ -429,8 +456,11 @@ test('one failing note is reported without aborting the rest of the refresh', as
   assert.equal(outcome.refreshed, 2);
   assert.equal(outcome.failed, 1);
   assert.equal(outcome.status, 'error');
-  assert.match(outcome.notice, /refreshed 2 period notes/);
-  assert.match(outcome.notice, /could not be refreshed/);
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: refreshed 2 periodic notes (snapshot 2 hours old); 1 note could ' +
+      'not be refreshed: 2026-12-14. Refresh those notes individually for details.',
+  );
 
   assert.equal(readFile(failing), noteWithStaleBlock('daily'));
   assert.ok(readFile(MONTHLY_NOTE).includes('**Total: 4.50 h**'));

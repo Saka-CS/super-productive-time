@@ -109,7 +109,13 @@
  * ---------------------------------------------------------------------------
  *
  * `recognizeNote(path)`  the period a note belongs to, or why it is not one.
- * `periodStatus()`       every period series with its configured state.
+ *                        A refusal may carry an internal `diagnostics` object
+ *                        with the inferred period kind/series and, for a wrong
+ *                        title, the expected format. It changes no outcome.
+ * `periodStatus()`       every period series as
+ *                        {series, period, configured, reason, reasonText}.
+ *                        `reasonText` is the shared catalog cause followed by
+ *                        its fix; configured rows have a null reason.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
@@ -149,7 +155,7 @@
  *                   monthly, quarterly and yearly periods containing "today"
  *                   (the injected clock). A period without a note is not
  *                   reported and nothing is created.
- * `refreshAll()`    refreshes every recognized period note under the configured
+ * `refreshAll()`    refreshes every recognized periodic note under the configured
  *                   period folders. Nothing is created; notes that fail
  *                   recognition are left byte for byte alone.
  *
@@ -168,7 +174,7 @@
  *
  * `planBackfill()`      read-only plan for the backfill command. On desktop it
  *                        refreshes the snapshot first, like a render; it never
- *                        writes a period note or creates a folder. Resolves to
+ *                        writes a periodic note or creates a folder. Resolves to
  *                        {rows, totals, summary, snapshot, trackedDays, notice}.
  *                        Each row is
  *                        {period, label, configured, reason, reasonText,

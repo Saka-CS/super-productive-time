@@ -18,7 +18,7 @@ exactly one project; work with no explicit project belongs to the inbox project.
 
 ## Periods
 
-**Period** — One of the five spans a period note can represent: daily, weekly, monthly,
+**Period** — One of the five spans a periodic note can represent: daily, weekly, monthly,
 quarterly, yearly. Use "period", not "periodicity" or "interval".
 
 **Periodic note** — A note that represents exactly one period. A note is a periodic note only if it
@@ -33,10 +33,10 @@ convention rather than chosen per note.
 
 ## Rendered output
 
-**Hours block** — The region of a period note holding that period's tracked hours. It is
+**Hours block** — The region of a periodic note holding that period's tracked hours. It is
 delimited by markers so it can be rewritten in place without touching the note around it.
 
 **Hours snapshot** — A derived, compact record of tracked hours per day and per project, shared
-by every device and rendered into period notes. It is the only thing rendering reads.
+by every device and rendered into periodic notes. It is the only thing rendering reads.
 
 **Period total** — The sum of tracked hours inside one period.

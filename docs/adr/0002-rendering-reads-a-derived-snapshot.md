@@ -6,7 +6,7 @@ Date: 2026-12-14
 ## Context
 
 Tracked hours live in Super Productivity's automatic backups, outside the
-vault, in a profile directory that only a desktop app can reach. Period notes
+vault, in a profile directory that only a desktop app can reach. Periodic notes
 live inside the vault and sync between devices, including phones. Rendering
 happens when a note is created and whenever a person refreshes a note.
 
@@ -21,7 +21,7 @@ to hold.
 All rendering reads one derived document, the hours snapshot.
 
 - The snapshot lives at the fixed vault path `super-productive-time/snapshot.json`
-  and is the only artefact the plugin writes outside period notes.
+  and is the only artefact the plugin writes outside periodic notes.
 - Its shape is
   `{ generatedAt, sourceBackup, days }`, where `days` is
   `{ "YYYY-MM-DD": { "<project title>": milliseconds } }`. Project titles are

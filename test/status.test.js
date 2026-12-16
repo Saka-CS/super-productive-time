@@ -50,6 +50,13 @@ test('status reports the snapshot path, age, tracked-day count and every period'
   const periods = Object.fromEntries(status.periods.map((entry) => [entry.series, entry]));
   assert.equal(periods.daily.configured, true);
   assert.equal(periods.daily.reason, null);
+  for (const entry of status.periods) {
+    assert.equal(
+      Object.hasOwn(entry, 'enabled'),
+      false,
+      `${entry.series} must not publish an internal enabled flag`,
+    );
+  }
   assert.equal(periods.weekly.configured, true);
   assert.equal(periods.monthly.configured, true);
   assert.equal(periods.quarterly.configured, false);
@@ -58,6 +65,109 @@ test('status reports the snapshot path, age, tracked-day count and every period'
   assert.equal(periods.yearly.configured, true);
 
   assert.deepEqual(writes, []);
+});
+
+test('period status rows carry the shared cause and hint with their period label', async () => {
+  const cases = [
+    {
+      reason: 'calendar-plus-missing',
+      series: 'daily',
+      cp: () => null,
+      settings: () => createDefaultSettings(),
+      text:
+        'Calendar Plus is not installed or enabled. ' +
+        'Install and enable Calendar Plus, then reload Obsidian.',
+    },
+    {
+      reason: 'disabled-in-calendar-plus',
+      series: 'quarterly',
+      cp: () => fivePeriodConfig(),
+      settings: () => createDefaultSettings(),
+      text: 'Quarterly is disabled in Calendar Plus. Enable Quarterly in Calendar Plus settings.',
+    },
+    {
+      reason: 'empty-folder',
+      series: 'weekly',
+      cp: () => {
+        const config = fivePeriodConfig();
+        config.weekly.folder = '';
+        return config;
+      },
+      settings: () => createDefaultSettings(),
+      text:
+        'no Weekly folder is set in Calendar Plus. ' +
+        'Set the Weekly folder in Calendar Plus settings.',
+    },
+    {
+      reason: 'same-folder-as-daily',
+      series: 'secondDaily',
+      cp: () => {
+        const config = fivePeriodConfig();
+        config.secondDaily = {
+          enabled: true,
+          format: 'YYYY-MM-DD',
+          folder: config.daily.folder,
+          template: '',
+        };
+        return config;
+      },
+      settings: () => createDefaultSettings(),
+      text:
+        'Second daily uses the same folder as Daily. ' +
+        'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
+    },
+    {
+      reason: 'empty-format',
+      series: 'weekly',
+      cp: () => {
+        const config = fivePeriodConfig();
+        config.weekly.format = '';
+        return config;
+      },
+      settings: () => createDefaultSettings(),
+      text:
+        'no Weekly filename format is set in Calendar Plus. ' +
+        'Set a filename format for Weekly in Calendar Plus settings.',
+    },
+    {
+      reason: 'disabled-in-settings',
+      series: 'daily',
+      cp: () => {
+        const config = fivePeriodConfig();
+        // A switched-off period is reported as switched off even when its
+        // Calendar Plus filename format is also empty.
+        config.daily.format = '';
+        return config;
+      },
+      settings: () => {
+        const settings = createDefaultSettings();
+        settings.periods.daily.enabled = false;
+        return settings;
+      },
+      text:
+        'Daily is switched off in Super Productive Time. ' +
+        'Turn Daily back on in Super Productive Time settings.',
+    },
+  ];
+
+  for (const item of cases) {
+    const { env } = createEnv({
+      now: NOW,
+      cp: item.cp(),
+      backups: null,
+      settings: item.settings(),
+      files: {},
+    });
+
+    const entry = (await createEngine(env).status()).periods.find(
+      (candidate) => candidate.series === item.series,
+    );
+
+    assert.equal(entry.configured, false, item.reason);
+    assert.equal(entry.reason, item.reason, item.reason);
+    assert.equal(entry.reasonText, item.text, item.reason);
+    assert.equal(entry.reasonText.includes(item.reason), false, `${item.reason} leaked`);
+  }
 });
 
 test('with no snapshot, status says so and never builds one or touches the backups', async () => {

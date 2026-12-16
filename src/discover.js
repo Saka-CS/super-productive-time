@@ -16,6 +16,11 @@
 // not claimed as verified.
 
 const { backupFiles } = require('./backups.js');
+const {
+  discoveryReasonText,
+  candidateReasonText,
+  backupsStatusReasonText,
+} = require('./diagnosis.js');
 
 // Any JSON file in the backups directory is a candidate; a file named like
 // Super Productivity's automatic backups is the common case, not a rule.
@@ -45,19 +50,6 @@ const WINDOWS_MSIX_SEGMENTS = [
   'superProductivity',
   'backups',
 ];
-
-const REASON_TEXT = {
-  'no-filesystem': 'filesystem access is unavailable on this device',
-  'no-candidates': 'no Super Productivity backup location applies to this system',
-  'no-backups-found': 'no Super Productivity backups were found in the known locations',
-  'discovery-failed': 'backup detection could not run',
-};
-
-const CANDIDATE_REASON_TEXT = {
-  'not-found': 'the directory does not exist',
-  unreadable: 'the directory could not be read',
-  'no-backups': 'the directory holds no JSON backup files',
-};
 
 /** Joins path segments with the separator of the simulated platform. */
 function joinPath(platform, ...segments) {
@@ -138,7 +130,7 @@ function candidateFailure(path, source, reason) {
     newest: null,
     mtimeMs: null,
     reason,
-    reasonText: CANDIDATE_REASON_TEXT[reason] || reason,
+    reasonText: candidateReasonText(reason),
   };
 }
 
@@ -224,7 +216,7 @@ function failure(reason, candidates = []) {
     candidates,
     source: 'auto',
     reason,
-    reasonText: REASON_TEXT[reason] || reason,
+    reasonText: discoveryReasonText(reason),
   };
 }
 
@@ -259,12 +251,9 @@ async function discoverBackups(env) {
   const valid = scanned.filter((candidate) => candidate.valid).sort(newer);
   if (valid.length === 0) {
     const unreadable = scanned.some((candidate) => candidate.reason === 'unreadable');
-    const reasonText = unreadable
-      ? 'no Super Productivity backups were found; some known folders could not be read'
-      : REASON_TEXT['no-backups-found'];
     return {
       ...failure('no-backups-found', scanned),
-      reasonText,
+      reasonText: discoveryReasonText('no-backups-found', { unreadable }),
     };
   }
 
@@ -329,12 +318,7 @@ async function backupsStatus(env) {
   }
 
   const reason = scanned.reason === 'unreadable' ? 'backups-unreadable' : 'no-readable-backup';
-  const reasonText =
-    scanned.reason === 'unreadable'
-      ? 'the configured backups directory could not be read'
-      : scanned.reason === 'no-backups'
-        ? 'the configured backups directory holds no JSON backup files'
-        : 'the configured backups directory does not exist';
+  const reasonText = backupsStatusReasonText(scanned.reason);
 
   return {
     ok: false,
@@ -352,6 +336,4 @@ module.exports = {
   backupsStatus,
   discoveryOf,
   joinPath,
-  REASON_TEXT,
-  CANDIDATE_REASON_TEXT,
 };

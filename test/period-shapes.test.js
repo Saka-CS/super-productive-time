@@ -365,7 +365,7 @@ test('notes outside every configured folder, with non-parsing titles, or in a di
     backups: null,
     files: {
       [outside]: 'Journal text.\n',
-      [nonParsing]: 'Not a period note.\n',
+      [nonParsing]: 'Not a periodic note.\n',
       [disabled]: 'Quarterly text.\n',
       [emptyFolder]: 'Daily text.\n',
       [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS),
@@ -381,7 +381,7 @@ test('notes outside every configured folder, with non-parsing titles, or in a di
 
   assert.deepEqual(writes, []);
   assert.equal(readFile(outside), 'Journal text.\n');
-  assert.equal(readFile(nonParsing), 'Not a period note.\n');
+  assert.equal(readFile(nonParsing), 'Not a periodic note.\n');
   assert.equal(readFile(disabled), 'Quarterly text.\n');
   assert.equal(readFile(emptyFolder), 'Daily text.\n');
 
