@@ -794,7 +794,7 @@ __define("decorate.js", function (module, exports, __require) {
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = __require('./periods.js');
-const { recognitionText } = __require('./diagnosis.js');
+const { RETRY_REPORT, recognitionText } = __require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
 const {
   renderBlock,
@@ -820,17 +820,17 @@ function markerNotice(parsed) {
     case 'ambiguous-markers':
       return `${NOTICE_PREFIX}the hours markers are ambiguous: more than one ${
         parsed.ambiguity === 'multiple-end' ? 'end' : 'start'
-      } marker was found (line ${parsed.line}); nothing was written.`;
+      } marker was found (line ${parsed.line}). Leave one start marker and one end marker, then try again; nothing was written.`;
     case 'missing-end-marker':
-      return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker. Add an end marker after it, then try again; nothing was written.`;
     case 'missing-start-marker':
-      return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker. Add a start marker before it, then try again; nothing was written.`;
     case 'reversed-markers':
-      return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}. Put the start marker before the end marker, then try again; nothing was written.`;
     case 'unclosed-frontmatter':
-      return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed; nothing was written.`;
+      return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed. Close it with ---, then try again; nothing was written.`;
     default:
-      return `${NOTICE_PREFIX}the hours markers could not be read safely; nothing was written.`;
+      return `${NOTICE_PREFIX}the hours markers could not be read safely. Check the markers and try again; nothing was written.`;
   }
 }
 
@@ -866,11 +866,11 @@ function unchangedNotice(key, read) {
 }
 
 function changedDuringWriteNotice(key) {
-  return `${NOTICE_PREFIX}${key} changed while the hours block was being written; nothing was written.`;
+  return `${NOTICE_PREFIX}${key} changed while the hours block was being written. Refresh it again; nothing was written.`;
 }
 
 function notFoundNotice() {
-  return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
+  return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
 }
 
 /**
@@ -936,15 +936,15 @@ async function decorateNote(env, path, action, prepared = null) {
       outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
       outcome.notice =
         action === 'create'
-          ? `${NOTICE_PREFIX}no readable Super Productivity backup was found; the note was left unchanged.`
-          : `${NOTICE_PREFIX}no hours snapshot is available; the note was left unchanged.`;
+          ? `${NOTICE_PREFIX}no readable Super Productivity backup was found; the note was left unchanged. Choose your backup folder in Super Productive Time settings or use Detect, then try again.`
+          : `${NOTICE_PREFIX}no hours snapshot is available; the note was left unchanged. Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync on mobile.`;
       return outcome;
     }
 
     if (!read.snapshot && markers.state === 'complete' && action === 'refresh') {
       outcome.status = 'no-data';
       outcome.reason = read.reason || 'no-snapshot';
-      outcome.notice = `${NOTICE_PREFIX}no hours snapshot is available; left the existing block in ${recognition.key} unchanged.`;
+      outcome.notice = `${NOTICE_PREFIX}no hours snapshot is available; left the existing block in ${recognition.key} unchanged. Refresh on desktop or wait for sync.`;
       return outcome;
     }
 
@@ -1013,7 +1013,7 @@ async function decorateNote(env, path, action, prepared = null) {
   } catch {
     outcome.status = 'error';
     outcome.reason = 'unexpected-error';
-    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed.`;
+    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${RETRY_REPORT}`;
     return outcome;
   }
 }

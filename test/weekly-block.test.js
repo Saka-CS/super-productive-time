@@ -56,7 +56,11 @@ test('refreshing a weekly note inserts the block after frontmatter and reports s
   assert.equal(outcome.period, 'weekly');
   assert.equal(outcome.key, '2026-W51');
   assert.equal(outcome.snapshot.ageMs, 2 * 60 * 60 * 1000);
-  assert.match(outcome.notice, /2 hours old/);
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: refreshed hours block in 2026-W51 (snapshot 2 hours old).',
+    'the success Notice keeps its factual wording',
+  );
 
   assert.equal(
     readFile(WEEKLY_NOTE),
@@ -83,7 +87,11 @@ test('a second refresh is byte-identical and reports the note unchanged', async 
   assert.equal(readFile(WEEKLY_NOTE), afterFirst);
   assert.equal(second.status, 'unchanged');
   assert.equal(second.changed, false);
-  assert.match(second.notice, /2 hours old/);
+  assert.equal(
+    second.notice,
+    'Super Productive Time: 2026-W51 is already up to date (snapshot 2 hours old).',
+    'the unchanged Notice keeps its factual wording',
+  );
 });
 
 test('refresh replaces only the region between the markers', async () => {
