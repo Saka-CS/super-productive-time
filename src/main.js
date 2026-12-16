@@ -21,6 +21,12 @@ const {
 } = require('obsidian');
 
 const { createEngine, mergeSettings, PERIODS, PERIOD_LABELS } = require('./engine.js');
+const {
+  RETRY_REPORT,
+  STARTUP_MISSING_CALENDAR_PLUS,
+  detectionFailureText,
+  snapshotBuildFailureText,
+} = require('./diagnosis.js');
 const { desktopOnly } = require('./platform.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
@@ -51,15 +57,6 @@ const SNAPSHOT_REASON_TEXT = {
   'no-snapshot': 'no snapshot has been written yet',
   'invalid-snapshot': 'the snapshot file could not be read',
   'snapshot-unreadable': 'the snapshot file could not be read',
-};
-
-// Only failures a person can act on are surfaced at load. "No backups" is a
-// normal state, not an error, and must not nag on every start.
-const SNAPSHOT_BUILD_FAILURE_TEXT = {
-  'backups-unreadable': 'the backups directory could not be read',
-  'no-readable-backup': 'no readable Super Productivity backup was found',
-  'snapshot-write-failed': 'the hours snapshot could not be written',
-  'discovery-failed': 'backup detection could not run',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
@@ -133,8 +130,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     const result = await this.rebuildSnapshot();
     if (!result || result.ok) return;
 
-    const text = SNAPSHOT_BUILD_FAILURE_TEXT[result.reason];
-    if (text) new Notice(`Super Productive Time: ${text}.`);
+    const text = snapshotBuildFailureText(result.reason);
+    if (text) new Notice(`Super Productive Time: ${text}`);
   }
 
   async loadSettings() {
@@ -156,10 +153,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     // finished loading yet. Only report when it cannot be expected to appear.
     if (installed && enabled) return;
 
-    new Notice(
-      'Super Productive Time: Calendar Plus is not installed or enabled. ' +
-        'Period notes cannot be decorated until it is configured.',
-    );
+    new Notice(`Super Productive Time: ${STARTUP_MISSING_CALENDAR_PLUS}`);
   }
 
   async refreshActiveNote() {
@@ -173,7 +167,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       const outcome = await this.engine.refreshNote(file.path);
       if (outcome.notice) new Notice(outcome.notice);
     } catch {
-      new Notice('Super Productive Time: the hours block could not be refreshed.');
+      new Notice(`Super Productive Time: the hours block could not be refreshed. ${RETRY_REPORT}`);
     }
   }
 
@@ -183,7 +177,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       const outcome = await this.engine[operation]();
       if (outcome.notice) new Notice(outcome.notice);
     } catch {
-      new Notice('Super Productive Time: the period notes could not be refreshed.');
+      new Notice(`Super Productive Time: the periodic notes could not be refreshed. ${RETRY_REPORT}`);
     }
   }
 
@@ -192,7 +186,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       plan = await this.engine.planBackfill();
     } catch {
-      new Notice('Super Productive Time: the backfill plan could not be prepared.');
+      new Notice(`Super Productive Time: the backfill plan could not be prepared. ${RETRY_REPORT}`);
       return;
     }
 
@@ -212,7 +206,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       const result = await this.engine.executeBackfill(selection);
       if (result.notice) new Notice(result.notice);
     } catch {
-      new Notice('Super Productive Time: the backfill could not be completed.');
+      new Notice(`Super Productive Time: the backfill could not be completed. ${RETRY_REPORT}`);
     }
   }
 
@@ -223,7 +217,10 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       const outcome = await this.engine.onNoteCreated(file.path);
       if (outcome.notice) new Notice(outcome.notice);
     } catch {
-      new Notice('Super Productive Time: the new note could not be decorated.');
+      new Notice(
+        'Super Productive Time: the new note could not be decorated. Run ' +
+          '"Refresh tracked hours (this note)" to try again; if it keeps failing, report this message.',
+      );
     }
   }
 
@@ -380,7 +377,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     try {
       await this.plugin.saveSettings();
     } catch {
-      new Notice('Super Productive Time: the settings could not be saved.');
+      new Notice(`Super Productive Time: the settings could not be saved. ${RETRY_REPORT}`);
     }
     await this.refreshStatus();
   }
@@ -438,11 +435,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     }
 
     await this.refreshStatus();
-    const why = result ? result.reasonText || result.reason : 'detection could not run';
-    new Notice(
-      `Super Productive Time: no Super Productivity backups were found (${why}). ` +
-        'Enter the directory manually.',
-    );
+    const why = result ? result.reasonText || result.reason : null;
+    new Notice(`Super Productive Time: ${detectionFailureText(why)}`);
   }
 
   async refreshStatus() {

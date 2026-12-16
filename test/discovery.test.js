@@ -261,6 +261,37 @@ function existingSnapshot() {
   });
 }
 
+test('discovery failures explain themselves in prose, never a raw reason code', async () => {
+  const noFilesystem = envWith(null, { backups: null, desktop: false });
+  const unavailable = await createEngine(noFilesystem.env).discoverBackups();
+  assert.equal(unavailable.reason, 'no-filesystem');
+  assert.equal(unavailable.reasonText, 'filesystem access is unavailable on this device');
+
+  const nothingFound = envWith(profile({ dirs: {} }));
+  const found = await createEngine(nothingFound.env).discoverBackups();
+  assert.equal(found.reason, 'no-backups-found');
+  assert.equal(
+    found.reasonText,
+    'no Super Productivity backups were found in the known locations',
+  );
+
+  const unreadable = envWith(profile({ dirs: {}, unreadable: [FLATPAK] }));
+  const blocked = await createEngine(unreadable.env).discoverBackups();
+  assert.equal(blocked.reason, 'no-backups-found');
+  assert.equal(
+    blocked.reasonText,
+    'no Super Productivity backups were found; some known folders could not be read',
+  );
+
+  // The adapter shows reasonText verbatim as the Detect cause, so it must never
+  // be the stable reason code.
+  const rawCode = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
+  for (const result of [unavailable, found, blocked]) {
+    assert.equal(rawCode.test(result.reasonText), false, result.reasonText);
+    assert.equal(String(result.reasonText).includes(result.reason), false);
+  }
+});
+
 test('no backups anywhere is explained and rendering completes from the last snapshot', async () => {
   const discovery = profile({ dirs: {} });
   const { env, readFile } = envWith(discovery, {
