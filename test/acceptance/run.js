@@ -335,7 +335,7 @@ async function scenarioA(runRoot) {
       [
         'Refresh tracked hours (this note)',
         'Refresh tracked hours (all periods for today)',
-        'Refresh all period notes',
+        'Refresh all periodic notes',
         'Backfill tracked hours',
       ],
     );
@@ -667,7 +667,7 @@ function ctx_path(period, key) {
 // ---------------------------------------------------------------------------
 
 async function scenarioD(runRoot) {
-  group('Scenario D — refreshing every period note');
+  group('Scenario D — refreshing every periodic note');
 
   const ctx = await setup({ runRoot, label: 'd-bulk-refresh' });
   const folders = Object.values(FOLDER);
@@ -695,7 +695,7 @@ async function scenarioD(runRoot) {
     await waitFor(() => ctx.notes().length > 0, 'the refresh-today Notice');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: refreshed 5 period notes for today (snapshot just now).',
+      'Super Productive Time: refreshed 5 periodic notes for today (snapshot just now).',
     );
     facts.scenarioD = { today: 5 };
   });
@@ -712,13 +712,13 @@ async function scenarioD(runRoot) {
     assert.equal(ctx.read(dailyPath), dailyBefore, 'a day without new time is unchanged');
   });
 
-  await check('"refresh all period notes" reports fifteen and creates nothing', async () => {
+  await check('"refresh all periodic notes" reports fifteen and creates nothing', async () => {
     ctx.clearNotices();
     await ctx.command('refresh-all').callback();
     await waitFor(() => ctx.notes().length > 0, 'the refresh-all Notice');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: refreshed 15 period notes (snapshot just now).',
+      'Super Productive Time: refreshed 15 periodic notes (snapshot just now).',
     );
     assert.equal(ctx.mdFiles().length, countBefore, 'no note may be created');
     assert.equal(ctx.exists(ctx.periodPath('daily', '2026-12-16')), false, 'no daily note appears');
@@ -1038,7 +1038,107 @@ async function scenarioG(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario H — actionable settings status panel
+// Scenario H — actionable bulk refresh notices
+// ---------------------------------------------------------------------------
+
+/** Calendar Plus with every period switched off, so nothing is ready. */
+function noPeriodsReadyCalendarPlus() {
+  const options = recognitionCalendarPlus();
+  for (const entry of Object.values(options)) {
+    entry.enabled = false;
+    entry.folder = '';
+  }
+  return options;
+}
+
+async function scenarioH(runRoot) {
+  group('Scenario H — actionable bulk refresh notices');
+
+  const dailyPath = `${FOLDER.daily}/2026-12-14.md`;
+  const dailyText = '# 2026-12-14\n\nA daily note.\n';
+
+  await check('bulk refresh with no periods ready gives the generic guidance and writes nothing', async () => {
+    const ctx = await setup({
+      runRoot,
+      label: 'h-no-periods',
+      cpOptions: noPeriodsReadyCalendarPlus(),
+      preNotes: { [dailyPath]: dailyText },
+    });
+    const before = treeHash(ctx.vaultRoot, Object.values(FOLDER));
+
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the no-periods-ready Notice');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: no periodic notes are ready in Calendar Plus. Enable the periods ' +
+        'you use and set their Daily, Weekly, Monthly, Quarterly and Yearly folders in Calendar ' +
+        'Plus settings, and check they are on in Super Productive Time settings; nothing was written.',
+    );
+    assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before);
+    assert.equal(ctx.read(dailyPath), dailyText);
+  });
+
+  await check('bulk refresh without Calendar Plus gives the install/enable/reload fix and writes nothing', async () => {
+    const ctx = await setup({
+      runRoot,
+      label: 'h-calendar-plus-missing',
+      preNotes: { [dailyPath]: dailyText },
+    });
+    delete ctx.harness.app.plugins.plugins['calendar-plus'];
+    const before = treeHash(ctx.vaultRoot, Object.values(FOLDER));
+
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the Calendar Plus missing Notice');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable ' +
+        'Calendar Plus, then reload Obsidian; nothing was written.',
+    );
+    assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before);
+    assert.equal(ctx.read(dailyPath), dailyText);
+  });
+
+  await check('a summary with failed notes keeps their names and says to refresh them individually', async () => {
+    const ambiguous = [
+      '---',
+      'tags: [daily]',
+      '---',
+      '# 2026-12-14',
+      '',
+      START,
+      'first block',
+      START,
+      'duplicate start',
+      END,
+      '',
+    ].join('\n');
+    const weeklyPath = ctx_path('weekly', '2026-W51');
+    const ctx = await setup({
+      runRoot,
+      label: 'h-bulk-failures',
+      preNotes: { [dailyPath]: ambiguous, [weeklyPath]: '# 2026-W51\n\nA weekly note.\n' },
+    });
+
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the partial-failure Notice');
+
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: refreshed 1 periodic note (snapshot just now); 1 note could not ' +
+        'be refreshed: 2026-12-14. Refresh those notes individually for details.',
+    );
+    assert.equal(ctx.read(dailyPath), ambiguous, 'the failed note is left byte-identical');
+    assert.ok(ctx.read(weeklyPath).includes(START), 'the healthy note is refreshed');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Scenario I — actionable settings status panel
 // ---------------------------------------------------------------------------
 
 async function panelText(tab) {
@@ -1047,8 +1147,8 @@ async function panelText(tab) {
   return settingsText(tab.containerEl);
 }
 
-async function scenarioH(runRoot) {
-  group('Scenario H — actionable settings status panel');
+async function scenarioI(runRoot) {
+  group('Scenario I — actionable settings status panel');
 
   const cpOptions = fixture.calendarPlusOptions();
   cpOptions.weekly.folder = '';
@@ -1060,7 +1160,7 @@ async function scenarioH(runRoot) {
     template: '',
   };
 
-  const ctx = await setup({ runRoot, label: 'h-status-panel', cpOptions });
+  const ctx = await setup({ runRoot, label: 'i-status-panel', cpOptions });
   ctx.plugin.settings.periods.monthly.enabled = false;
   const tab = ctx.plugin.settingTabs[0];
 
@@ -1211,10 +1311,10 @@ async function scenarioH(runRoot) {
     ]) {
       assert.equal(text.includes(code), false, `the panel leaked ${code}`);
     }
-    facts.scenarioH = { panel: 'no raw reason codes' };
+    facts.scenarioI = { panel: 'no raw reason codes' };
   });
 
-  const mobile = await setup({ runRoot, label: 'h-status-panel-mobile', desktop: false });
+  const mobile = await setup({ runRoot, label: 'i-status-panel-mobile', desktop: false });
   await check('on mobile the backup row stays as specified', async () => {
     const text = await panelText(mobile.plugin.settingTabs[0]);
     assert.ok(
@@ -1246,6 +1346,7 @@ async function main() {
     await scenarioF(runRoot);
     await scenarioG(runRoot);
     await scenarioH(runRoot);
+    await scenarioI(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);

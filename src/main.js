@@ -98,7 +98,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
     this.addCommand({
       id: REFRESH_ALL_COMMAND_ID,
-      name: 'Refresh all period notes',
+      name: 'Refresh all periodic notes',
       callback: () => this.refreshPeriods('refreshAll'),
     });
 
