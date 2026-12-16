@@ -12,7 +12,7 @@
 // The longest (most specific) matching folder wins.
 
 const { PERIODS, periodSettings } = require('./settings.js');
-const { describeReason } = require('./diagnosis.js');
+const { causeHint, describeReason } = require('./diagnosis.js');
 
 const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -134,6 +134,8 @@ function resolvePeriods(cpOptions, settings) {
       reason = 'same-folder-as-daily';
     } else if (!periodSettings(settings, period).enabled) {
       reason = 'disabled-in-settings';
+    } else if (!format.trim()) {
+      reason = 'empty-format';
     }
 
     if (reason) unconfigured.push({ ...entry, reason });
@@ -184,18 +186,30 @@ function inferFromFormat(env, cpOptions, path) {
 }
 
 /**
- * Diagnosis for a note whose period is not ready. Exactly one matching kind is
- * specific enough to name; zero or several fall back to the generic message.
- * The chosen series is the first enabled one in series order, so a second daily
- * series never masks a working daily series.
+ * The one period kind a note's filename format identifies, with the series to
+ * blame. Zero or several matching kinds are ambiguous and return null.
  */
-function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
+function singleInferredSeries(env, cpOptions, path) {
   const inferred = inferFromFormat(env, cpOptions, path);
   if (inferred.kinds.length !== 1) return null;
 
   const kind = inferred.kinds[0];
   const candidates = inferred.matches.filter((entry) => entry.period === kind);
   const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  return { kind, chosen };
+}
+
+/**
+ * Diagnosis for a note whose period is not ready. Exactly one matching kind is
+ * specific enough to name; zero or several fall back to the generic message.
+ * The chosen series is the first enabled one in series order, so a second daily
+ * series never masks a working daily series.
+ */
+function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
+  const match = singleInferredSeries(env, cpOptions, path);
+  if (!match) return null;
+
+  const { kind, chosen } = match;
   return {
     period: kind,
     series: chosen.series,
@@ -206,13 +220,9 @@ function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
 
 /** Diagnosis for a note outside every configured folder, when unambiguous. */
 function outsideFolderDiagnostics(env, cpOptions, path) {
-  const inferred = inferFromFormat(env, cpOptions, path);
-  if (inferred.kinds.length !== 1) return null;
-
-  const kind = inferred.kinds[0];
-  const candidates = inferred.matches.filter((entry) => entry.period === kind);
-  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
-  return { period: kind, series: chosen.series };
+  const match = singleInferredSeries(env, cpOptions, path);
+  if (!match) return null;
+  return { period: match.kind, series: match.chosen.series };
 }
 
 /** Diagnosis for a note inside exactly one series' folder but with a wrong title. */
@@ -230,12 +240,17 @@ function titleFormatDiagnostics(candidates) {
  * settings panel prefixes the period label.
  */
 function withReasonText(entry) {
-  if (!entry.reason) return { ...entry, reasonText: null };
+  // `enabled` is an internal inference input; the public status row shape is
+  // {series, period, configured, reason, reasonText}. Typing inference reads
+  // the private entries before they reach here.
+  const row = { ...entry };
+  delete row.enabled;
+  if (!entry.reason) return { ...row, reasonText: null };
   const { cause, hint } = describeReason(entry.reason, {
     series: entry.series,
     period: entry.period,
   });
-  return { ...entry, reasonText: `${cause}. ${hint}` };
+  return { ...row, reasonText: causeHint({ cause, hint }) };
 }
 
 function periodStatus(env) {

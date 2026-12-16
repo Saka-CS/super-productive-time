@@ -20,12 +20,21 @@ const {
   moment,
 } = require('obsidian');
 
-const { createEngine, mergeSettings, PERIODS, PERIOD_LABELS } = require('./engine.js');
+const {
+  createEngine,
+  mergeSettings,
+  PERIODS,
+  PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
+} = require('./engine.js');
 const {
   RETRY_REPORT,
   STARTUP_MISSING_CALENDAR_PLUS,
+  PERIOD_LABELS: PERIOD_KIND_LABELS,
   detectionFailureText,
+  safeBackupCause,
   snapshotBuildFailureText,
+  snapshotUnavailableText,
+  withFullStop,
 } = require('./diagnosis.js');
 const { desktopOnly } = require('./platform.js');
 
@@ -43,34 +52,6 @@ const SECTION_LABELS = {
   byWeek: 'By week',
   byMonth: 'By month',
 };
-
-const SERIES_LABELS = {
-  daily: 'Daily',
-  secondDaily: 'Second daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
-
-const SNAPSHOT_REASON_TEXT = {
-  'no-snapshot': 'no snapshot has been written yet',
-  'invalid-snapshot': 'the snapshot file could not be read',
-  'snapshot-unreadable': 'the snapshot file could not be read',
-};
-
-// Each unavailable snapshot says how to make it available again. The mobile
-// half of the hint matters because a phone can never rebuild it itself.
-const SNAPSHOT_REASON_HINT = {
-  'no-snapshot': 'Refresh a periodic note on desktop to create a snapshot.',
-  'invalid-snapshot':
-    'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
-  'snapshot-unreadable':
-    'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
-};
-
-const SNAPSHOT_DEFAULT_HINT =
-  'Refresh a periodic note on desktop or wait for sync on mobile.';
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -448,8 +429,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     }
 
     await this.refreshStatus();
-    const why = result ? result.reasonText || result.reason : null;
-    new Notice(`Super Productive Time: ${detectionFailureText(why)}`);
+    new Notice(`Super Productive Time: ${detectionFailureText(result)}`);
   }
 
   async refreshStatus() {
@@ -476,23 +456,20 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     new Setting(target).setName('Status').setHeading();
 
-    if (!status) {
-      target.createEl('p', { text: `The status is unavailable. ${RETRY_REPORT}` });
-    } else {
-      const paragraph = (text) => target.createEl('p', { text });
+    const paragraph = (text) => target.createEl('p', { text });
 
+    if (!status) {
+      paragraph(`The status is unavailable. ${RETRY_REPORT}`);
+    } else {
       paragraph(`Snapshot: ${status.snapshotPath}`);
       if (status.available) {
         paragraph(`Snapshot age: ${status.age}`);
       } else {
-        const cause = SNAPSHOT_REASON_TEXT[status.reason] || 'the snapshot is unavailable';
-        const hint = SNAPSHOT_REASON_HINT[status.reason] || SNAPSHOT_DEFAULT_HINT;
+        const { cause, hint } = snapshotUnavailableText(status.reason);
         paragraph(`Snapshot age: not available (${cause}). ${hint}`);
       }
       paragraph(`Tracked days: ${status.trackedDays}`);
     }
-
-    const paragraph = (text) => target.createEl('p', { text });
 
     if (!backups) {
       paragraph(`Backups: the backups directory could not be checked. ${RETRY_REPORT}`);
@@ -507,13 +484,15 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     } else if (backups.directory) {
       paragraph(
         `Backups: ${backups.directory} could not be used ` +
-          `(${backups.reasonText || 'the backups directory could not be used'}). ` +
+          `(${safeBackupCause(backups, 'the backups directory could not be used')}). ` +
           'Use Detect or correct the backup folder in Super Productive Time settings.',
       );
     } else {
       paragraph(
-        `Backups: not found (${backups.reasonText || 'no Super Productivity backups were found'}). ` +
-          'Use Detect or enter the backup folder in Super Productive Time settings.',
+        `Backups: not found (${safeBackupCause(
+          backups,
+          'no Super Productivity backups were found',
+        )}). Use Detect or enter the backup folder in Super Productive Time settings.`,
       );
     }
 
@@ -521,7 +500,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     if (status) {
       for (const period of status.periods) {
-        const label = SERIES_LABELS[period.series] || period.series;
+        const label = PERIOD_KIND_LABELS[period.series] || period.series;
         paragraph(
           period.configured
             ? `${label}: configured`
@@ -621,7 +600,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     for (const period of PERIODS) {
       const config = settings.periods[period];
 
-      new Setting(containerEl).setName(PERIOD_LABELS[period]).setHeading();
+      new Setting(containerEl).setName(SETTINGS_PERIOD_LABELS[period]).setHeading();
 
       new Setting(containerEl)
         .setName('Tracked hours block')
@@ -725,9 +704,8 @@ class BackfillModal extends Modal {
 
   rowText(row) {
     if (!row.configured) {
-      const reason = row.reasonText || 'not configured.';
-      const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
-      return `${row.label}: ${sentence} Nothing will be written.`;
+      const reason = withFullStop(row.reasonText || 'not configured');
+      return `${row.label}: ${reason} Nothing will be written.`;
     }
 
     const notes = (count) => `${count} note${count === 1 ? '' : 's'}`;

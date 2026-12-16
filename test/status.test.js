@@ -50,6 +50,13 @@ test('status reports the snapshot path, age, tracked-day count and every period'
   const periods = Object.fromEntries(status.periods.map((entry) => [entry.series, entry]));
   assert.equal(periods.daily.configured, true);
   assert.equal(periods.daily.reason, null);
+  for (const entry of status.periods) {
+    assert.equal(
+      Object.hasOwn(entry, 'enabled'),
+      false,
+      `${entry.series} must not publish an internal enabled flag`,
+    );
+  }
   assert.equal(periods.weekly.configured, true);
   assert.equal(periods.monthly.configured, true);
   assert.equal(periods.quarterly.configured, false);
@@ -110,9 +117,28 @@ test('period status rows carry the shared cause and hint with their period label
         'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
     },
     {
+      reason: 'empty-format',
+      series: 'weekly',
+      cp: () => {
+        const config = fivePeriodConfig();
+        config.weekly.format = '';
+        return config;
+      },
+      settings: () => createDefaultSettings(),
+      text:
+        'no Weekly filename format is set in Calendar Plus. ' +
+        'Set a filename format for Weekly in Calendar Plus settings.',
+    },
+    {
       reason: 'disabled-in-settings',
       series: 'daily',
-      cp: () => fivePeriodConfig(),
+      cp: () => {
+        const config = fivePeriodConfig();
+        // A switched-off period is reported as switched off even when its
+        // Calendar Plus filename format is also empty.
+        config.daily.format = '';
+        return config;
+      },
       settings: () => {
         const settings = createDefaultSettings();
         settings.periods.daily.enabled = false;

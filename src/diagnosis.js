@@ -12,8 +12,8 @@
 // public API. Surfaces ask it for a cause and a hint, then add their own
 // consequence (`nothing was written`, `the note was left unchanged`, ...).
 //
-// A missing mapping must never expose a raw reason code. `describeReason`
-// therefore falls back to the unknown row from the spec.
+// A missing mapping must never expose a raw reason code. Every lookup in this
+// module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period or series is named by in a sentence. */
 const PERIOD_LABELS = {
@@ -26,10 +26,7 @@ const PERIOD_LABELS = {
 };
 
 /** The standard closing sentence for an unexpected failure. */
-const UNEXPECTED_FAILURE = 'Try again; if this keeps happening, report this message.';
-
-/** The same sentence, named for surfaces that simply need a retry hint. */
-const RETRY_REPORT = UNEXPECTED_FAILURE;
+const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
 
 /** Why no note can be recognised when no period series is ready. */
 const NO_PERIODS_READY = 'no periodic notes are ready in Calendar Plus';
@@ -46,6 +43,53 @@ const STARTUP_MISSING_CALENDAR_PLUS =
 
 const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
+
+/**
+ * The short cause names used by backup discovery and the settings panel. The
+ * no-backups-found row is deliberately short because both surfaces wrap it in
+ * their own sentence ("no Super Productivity backups were found (...)" and
+ * "Backups: not found (...)").
+ *
+ * @type {Record<string, string>}
+ */
+const DISCOVERY_REASON_TEXT = {
+  'no-filesystem': 'filesystem access is unavailable on this device',
+  'no-candidates': 'no Super Productivity backup location applies to this system',
+  'no-backups-found': 'in the known locations',
+  'no-backups-found-partial': 'some known folders could not be read',
+  'discovery-failed': 'backup detection could not run',
+};
+
+const DISCOVERY_REASON_FALLBACK = 'the backup locations could not be checked';
+
+/** The per-candidate failure prose shown in the engine's discovery result. */
+const CANDIDATE_REASON_TEXT = {
+  'not-found': 'the directory does not exist',
+  unreadable: 'the directory could not be read',
+  'no-backups': 'the directory holds no JSON backup files',
+};
+
+const CANDIDATE_REASON_FALLBACK = 'the directory could not be used';
+
+/** Why a manually configured backups directory cannot be used. */
+const BACKUPS_STATUS_REASON_TEXT = {
+  unreadable: 'the configured backups directory could not be read',
+  'no-backups': 'the configured backups directory holds no JSON backup files',
+  'not-found': 'the configured backups directory does not exist',
+};
+
+const BACKUPS_STATUS_FALLBACK = 'the configured backups directory could not be used';
+
+/** Every prose value a backup surface may safely display. */
+const BACKUP_CAUSE_TEXTS = new Set([
+  ...Object.values(DISCOVERY_REASON_TEXT),
+  ...Object.values(BACKUPS_STATUS_REASON_TEXT),
+]);
+
+const BACKUP_REASON_FALLBACKS = {
+  'backups-unreadable': 'the backups directory could not be read',
+  'no-readable-backup': 'no readable Super Productivity backup was found',
+};
 
 /**
  * Load-time snapshot rebuild failures a person can act on. "No backups" is a
@@ -78,6 +122,92 @@ const SNAPSHOT_BUILD_FAILURES = {
 const DETECTION_FAILURE_HINT =
   'Check the backup folder or enter its path in Super Productive Time settings.';
 
+/** Every prose value the Detect failure may safely display. */
+const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
+
+/** Snapshot rows for the settings panel; the mobile half of a hint matters. */
+const SNAPSHOT_UNAVAILABLE = {
+  'no-snapshot': {
+    cause: 'no snapshot has been written yet',
+    hint: 'Refresh a periodic note on desktop to create a snapshot.',
+  },
+  'invalid-snapshot': {
+    cause: 'the snapshot file could not be read',
+    hint: 'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+  },
+  'snapshot-unreadable': {
+    cause: 'the snapshot file could not be read',
+    hint: 'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+  },
+};
+
+const SNAPSHOT_UNAVAILABLE_FALLBACK = {
+  cause: 'the snapshot is unavailable',
+  hint: 'Refresh a periodic note on desktop or wait for sync on mobile.',
+};
+
+/**
+ * The prose a discovery failure carries. Unknown reasons fall back to a
+ * generic sentence rather than the stable code.
+ *
+ * @param {string|null} reason
+ * @param {{unreadable?: boolean}} [detail]
+ * @returns {string}
+ */
+function discoveryReasonText(reason, { unreadable = false } = {}) {
+  if (reason === 'no-backups-found' && unreadable) {
+    return DISCOVERY_REASON_TEXT['no-backups-found-partial'];
+  }
+  return DISCOVERY_REASON_TEXT[reason] || DISCOVERY_REASON_FALLBACK;
+}
+
+/** The prose for one failed discovery candidate. */
+function candidateReasonText(reason) {
+  return CANDIDATE_REASON_TEXT[reason] || CANDIDATE_REASON_FALLBACK;
+}
+
+/** The prose for a manually configured backups directory that cannot be used. */
+function backupsStatusReasonText(detail) {
+  return BACKUPS_STATUS_REASON_TEXT[detail] || BACKUPS_STATUS_FALLBACK;
+}
+
+/**
+ * A backup cause that is safe to show. Only catalog prose is accepted from a
+ * result; anything else is replaced by catalog prose for the reason, and then
+ * by the caller's generic fallback. A raw reason code can never pass through.
+ *
+ * @param {{reason?: string|null, reasonText?: string|null}|null} result
+ * @param {string} fallback
+ * @returns {string}
+ */
+function safeBackupCause(result, fallback) {
+  const text = result && result.reasonText;
+  if (typeof text === 'string' && BACKUP_CAUSE_TEXTS.has(text)) return text;
+
+  const reason = result && result.reason;
+  if (reason && BACKUP_REASON_FALLBACKS[reason]) return BACKUP_REASON_FALLBACKS[reason];
+  if (reason && DISCOVERY_REASON_TEXT[reason]) return DISCOVERY_REASON_TEXT[reason];
+  return fallback;
+}
+
+/** A detection cause that is safe to show; raw codes are never accepted. */
+function safeDetectionCause(result) {
+  const text = result && result.reasonText;
+  if (typeof text === 'string' && DETECTION_CAUSE_TEXTS.has(text)) return text;
+  return discoveryReasonText(result && result.reason);
+}
+
+/**
+ * The Detect failure Notice. The detection cause is kept when the catalog
+ * knows it; a missing or unknown cause falls back to understandable text.
+ *
+ * @param {{reason?: string|null, reasonText?: string|null}|null} result
+ * @returns {string}
+ */
+function detectionFailureText(result) {
+  return `no Super Productivity backups were found (${safeDetectionCause(result)}). ${DETECTION_FAILURE_HINT}`;
+}
+
 /**
  * The load-time snapshot Notice for a surfaced rebuild failure, or null for a
  * normal or unrecognised state (which must stay silent rather than show a code).
@@ -87,27 +217,17 @@ const DETECTION_FAILURE_HINT =
  */
 function snapshotBuildFailureText(reason) {
   const parts = SNAPSHOT_BUILD_FAILURES[reason];
-  return parts ? `${parts.cause}. ${parts.hint}` : null;
-}
-
-/** A raw reason code that must never reach a person. */
-function looksLikeReasonCode(text) {
-  return /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(String(text).trim());
+  return parts ? causeHint(parts) : null;
 }
 
 /**
- * The Detect failure Notice. The detection cause is kept when it is prose; a
- * missing or raw-code cause falls back to understandable text.
+ * The cause and hint for an unavailable snapshot row in the settings panel.
  *
- * @param {string|null} cause
- * @returns {string}
+ * @param {string|null} reason
+ * @returns {{cause: string, hint: string}}
  */
-function detectionFailureText(cause) {
-  const safeCause =
-    typeof cause === 'string' && cause.trim() && !looksLikeReasonCode(cause)
-      ? cause
-      : 'detection could not run';
-  return `no Super Productivity backups were found (${safeCause}). ${DETECTION_FAILURE_HINT}`;
+function snapshotUnavailableText(reason) {
+  return SNAPSHOT_UNAVAILABLE[reason] || SNAPSHOT_UNAVAILABLE_FALLBACK;
 }
 
 /**
@@ -177,9 +297,20 @@ function noPeriodsReady() {
   return { cause: NO_PERIODS_READY, hint: CONFIGURE_PERIODS };
 }
 
+/** `text` gains a final full stop unless it already ends a sentence. */
+function withFullStop(text) {
+  const value = String(text);
+  return /[.!?]$/.test(value) ? value : `${value}.`;
+}
+
 /** `hint` loses its final full stop so it can be joined to a consequence. */
 function withoutFullStop(text) {
   return String(text).replace(/\.$/, '');
+}
+
+/** Joins a catalog cause and hint into one complete sentence pair. */
+function causeHint(parts) {
+  return `${parts.cause}. ${withFullStop(parts.hint)}`;
 }
 
 /**
@@ -191,6 +322,68 @@ function withoutFullStop(text) {
  */
 function withConsequence(parts, consequence) {
   return `${parts.cause}. ${withoutFullStop(parts.hint)}; ${consequence}.`;
+}
+
+// Surface paragraphs that repeat a cause and hint on a Notices-and-modal
+// surface. They live here with the rest of the prose so they cannot drift.
+
+const NO_READABLE_BACKUP = {
+  cause: 'no readable Super Productivity backup was found; the note was left unchanged',
+  hint: 'Choose your backup folder in Super Productive Time settings or use Detect, then try again.',
+};
+
+const NO_SNAPSHOT_DESKTOP = {
+  cause: 'no hours snapshot is available; the note was left unchanged',
+  hint:
+    'Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync ' +
+    'on mobile.',
+};
+
+const NO_SNAPSHOT_EXISTING_BLOCK = (key) => ({
+  cause: `no hours snapshot is available; left the existing block in ${key} unchanged`,
+  hint: 'Refresh on desktop or wait for sync.',
+});
+
+const NO_TRACKED_HOURS = {
+  cause: 'there are no tracked hours to backfill',
+  hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
+};
+
+const NOTHING_SELECTED = {
+  cause: 'nothing was selected; no notes were written',
+  hint: 'Select at least one period and try again.',
+};
+
+const NO_BACKFILL_SNAPSHOT = {
+  cause: 'no hours snapshot is available; nothing was written',
+  hint: 'Refresh on desktop or wait for sync, then try again.',
+};
+
+/** Appended to a backfill result that kept some notes unwritten. */
+const BACKFILL_FAILED_RETRY = ' Run the backfill again to retry failed notes.';
+
+function noReadableBackupText() {
+  return causeHint(NO_READABLE_BACKUP);
+}
+
+function noSnapshotDesktopText() {
+  return causeHint(NO_SNAPSHOT_DESKTOP);
+}
+
+function noSnapshotExistingBlockText(key) {
+  return causeHint(NO_SNAPSHOT_EXISTING_BLOCK(key));
+}
+
+function noTrackedHoursText() {
+  return causeHint(NO_TRACKED_HOURS);
+}
+
+function nothingSelectedText() {
+  return causeHint(NOTHING_SELECTED);
+}
+
+function noBackfillSnapshotText() {
+  return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 
 /**
@@ -273,17 +466,25 @@ function recognitionText(recognition) {
 module.exports = {
   PERIOD_LABELS,
   RETRY_REPORT,
-  UNEXPECTED_FAILURE,
-  NO_PERIODS_READY,
-  CONFIGURE_PERIODS,
   STARTUP_MISSING_CALENDAR_PLUS,
-  SNAPSHOT_BUILD_FAILURES,
-  DETECTION_FAILURE_HINT,
-  REASONS,
+  discoveryReasonText,
+  candidateReasonText,
+  backupsStatusReasonText,
+  safeBackupCause,
+  detectionFailureText,
+  snapshotBuildFailureText,
+  snapshotUnavailableText,
   describeReason,
   noPeriodsReady,
   withConsequence,
+  causeHint,
+  withFullStop,
   recognitionText,
-  snapshotBuildFailureText,
-  detectionFailureText,
+  noReadableBackupText,
+  noSnapshotDesktopText,
+  noSnapshotExistingBlockText,
+  noTrackedHoursText,
+  nothingSelectedText,
+  noBackfillSnapshotText,
+  BACKFILL_FAILED_RETRY,
 };

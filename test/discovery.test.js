@@ -270,21 +270,15 @@ test('discovery failures explain themselves in prose, never a raw reason code', 
   const nothingFound = envWith(profile({ dirs: {} }));
   const found = await createEngine(nothingFound.env).discoverBackups();
   assert.equal(found.reason, 'no-backups-found');
-  assert.equal(
-    found.reasonText,
-    'no Super Productivity backups were found in the known locations',
-  );
+  assert.equal(found.reasonText, 'in the known locations');
 
   const unreadable = envWith(profile({ dirs: {}, unreadable: [FLATPAK] }));
   const blocked = await createEngine(unreadable.env).discoverBackups();
   assert.equal(blocked.reason, 'no-backups-found');
-  assert.equal(
-    blocked.reasonText,
-    'no Super Productivity backups were found; some known folders could not be read',
-  );
+  assert.equal(blocked.reasonText, 'some known folders could not be read');
 
-  // The adapter shows reasonText verbatim as the Detect cause, so it must never
-  // be the stable reason code.
+  // The adapter shows this prose as the Detect cause, so it must never be the
+  // stable reason code.
   const rawCode = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
   for (const result of [unavailable, found, blocked]) {
     assert.equal(rawCode.test(result.reasonText), false, result.reasonText);
@@ -304,7 +298,7 @@ test('no backups anywhere is explained and rendering completes from the last sna
   const found = await engine.discoverBackups();
   assert.equal(found.ok, false);
   assert.equal(found.reason, 'no-backups-found');
-  assert.match(found.reasonText, /no Super Productivity backups/i);
+  assert.match(found.reasonText, /known locations/i);
 
   const built = await engine.rebuildSnapshot();
   assert.equal(built.ok, false);

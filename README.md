@@ -204,7 +204,7 @@ The backfill writes history. It never does so silently:
   The plan is read-only, so cancelling leaves the vault byte-identical.
 - Each row is a period with a checkbox and its own counts; periods without tracked
   hours are not offered. A period that cannot be decorated appears disabled with the
-  cause, its fix and the consequence, e.g. `Daily notes: no Daily folder is set in
+  cause, its fix and the consequence, e.g. `Daily: no Daily folder is set in
   Calendar Plus. Set the Daily folder in Calendar Plus settings. Nothing will be
   written.`
 - Notes it **creates** are either **from template** (the period's Calendar Plus

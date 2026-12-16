@@ -157,6 +157,7 @@ test('unconfigured periods are present but disabled with a reason and write noth
   const plan = await engine.planBackfill();
   const daily = plan.rows.find((row) => row.period === 'daily');
   assert.equal(daily.configured, false);
+  assert.equal(daily.label, 'Daily');
   assert.match(daily.reasonText, /disabled in Calendar Plus/);
   assert.equal(daily.create, 0);
   assert.equal(daily.modify, 0);
