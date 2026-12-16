@@ -2296,7 +2296,7 @@ module.exports = {
 __define("refresh.js", function (module, exports, __require) {
 'use strict';
 
-// Bulk refresh: repairing many existing period notes in one operation.
+// Bulk refresh: repairing many existing periodic notes in one operation.
 //
 // Neither operation creates a note. Each one builds the snapshot at most once,
 // then hands that same snapshot to the ordinary single-note refresh, so marker
@@ -2310,20 +2310,25 @@ const {
 } = __require('./periods.js');
 const { prepareSnapshot, formatAge, snapshotInfo } = __require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = __require('./decorate.js');
+const {
+  describeReason,
+  noPeriodsReady,
+  withConsequence,
+} = __require('./diagnosis.js');
 
 /** The five period series "all periods for today" covers. */
 const TODAY_SERIES = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
-
-const NO_PERIOD_TEXT = {
-  'calendar-plus-missing': 'Calendar Plus is not installed or enabled; nothing was written.',
-  'no-configured-period': 'no period is configured in Calendar Plus; nothing was written.',
-};
 
 function plural(count, singular, many) {
   return count === 1 ? singular : many;
 }
 
 function noPeriodOutcome(reason) {
+  const parts =
+    reason === 'calendar-plus-missing'
+      ? describeReason('calendar-plus-missing')
+      : noPeriodsReady();
+
   return {
     action: 'refresh',
     status: 'skipped',
@@ -2333,7 +2338,7 @@ function noPeriodOutcome(reason) {
     changed: false,
     snapshot: null,
     reason,
-    notice: `${NOTICE_PREFIX}${NO_PERIOD_TEXT[reason]}`,
+    notice: `${NOTICE_PREFIX}${withConsequence(parts, 'nothing was written')}`,
     results: [],
   };
 }
@@ -2380,7 +2385,7 @@ async function todayPaths(env, configured) {
   return paths;
 }
 
-/** Every recognized period note under the configured period folders. */
+/** Every recognized periodic note under the configured period folders. */
 async function allPeriodPaths(env, configured) {
   const folders = [...new Set(configured.map((entry) => entry.folder))];
   const found = new Set();
@@ -2413,8 +2418,8 @@ function summary({ scope, read, total, results, written, failed }) {
   const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : 'no hours snapshot available';
   let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
     refreshed,
-    'period note',
-    'period notes',
+    'periodic note',
+    'periodic notes',
   )}${scope} (${age})`;
 
   if (failed > 0) {
@@ -2423,9 +2428,10 @@ function summary({ scope, read, total, results, written, failed }) {
       .map((result) => basenameOf(result.path).replace(/\.md$/i, ''));
     notice += `; ${failed} ${plural(failed, 'note', 'notes')} could not be refreshed`;
     if (labels.length > 0) notice += `: ${labels.join(', ')}`;
+    notice += '. Refresh those notes individually for details.';
+  } else {
+    notice += '.';
   }
-
-  notice += '.';
 
   const status =
     failed > 0 ? 'error' : written > 0 ? 'written' : total > 0 ? 'unchanged' : 'skipped';
@@ -2509,7 +2515,7 @@ async function refreshToday(env) {
   return refreshPaths(env, paths, ' for today');
 }
 
-/** Refreshes every recognized period note that already exists. */
+/** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
   const { reason, configured } = configuredPeriods(env);
   if (reason) return noPeriodOutcome(reason);
@@ -3636,7 +3642,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
     this.addCommand({
       id: REFRESH_ALL_COMMAND_ID,
-      name: 'Refresh all period notes',
+      name: 'Refresh all periodic notes',
       callback: () => this.refreshPeriods('refreshAll'),
     });
 
