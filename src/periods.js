@@ -124,7 +124,7 @@ function resolvePeriods(cpOptions, settings) {
     const period = periodOfSeries(series);
     const format = raw && typeof raw.format === 'string' ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
-    const entry = { series, period, format, folder };
+    const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled === true) };
 
     let reason = null;
     if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
@@ -140,6 +140,86 @@ function resolvePeriods(cpOptions, settings) {
   }
 
   return { configured, unconfigured };
+}
+
+/**
+ * Every series Calendar Plus knows about, in series order, with its configured
+ * state. Type inference needs the series that are *not* usable too: a note may
+ * match the Daily format while the Daily folder is missing.
+ */
+function seriesEntries(cpOptions, settings) {
+  if (!cpOptions || typeof cpOptions !== 'object') return [];
+  const { configured, unconfigured } = resolvePeriods(cpOptions, settings);
+  const bySeries = new Map();
+  for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
+  for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
+  return SERIES.map((series) => bySeries.get(series)).filter(Boolean);
+}
+
+/** Whether a basename round-trips through one series' configured format. */
+function matchesFormat(moment, entry, key) {
+  if (!entry.format) return false;
+  const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+  return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
+}
+
+/**
+ * Matches a note's basename against every Calendar Plus series' filename
+ * format, using the same effective-format and weekly-format rules recognition
+ * uses. `secondDaily` collapses into the `daily` period kind.
+ *
+ * @returns {{key: string, matches: object[], kinds: string[]}}
+ */
+function inferFromFormat(env, cpOptions, path) {
+  const key = basenameOf(path).replace(/\.md$/i, '');
+  const matches = seriesEntries(cpOptions, env.settings()).filter((entry) =>
+    matchesFormat(env.moment, entry, key),
+  );
+  const kinds = [];
+  for (const entry of matches) {
+    if (!kinds.includes(entry.period)) kinds.push(entry.period);
+  }
+  return { key, matches, kinds };
+}
+
+/**
+ * Diagnosis for a note whose period is not ready. Exactly one matching kind is
+ * specific enough to name; zero or several fall back to the generic message.
+ * The chosen series is the first enabled one in series order, so a second daily
+ * series never masks a working daily series.
+ */
+function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
+  const inferred = inferFromFormat(env, cpOptions, path);
+  if (inferred.kinds.length !== 1) return null;
+
+  const kind = inferred.kinds[0];
+  const candidates = inferred.matches.filter((entry) => entry.period === kind);
+  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  return {
+    period: kind,
+    series: chosen.series,
+    format: chosen.format || null,
+    reason: chosen.reason || 'not-configured',
+  };
+}
+
+/** Diagnosis for a note outside every configured folder, when unambiguous. */
+function outsideFolderDiagnostics(env, cpOptions, path) {
+  const inferred = inferFromFormat(env, cpOptions, path);
+  if (inferred.kinds.length !== 1) return null;
+
+  const kind = inferred.kinds[0];
+  const candidates = inferred.matches.filter((entry) => entry.period === kind);
+  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  return { period: kind, series: chosen.series };
+}
+
+/** Diagnosis for a note inside exactly one series' folder but with a wrong title. */
+function titleFormatDiagnostics(candidates) {
+  if (candidates.length !== 1) return null;
+  const [entry] = candidates;
+  if (!entry.format) return null;
+  return { period: entry.period, series: entry.series, format: entry.format };
 }
 
 /** Status of every period series, for reporting and the settings panel. */
@@ -218,7 +298,12 @@ function recognizeNote(env, path) {
 
   const { configured } = resolvePeriods(cpOptions, env.settings());
   if (configured.length === 0) {
-    return { recognized: false, reason: 'no-configured-period' };
+    const diagnostics = noConfiguredPeriodDiagnostics(env, cpOptions, normalized);
+    return {
+      recognized: false,
+      reason: 'no-configured-period',
+      ...(diagnostics ? { diagnostics } : {}),
+    };
   }
 
   const key = basenameOf(normalized).replace(/\.md$/i, '');
@@ -227,7 +312,12 @@ function recognizeNote(env, path) {
     .sort((a, b) => b.folder.length - a.folder.length || SERIES.indexOf(a.series) - SERIES.indexOf(b.series));
 
   if (candidates.length === 0) {
-    return { recognized: false, reason: 'not-in-period-folder' };
+    const diagnostics = outsideFolderDiagnostics(env, cpOptions, normalized);
+    return {
+      recognized: false,
+      reason: 'not-in-period-folder',
+      ...(diagnostics ? { diagnostics } : {}),
+    };
   }
 
   const moment = env.moment;
@@ -252,7 +342,12 @@ function recognizeNote(env, path) {
     };
   }
 
-  return { recognized: false, reason: 'title-does-not-match-format' };
+  const titleDiagnostics = titleFormatDiagnostics(candidates);
+  return {
+    recognized: false,
+    reason: 'title-does-not-match-format',
+    ...(titleDiagnostics ? { diagnostics: titleDiagnostics } : {}),
+  };
 }
 
 module.exports = {
@@ -265,6 +360,8 @@ module.exports = {
   effectiveFormat,
   parsePeriodKey,
   resolvePeriods,
+  seriesEntries,
+  inferFromFormat,
   periodStatus,
   recognizeNote,
 };

@@ -6,6 +6,7 @@
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = require('./periods.js');
+const { recognitionText } = require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
 const {
   renderBlock,
@@ -16,14 +17,6 @@ const {
 } = require('./render.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
-
-const REASON_TEXT = {
-  'calendar-plus-missing': 'Calendar Plus is not installed or enabled',
-  'no-configured-period': 'no period is configured in Calendar Plus',
-  'not-in-period-folder': 'it is not inside a configured period folder',
-  'title-does-not-match-format': 'its title does not match the configured period format',
-  'not-a-markdown-note': 'it is not a Markdown note',
-};
 
 const SKIPPED_REGION_TEXT = {
   frontmatter: 'inside YAML frontmatter',
@@ -92,10 +85,6 @@ function notFoundNotice() {
   return `${NOTICE_PREFIX}the note could not be read; nothing was written.`;
 }
 
-function reasonText(reason) {
-  return REASON_TEXT[reason] || reason || 'unknown reason';
-}
-
 /**
  * @param {'create'|'refresh'} action
  * @param {{read: object, capability: object|null, build: object|null}|null} prepared
@@ -137,9 +126,7 @@ async function decorateNote(env, path, action, prepared = null) {
     if (!recognition.recognized) {
       outcome.reason = recognition.reason;
       if (action === 'refresh') {
-        outcome.notice = `${NOTICE_PREFIX}this note is not a recognised period note: ${reasonText(
-          recognition.reason,
-        )}; nothing was written.`;
+        outcome.notice = `${NOTICE_PREFIX}${recognitionText(recognition)}`;
       }
       return outcome;
     }
@@ -245,6 +232,5 @@ async function decorateNote(env, path, action, prepared = null) {
 
 module.exports = {
   NOTICE_PREFIX,
-  REASON_TEXT,
   decorateNote,
 };

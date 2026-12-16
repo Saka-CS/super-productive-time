@@ -58,18 +58,24 @@ test('notes outside every period folder or with unparseable titles are not perio
   const { env } = createEnv({ cp: weeklyOnlyConfig() });
   const engine = createEngine(env);
 
-  assert.deepEqual(engine.recognizeNote('Journal/2026-W51.md'), {
-    recognized: false,
-    reason: 'not-in-period-folder',
-  });
-  assert.deepEqual(
-    engine.recognizeNote('99 - Meta/01 - Periodic Notes/Weekly/2026-W51-notes.md'),
-    { recognized: false, reason: 'title-does-not-match-format' },
-  );
-  assert.deepEqual(
-    engine.recognizeNote('99 - Meta/01 - Periodic Notes/Weekly/2026-12-13.md'),
-    { recognized: false, reason: 'title-does-not-match-format' },
-  );
+  const outside = engine.recognizeNote('Journal/2026-W51.md');
+  assert.equal(outside.recognized, false);
+  assert.equal(outside.reason, 'not-in-period-folder');
+  assert.deepEqual(outside.diagnostics, { period: 'weekly', series: 'weekly' });
+
+  for (const path of [
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-W51-notes.md',
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-12-13.md',
+  ]) {
+    const result = engine.recognizeNote(path);
+    assert.equal(result.recognized, false, path);
+    assert.equal(result.reason, 'title-does-not-match-format', path);
+    assert.deepEqual(result.diagnostics, {
+      period: 'weekly',
+      series: 'weekly',
+      format: 'gggg-[W]ww',
+    });
+  }
 });
 
 test('a weekly format mixing week and month tokens is read the way Calendar Plus reads it', () => {
@@ -148,9 +154,14 @@ test('unconfigured periods are reported with their reason and never decorate not
   const onlyWeekly = weeklyOnlyConfig();
   onlyWeekly.weekly.folder = '';
   const { env: emptyEnv } = createEnv({ cp: onlyWeekly });
-  assert.deepEqual(createEngine(emptyEnv).recognizeNote('2026-W51.md'), {
-    recognized: false,
-    reason: 'no-configured-period',
+  const notReady = createEngine(emptyEnv).recognizeNote('2026-W51.md');
+  assert.equal(notReady.recognized, false);
+  assert.equal(notReady.reason, 'no-configured-period');
+  assert.deepEqual(notReady.diagnostics, {
+    period: 'weekly',
+    series: 'weekly',
+    format: 'gggg-[W]ww',
+    reason: 'empty-folder',
   });
 });
 
@@ -228,10 +239,74 @@ test('titles must round-trip through the configured format, not merely look like
   ];
 
   for (const path of nearMisses) {
-    assert.deepEqual(
-      engine.recognizeNote(path),
-      { recognized: false, reason: 'title-does-not-match-format' },
-      path,
-    );
+    const result = engine.recognizeNote(path);
+    assert.equal(result.recognized, false, path);
+    assert.equal(result.reason, 'title-does-not-match-format', path);
   }
+});
+
+test('a second daily series collapses into the daily kind when inferring a note type', () => {
+  const cp = weeklyOnlyConfig();
+  cp.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' };
+  cp.daily = { enabled: true, format: 'YYYY-MM-DD', folder: '', template: '' };
+  cp.secondDaily = { enabled: true, format: 'YYYY-MM-DD', folder: '', template: '' };
+  const { env } = createEnv({ cp });
+
+  const result = createEngine(env).recognizeNote('2026-12-15.md');
+
+  assert.equal(result.recognized, false);
+  assert.equal(result.reason, 'no-configured-period');
+  assert.equal(result.diagnostics.period, 'daily');
+  assert.equal(result.diagnostics.series, 'daily');
+  assert.equal(result.diagnostics.reason, 'empty-folder');
+});
+
+test('an ambiguous period kind leaves the recognition outcome without inference metadata', () => {
+  const cp = weeklyOnlyConfig();
+  cp.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' };
+  cp.daily = { enabled: true, format: 'YYYY-MM', folder: '', template: '' };
+  cp.monthly = { enabled: false, format: 'YYYY-MM', folder: '', template: '' };
+  const { env } = createEnv({ cp });
+
+  const result = createEngine(env).recognizeNote('2026-12.md');
+
+  assert.equal(result.recognized, false);
+  assert.equal(result.reason, 'no-configured-period');
+  assert.equal(result.diagnostics, undefined);
+});
+
+test('inference reads a weekly format the same way recognition does', () => {
+  const slash = weeklyOnlyConfig();
+  slash.weekly = { enabled: true, format: '2026/gggg-[W]ww', folder: '', template: '' };
+  const first = createEngine(createEnv({ cp: slash }).env).recognizeNote('2026-W51.md');
+  assert.equal(first.reason, 'no-configured-period');
+  assert.deepEqual(first.diagnostics, {
+    period: 'weekly',
+    series: 'weekly',
+    format: '2026/gggg-[W]ww',
+    reason: 'empty-folder',
+  });
+
+  const mixed = weeklyOnlyConfig();
+  mixed.weekly = { enabled: true, format: 'YYYY-MM-[W]ww', folder: '', template: '' };
+  const second = createEngine(createEnv({ cp: mixed }).env).recognizeNote('2026-12-W51.md');
+  assert.equal(second.reason, 'no-configured-period');
+  assert.equal(second.diagnostics.period, 'weekly');
+  assert.equal(second.diagnostics.series, 'weekly');
+});
+
+test('a second daily folder conflict is the inferred blocking reason', () => {
+  const cp = weeklyOnlyConfig();
+  cp.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' };
+  cp.daily = { enabled: false, format: 'YYYY-MM-DD', folder: 'Daily', template: '' };
+  cp.secondDaily = { enabled: true, format: 'YYYY-MM-DD', folder: 'Daily', template: '' };
+  const { env } = createEnv({ cp });
+
+  const result = createEngine(env).recognizeNote('2026-12-15.md');
+
+  assert.equal(result.recognized, false);
+  assert.equal(result.reason, 'no-configured-period');
+  assert.equal(result.diagnostics.period, 'daily');
+  assert.equal(result.diagnostics.series, 'secondDaily');
+  assert.equal(result.diagnostics.reason, 'same-folder-as-daily');
 });
