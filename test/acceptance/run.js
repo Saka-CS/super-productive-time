@@ -1483,6 +1483,180 @@ async function scenarioJ(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario K — actionable backfill warnings and results
+// ---------------------------------------------------------------------------
+
+const BACKFILL_LABELS = {
+  daily: 'Daily notes',
+  weekly: 'Weekly notes',
+  monthly: 'Monthly notes',
+  quarterly: 'Quarterly notes',
+  yearly: 'Yearly notes',
+};
+
+function backfillSnapshot() {
+  return `${JSON.stringify(
+    {
+      generatedAt: '2026-12-14T09:00:00+03:00',
+      sourceBackup: '2026-12-14_085500.json',
+      days: { '2026-12-14': { 'Draw A Box': 3600000 } },
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+function lastModal(ctx) {
+  return ctx.harness.app.__modals[ctx.harness.app.__modals.length - 1];
+}
+
+async function openBackfillModal(ctx) {
+  ctx.clearNotices();
+  await ctx.command('backfill').callback();
+  await waitFor(() => ctx.notes().length > 0 || ctx.harness.app.__modals.length > 0, 'the backfill modal');
+  return lastModal(ctx);
+}
+
+async function scenarioK(runRoot) {
+  group('Scenario K — actionable backfill warnings and results');
+
+  const cpOptions = fixture.calendarPlusOptions();
+  cpOptions.daily.enabled = false;
+  cpOptions.weekly.folder = '';
+  cpOptions.monthly.format = '';
+
+  const ctx = await setup({ runRoot, label: 'k-backfill-disabled', desktop: false, cpOptions });
+  ctx.plugin.settings.periods.quarterly.enabled = false;
+  ctx.write(SNAPSHOT_PATH, backfillSnapshot());
+
+  await check('a disabled row names the period, cause, fix and consequence', async () => {
+    const modal = await openBackfillModal(ctx);
+
+    const expected = {
+      'Daily notes':
+        'Daily notes: Daily is disabled in Calendar Plus. ' +
+        'Enable Daily in Calendar Plus settings. Nothing will be written.',
+      'Weekly notes':
+        'Weekly notes: no Weekly folder is set in Calendar Plus. ' +
+        'Set the Weekly folder in Calendar Plus settings. Nothing will be written.',
+      'Monthly notes':
+        'Monthly notes: no Monthly filename format is set in Calendar Plus. ' +
+        'Set a filename format for Monthly in Calendar Plus settings. Nothing will be written.',
+      'Quarterly notes':
+        'Quarterly notes: Quarterly is switched off in Super Productive Time. ' +
+        'Turn Quarterly back on in Super Productive Time settings. Nothing will be written.',
+    };
+
+    for (const [label, text] of Object.entries(expected)) {
+      const row = settingNamed(modal.contentEl, label);
+      assert.ok(row, `${label} should have a row`);
+      assert.equal(row.desc, text, label);
+      assert.equal(toggleOf(row).disabled, true, `${label} must not be selectable`);
+    }
+
+    const yearly = settingNamed(modal.contentEl, 'Yearly notes');
+    assert.equal(yearly.desc, 'Creates 1 note, modifies 0 notes');
+    assert.equal(toggleOf(yearly).disabled, false, 'a configured row stays selectable');
+    facts.scenarioK = { rows: Object.keys(expected).length };
+  });
+
+  await check('disabled rows never expose a raw reason code', async () => {
+    const modal = lastModal(ctx);
+    const text = settingsText(modal.contentEl);
+    for (const code of [
+      'disabled-in-calendar-plus',
+      'empty-folder',
+      'empty-format',
+      'disabled-in-settings',
+      'not-configured',
+      'same-folder-as-daily',
+    ]) {
+      assert.equal(text.includes(code), false, `the modal leaked ${code}`);
+    }
+  });
+
+  const missing = await setup({ runRoot, label: 'k-backfill-no-calendar-plus', desktop: false });
+  missing.write(SNAPSHOT_PATH, backfillSnapshot());
+  delete missing.harness.app.plugins.plugins['calendar-plus'];
+
+  await check('with Calendar Plus missing every row names the install and reload fix', async () => {
+    const modal = await openBackfillModal(missing);
+    for (const label of Object.values(BACKFILL_LABELS)) {
+      const row = settingNamed(modal.contentEl, label);
+      assert.equal(
+        row.desc,
+        `${label}: Calendar Plus is not installed or enabled. ` +
+          'Install and enable Calendar Plus, then reload Obsidian. Nothing will be written.',
+        label,
+      );
+      assert.equal(toggleOf(row).disabled, true, label);
+    }
+  });
+
+  const notices = await setup({ runRoot, label: 'k-backfill-notices', desktop: false });
+
+  await check('backfill with no tracked hours says how to create them', async () => {
+    notices.clearNotices();
+    await notices.command('backfill').callback();
+    await waitFor(() => notices.notes().length > 0, 'the no-tracked-hours Notice');
+    assert.equal(
+      notices.lastNotice(),
+      'Super Productive Time: there are no tracked hours to backfill. ' +
+        'Track time in Super Productivity and refresh the snapshot, then try again.',
+    );
+  });
+
+  notices.write(SNAPSHOT_PATH, backfillSnapshot());
+  const beforeNotices = treeHash(notices.vaultRoot, Object.values(FOLDER));
+
+  await check('backfill with nothing selected says to select a period and writes nothing', async () => {
+    const modal = await openBackfillModal(notices);
+    for (const period of PERIODS) {
+      const row = settingNamed(modal.contentEl, BACKFILL_LABELS[period]);
+      assert.ok(row, `${period} should have a row`);
+      await toggleOf(row).change(false);
+    }
+
+    const footer = modal.contentEl.settings[modal.contentEl.settings.length - 1];
+    notices.clearNotices();
+    await buttonOf(footer, 'Backfill').click();
+    await waitFor(() => notices.notes().length > 0, 'the nothing-selected Notice');
+
+    assert.equal(
+      notices.lastNotice(),
+      'Super Productive Time: nothing was selected; no notes were written. ' +
+        'Select at least one period and try again.',
+    );
+    assert.equal(
+      treeHash(notices.vaultRoot, Object.values(FOLDER)),
+      beforeNotices,
+      'nothing may be written',
+    );
+  });
+
+  await check('losing the snapshot before execution says how to make it available again', async () => {
+    const modal = await openBackfillModal(notices);
+    notices.gfs.rmSync(path.join(notices.vaultRoot, SNAPSHOT_PATH));
+
+    const footer = modal.contentEl.settings[modal.contentEl.settings.length - 1];
+    notices.clearNotices();
+    await buttonOf(footer, 'Backfill').click();
+    await waitFor(() => notices.notes().length > 0, 'the missing-snapshot Notice');
+
+    assert.equal(
+      notices.lastNotice(),
+      'Super Productive Time: no hours snapshot is available; nothing was written. ' +
+        'Refresh on desktop or wait for sync, then try again.',
+    );
+    assert.equal(
+      treeHash(notices.vaultRoot, Object.values(FOLDER)),
+      beforeNotices,
+      'nothing may be written',
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -1507,6 +1681,7 @@ async function main() {
     await scenarioH(runRoot);
     await scenarioI(runRoot);
     await scenarioJ(runRoot);
+    await scenarioK(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
@@ -1563,6 +1738,9 @@ async function main() {
   }
   if (facts.scenarioJ) {
     console.log(`Panel:    ${facts.scenarioJ.panel}`);
+  }
+  if (facts.scenarioK) {
+    console.log(`Backfill warnings: ${facts.scenarioK.rows} disabled rows stay actionable`);
   }
   console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
   console.log(

@@ -732,7 +732,9 @@ class BackfillModal extends Modal {
 
   rowText(row) {
     if (!row.configured) {
-      return `${row.reasonText || 'not configured'} — nothing will be written.`;
+      const reason = row.reasonText || 'not configured.';
+      const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
+      return `${row.label}: ${sentence} Nothing will be written.`;
     }
 
     const notes = (count) => `${count} note${count === 1 ? '' : 's'}`;
