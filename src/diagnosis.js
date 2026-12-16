@@ -39,6 +39,77 @@ const CONFIGURE_PERIODS =
   'Enable the periods you use and set their Daily, Weekly, Monthly, Quarterly and Yearly ' +
   'folders in Calendar Plus settings, and check they are on in Super Productive Time settings.';
 
+/** The load-time Notice when Calendar Plus cannot be used at all. */
+const STARTUP_MISSING_CALENDAR_PLUS =
+  'Calendar Plus is not installed or enabled. Install and enable it, then reload Obsidian; ' +
+  "periodic notes won't be updated until then.";
+
+const CHOOSE_BACKUP_FOLDER =
+  'Choose your backup folder in Super Productive Time settings or use Detect.';
+
+/**
+ * Load-time snapshot rebuild failures a person can act on. "No backups" is a
+ * normal state and is deliberately absent, so it stays quiet on every start.
+ *
+ * @type {Record<string, {cause: string, hint: string}>}
+ */
+const SNAPSHOT_BUILD_FAILURES = {
+  'backups-unreadable': {
+    cause: 'the backups directory could not be read',
+    hint: CHOOSE_BACKUP_FOLDER,
+  },
+  'no-readable-backup': {
+    cause: 'no readable Super Productivity backup was found',
+    hint: CHOOSE_BACKUP_FOLDER,
+  },
+  'snapshot-write-failed': {
+    cause: 'the hours snapshot could not be written',
+    hint:
+      'Check that the vault is writable, then refresh a periodic note; if this keeps happening, ' +
+      'report this message.',
+  },
+  'discovery-failed': {
+    cause: 'backup detection could not run',
+    hint: 'Enter your backup folder in Super Productive Time settings, then refresh a periodic note.',
+  },
+};
+
+/** The hint Detect failure adds after naming the detection cause. */
+const DETECTION_FAILURE_HINT =
+  'Check the backup folder or enter its path in Super Productive Time settings.';
+
+/**
+ * The load-time snapshot Notice for a surfaced rebuild failure, or null for a
+ * normal or unrecognised state (which must stay silent rather than show a code).
+ *
+ * @param {string} reason
+ * @returns {string|null}
+ */
+function snapshotBuildFailureText(reason) {
+  const parts = SNAPSHOT_BUILD_FAILURES[reason];
+  return parts ? `${parts.cause}. ${parts.hint}` : null;
+}
+
+/** A raw reason code that must never reach a person. */
+function looksLikeReasonCode(text) {
+  return /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(String(text).trim());
+}
+
+/**
+ * The Detect failure Notice. The detection cause is kept when it is prose; a
+ * missing or raw-code cause falls back to understandable text.
+ *
+ * @param {string|null} cause
+ * @returns {string}
+ */
+function detectionFailureText(cause) {
+  const safeCause =
+    typeof cause === 'string' && cause.trim() && !looksLikeReasonCode(cause)
+      ? cause
+      : 'detection could not run';
+  return `no Super Productivity backups were found (${safeCause}). ${DETECTION_FAILURE_HINT}`;
+}
+
 /**
  * Cause and hint per stable reason code. `label` is the series or kind label
  * already chosen by the caller (for example `Daily` or `Second daily`).
@@ -205,9 +276,14 @@ module.exports = {
   UNEXPECTED_FAILURE,
   NO_PERIODS_READY,
   CONFIGURE_PERIODS,
+  STARTUP_MISSING_CALENDAR_PLUS,
+  SNAPSHOT_BUILD_FAILURES,
+  DETECTION_FAILURE_HINT,
   REASONS,
   describeReason,
   noPeriodsReady,
   withConsequence,
   recognitionText,
+  snapshotBuildFailureText,
+  detectionFailureText,
 };

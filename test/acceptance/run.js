@@ -193,7 +193,15 @@ function buttonOf(setting, text) {
  * Builds one vault, installs the plugin the way a person installs it, and loads
  * the real adapter with the Obsidian stub.
  */
-async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes = {}, cpOptions = null }) {
+async function setup({
+  runRoot,
+  label,
+  desktop = true,
+  backup = 'base',
+  preNotes = {},
+  cpOptions = null,
+  withoutCalendarPlus = false,
+}) {
   const root = path.join(runRoot, label);
   paths.assertDisposableRoot(root);
   const guard = paths.createWriteGuard([root]);
@@ -247,6 +255,14 @@ async function setup({ runRoot, label, desktop = true, backup = 'base', preNotes
     desktop,
     fs: gfs,
   });
+
+  // A vault where Calendar Plus is not installed at all. The load-time Notice
+  // has to explain the fix without depending on a plugin that is not there.
+  if (withoutCalendarPlus) {
+    delete harness.app.plugins.plugins['calendar-plus'];
+    delete harness.app.plugins.manifests['calendar-plus'];
+    harness.app.plugins.enabledPlugins.delete('calendar-plus');
+  }
 
   globalThis.window = { require: harness.windowRequire };
 
@@ -1296,6 +1312,243 @@ async function scenarioI(runRoot) {
   });
 }
 
+// Scenario K — startup, Detect, and fallback failures
+// ---------------------------------------------------------------------------
+
+const STARTUP_MISSING_CALENDAR_PLUS =
+  'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable it, ' +
+  "then reload Obsidian; periodic notes won't be updated until then.";
+
+async function scenarioK(runRoot) {
+  group('Scenario K — startup, Detect, and fallback failures');
+
+  await check('starting without Calendar Plus says how to install it and what stays off', async () => {
+    const ctx = await setup({
+      runRoot,
+      label: 'h-startup-missing-calendar-plus',
+      withoutCalendarPlus: true,
+    });
+
+    assert.deepEqual(ctx.notes(), [STARTUP_MISSING_CALENDAR_PLUS]);
+    for (const folder of Object.values(FOLDER)) {
+      assert.equal(ctx.mdFiles(folder).length, 0, `${folder} must hold no note after startup`);
+    }
+    facts.scenarioK = { startup: ctx.notes().length };
+  });
+
+  const ctx = await setup({ runRoot, label: 'h-failures' });
+  const tab = ctx.plugin.settingTabs[0];
+  tab.display();
+  await sleep(25);
+
+  const rebuildCases = [
+    [
+      'backups-unreadable',
+      'Super Productive Time: the backups directory could not be read. Choose your backup folder ' +
+        'in Super Productive Time settings or use Detect.',
+    ],
+    [
+      'no-readable-backup',
+      'Super Productive Time: no readable Super Productivity backup was found. Choose your backup ' +
+        'folder in Super Productive Time settings or use Detect.',
+    ],
+    [
+      'snapshot-write-failed',
+      'Super Productive Time: the hours snapshot could not be written. Check that the vault is ' +
+        'writable, then refresh a periodic note; if this keeps happening, report this message.',
+    ],
+    [
+      'discovery-failed',
+      'Super Productive Time: backup detection could not run. Enter your backup folder in Super ' +
+        'Productive Time settings, then refresh a periodic note.',
+    ],
+  ];
+
+  for (const [reason, expectedNotice] of rebuildCases) {
+    await check(`a load-time ${reason} failure carries its specific hint`, async () => {
+      const original = ctx.plugin.rebuildSnapshot;
+      ctx.plugin.rebuildSnapshot = async () => ({
+        ok: false,
+        reason,
+        snapshot: null,
+        path: SNAPSHOT_PATH,
+        ageMs: null,
+      });
+      ctx.clearNotices();
+      await ctx.plugin.rebuildSnapshotOnLoad();
+      assert.deepEqual(ctx.notes(), [expectedNotice]);
+      ctx.plugin.rebuildSnapshot = original;
+    });
+  }
+
+  await check('a normal quiet load state and a successful rebuild stay silent', async () => {
+    const original = ctx.plugin.rebuildSnapshot;
+    ctx.clearNotices();
+    ctx.plugin.rebuildSnapshot = async () => ({
+      ok: false,
+      reason: 'no-backups-found',
+      snapshot: null,
+      path: SNAPSHOT_PATH,
+      ageMs: null,
+    });
+    await ctx.plugin.rebuildSnapshotOnLoad();
+    ctx.plugin.rebuildSnapshot = async () => ({ ok: true, reason: null, snapshot: {}, ageMs: 0 });
+    await ctx.plugin.rebuildSnapshotOnLoad();
+    ctx.plugin.rebuildSnapshot = original;
+    assert.deepEqual(ctx.notes(), []);
+  });
+
+  await check('Detect success keeps its notice and saves the found directory', async () => {
+    ctx.clearNotices();
+    await tab.detectBackups();
+    assert.deepEqual(ctx.notes(), [
+      `Super Productive Time: found Super Productivity backups in ${ctx.backupsDir}.`,
+    ]);
+    assert.equal(ctx.plugin.settings.backupsDir, ctx.backupsDir);
+  });
+
+  await check('Detect failure keeps the cause and points at the backup folder setting', async () => {
+    ctx.guard.fs.rmSync(ctx.backupsDir, { recursive: true, force: true });
+    ctx.clearNotices();
+    await tab.detectBackups();
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: no Super Productivity backups were found (no Super Productivity ' +
+        'backups were found in the known locations). Check the backup folder or enter its path ' +
+        'in Super Productive Time settings.',
+    ]);
+  });
+
+  await check('startup and Detect notices never expose a raw reason code', () => {
+    const notices = contexts
+      .filter((context) => context.label.startsWith('h-'))
+      .flatMap((context) => context.notes())
+      .join('\n');
+    for (const code of [
+      'backups-unreadable',
+      'no-readable-backup',
+      'snapshot-write-failed',
+      'discovery-failed',
+      'no-backups-found',
+      'no-filesystem',
+      'no-candidates',
+    ]) {
+      assert.equal(notices.includes(code), false, `a Notice leaked the code ${code}`);
+    }
+  });
+
+  await check('refreshing with no Markdown note keeps its unchanged notice', async () => {
+    ctx.harness.app.activeFile = null;
+    ctx.clearNotices();
+    await ctx.command('refresh-this-note').callback();
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: open a note to refresh its hours block.',
+    ]);
+  });
+
+  await check('the single-note catch-all tells the person to retry or report it', async () => {
+    const original = ctx.plugin.engine.refreshNote;
+    ctx.plugin.engine.refreshNote = async () => {
+      throw new Error('unexpected');
+    };
+    ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(fixture.UNRELATED_NOTE);
+    ctx.clearNotices();
+    await ctx.command('refresh-this-note').callback();
+    ctx.plugin.engine.refreshNote = original;
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: the hours block could not be refreshed. Try again; if this keeps ' +
+        'happening, report this message.',
+    ]);
+  });
+
+  await check('the bulk catch-all uses periodic-note terminology and retry guidance', async () => {
+    const original = ctx.plugin.engine.refreshAll;
+    ctx.plugin.engine.refreshAll = async () => {
+      throw new Error('unexpected');
+    };
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    ctx.plugin.engine.refreshAll = original;
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: the periodic notes could not be refreshed. Try again; if this keeps ' +
+        'happening, report this message.',
+    ]);
+  });
+
+  await check('the backfill plan catch-all tells the person to retry or report it', async () => {
+    const original = ctx.plugin.engine.planBackfill;
+    ctx.plugin.engine.planBackfill = async () => {
+      throw new Error('unexpected');
+    };
+    ctx.clearNotices();
+    await ctx.command('backfill').callback();
+    ctx.plugin.engine.planBackfill = original;
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: the backfill plan could not be prepared. Try again; if this keeps ' +
+        'happening, report this message.',
+    ]);
+  });
+
+  await check('the backfill execution catch-all tells the person to retry or report it', async () => {
+    const original = ctx.plugin.engine.executeBackfill;
+    ctx.plugin.engine.executeBackfill = async () => {
+      throw new Error('unexpected');
+    };
+    ctx.clearNotices();
+    await ctx.plugin.runBackfill([{ period: 'daily', createMode: 'template' }]);
+    ctx.plugin.engine.executeBackfill = original;
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: the backfill could not be completed. Try again; if this keeps ' +
+        'happening, report this message.',
+    ]);
+  });
+
+  await check('the new-note catch-all points at the refresh command', async () => {
+    const original = ctx.plugin.engine.onNoteCreated;
+    ctx.plugin.engine.onNoteCreated = async () => {
+      throw new Error('unexpected');
+    };
+    ctx.clearNotices();
+    await ctx.harness.vault.create(ctx.periodPath('daily', '2026-12-14'), '# 2026-12-14\n');
+    ctx.plugin.engine.onNoteCreated = original;
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: the new note could not be decorated. Run "Refresh tracked hours ' +
+        '(this note)" to try again; if it keeps failing, report this message.',
+    ]);
+  });
+
+  await check('the settings save catch-all tells the person to retry or report it', async () => {
+    const original = ctx.plugin.saveData;
+    ctx.plugin.saveData = async () => {
+      throw new Error('unexpected');
+    };
+    ctx.clearNotices();
+    const setting = settingNamed(tab.containerEl, 'Backups directory');
+    const text = setting.components.find((component) => component.kind === 'text');
+    await text.change('/srv/backups');
+    ctx.plugin.saveData = original;
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: the settings could not be saved. Try again; if this keeps ' +
+        'happening, report this message.',
+    ]);
+  });
+
+  await check('Detect off desktop keeps its unchanged notice', async () => {
+    const mobile = await setup({
+      runRoot,
+      label: 'h-detect-mobile',
+      desktop: false,
+    });
+    const mobileTab = mobile.plugin.settingTabs[0];
+    mobileTab.display();
+    await sleep(25);
+    mobile.clearNotices();
+    await mobileTab.detectBackups();
+    assert.deepEqual(mobile.notes(), [
+      'Super Productive Time: backup detection is only available on desktop.',
+    ]);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Scenario J — actionable settings status panel
 // ---------------------------------------------------------------------------
@@ -1483,7 +1736,7 @@ async function scenarioJ(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario K — actionable backfill warnings and results
+// Scenario L — actionable backfill warnings and results
 // ---------------------------------------------------------------------------
 
 const BACKFILL_LABELS = {
@@ -1517,8 +1770,8 @@ async function openBackfillModal(ctx) {
   return lastModal(ctx);
 }
 
-async function scenarioK(runRoot) {
-  group('Scenario K — actionable backfill warnings and results');
+async function scenarioL(runRoot) {
+  group('Scenario L — actionable backfill warnings and results');
 
   const cpOptions = fixture.calendarPlusOptions();
   cpOptions.daily.enabled = false;
@@ -1557,7 +1810,7 @@ async function scenarioK(runRoot) {
     const yearly = settingNamed(modal.contentEl, 'Yearly notes');
     assert.equal(yearly.desc, 'Creates 1 note, modifies 0 notes');
     assert.equal(toggleOf(yearly).disabled, false, 'a configured row stays selectable');
-    facts.scenarioK = { rows: Object.keys(expected).length };
+    facts.scenarioL = { rows: Object.keys(expected).length };
   });
 
   await check('disabled rows never expose a raw reason code', async () => {
@@ -1682,6 +1935,7 @@ async function main() {
     await scenarioI(runRoot);
     await scenarioJ(runRoot);
     await scenarioK(runRoot);
+    await scenarioL(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
@@ -1740,7 +1994,10 @@ async function main() {
     console.log(`Panel:    ${facts.scenarioJ.panel}`);
   }
   if (facts.scenarioK) {
-    console.log(`Backfill warnings: ${facts.scenarioK.rows} disabled rows stay actionable`);
+    console.log(`Startup:  ${facts.scenarioK.startup} startup notice(s) checked`);
+  }
+  if (facts.scenarioL) {
+    console.log(`Backfill warnings: ${facts.scenarioL.rows} disabled rows stay actionable`);
   }
   console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
   console.log(
