@@ -116,6 +116,25 @@ test('mobile creating a note in each of the five periods writes the markers and 
   );
 });
 
+test('mobile refresh with an existing block and no snapshot names it and says how to get one', async () => {
+  const content = `Intro.\n\n${NO_TIME_BLOCK}\n\nOutro.\n`;
+  const { env, readFile, writes } = mobileEnv({
+    files: { [PERIOD_NOTES.daily]: content },
+  });
+
+  const outcome = await createEngine(env).refreshNote(PERIOD_NOTES.daily);
+
+  assert.equal(outcome.status, 'no-data');
+  assert.equal(outcome.changed, false);
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: no hours snapshot is available; left the existing block in ' +
+      '2026-12-14 unchanged. Refresh on desktop or wait for sync.',
+  );
+  assert.deepEqual(writes, [], 'nothing may be written without a snapshot');
+  assert.equal(readFile(PERIOD_NOTES.daily), content);
+});
+
 test('given the same snapshot, mobile and desktop render byte-identical blocks in all five periods', async () => {
   const desktop = createEnv({
     now: NOW,
