@@ -82,6 +82,20 @@ async function waitFor(predicate, what = 'the expected outcome', timeout = 4000)
   }
 }
 
+/** Fails when user-facing text names one of the stable reason codes. */
+function assertNoRawCodes(text, codes, where) {
+  for (const code of codes) {
+    assert.equal(text.includes(code), false, `${where} leaked the raw code ${code}`);
+  }
+}
+
+/** Refreshes one note through the real command and waits for its Notice. */
+async function refreshActiveNote(ctx, vaultPath) {
+  ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(vaultPath);
+  await ctx.command('refresh-this-note').callback();
+  await waitFor(() => ctx.notes().length > 0, 'the refresh Notice');
+}
+
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -580,15 +594,15 @@ async function scenarioC(runRoot) {
     assert.equal(modal.opened, true);
     assert.equal(modal.contentEl.children[0].text, 'Creates 11 notes, modifies 3 notes');
 
-    const dailyRow = settingNamed(modal.contentEl, 'Daily notes');
+    const dailyRow = settingNamed(modal.contentEl, 'Daily');
     assert.equal(dailyRow.desc, 'Creates 5 notes, modifies 1 note');
-    const weeklyRow = settingNamed(modal.contentEl, 'Weekly notes');
+    const weeklyRow = settingNamed(modal.contentEl, 'Weekly');
     assert.equal(weeklyRow.desc, 'Creates 2 notes, modifies 0 notes, skips 1 note');
   });
 
   await check('confirming a subset writes exactly the promised counts', async () => {
     // Keep only daily and monthly, as a person unchecking the other rows would.
-    for (const label of ['Weekly notes', 'Quarterly notes', 'Yearly notes']) {
+    for (const label of ['Weekly', 'Quarterly', 'Yearly']) {
       const row = settingNamed(modal.contentEl, label);
       await toggleOf(row).change(false);
     }
@@ -954,13 +968,8 @@ async function scenarioG(runRoot) {
   });
   ctx.clearNotices();
 
-  const refreshActive = async (vaultPath) => {
-    ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(vaultPath);
-    await ctx.command('refresh-this-note').callback();
-  };
-
   await check('the triggering case names the missing Daily folder and writes nothing', async () => {
-    await refreshActive(triggerPath);
+    await refreshActiveNote(ctx, triggerPath);
     assert.equal(
       ctx.lastNotice(),
       "Super Productive Time: this note isn't a periodic note: no Daily folder is set in " +
@@ -971,7 +980,7 @@ async function scenarioG(runRoot) {
 
   await check('a period disabled in Calendar Plus is named with its setting', async () => {
     ctx.calendarPlusOptions.daily.enabled = false;
-    await refreshActive(triggerPath);
+    await refreshActiveNote(ctx, triggerPath);
     assert.equal(
       ctx.lastNotice(),
       "Super Productive Time: this note isn't a periodic note: Daily is disabled in Calendar " +
@@ -984,7 +993,7 @@ async function scenarioG(runRoot) {
     ctx.calendarPlusOptions.daily.enabled = true;
     ctx.calendarPlusOptions.daily.folder = FOLDER.daily;
     ctx.plugin.settings.periods.daily.enabled = false;
-    await refreshActive(triggerPath);
+    await refreshActiveNote(ctx, triggerPath);
     assert.equal(
       ctx.lastNotice(),
       "Super Productive Time: this note isn't a periodic note: Daily is switched off in Super " +
@@ -1004,7 +1013,7 @@ async function scenarioG(runRoot) {
     const journalPath = 'Journal/entry.md';
     const journalText = 'A journal entry.\n';
     ctx.write(journalPath, journalText);
-    await refreshActive(journalPath);
+    await refreshActiveNote(ctx, journalPath);
     assert.equal(ctx.lastNotice(), GENERIC_NOT_READY);
     assert.equal(ctx.read(journalPath), journalText);
   });
@@ -1015,7 +1024,7 @@ async function scenarioG(runRoot) {
     ctx.write(ambiguousPath, ambiguousText);
     ctx.calendarPlusOptions.daily.format = 'YYYY-MM';
     ctx.calendarPlusOptions.monthly.format = 'YYYY-MM';
-    await refreshActive(ambiguousPath);
+    await refreshActiveNote(ctx, ambiguousPath);
     assert.equal(ctx.lastNotice(), GENERIC_NOT_READY);
     assert.equal(ctx.read(ambiguousPath), ambiguousText);
   });
@@ -1027,7 +1036,7 @@ async function scenarioG(runRoot) {
     const outsidePath = 'Journal/2026-12-14.md';
     const outsideText = 'Outside every period folder.\n';
     ctx.write(outsidePath, outsideText);
-    await refreshActive(outsidePath);
+    await refreshActiveNote(ctx, outsidePath);
     assert.equal(
       ctx.lastNotice(),
       "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
@@ -1041,7 +1050,7 @@ async function scenarioG(runRoot) {
     const nearMissPath = `${FOLDER.daily}/2026-12-14-extra.md`;
     const nearMissText = 'A near miss.\n';
     ctx.write(nearMissPath, nearMissText);
-    await refreshActive(nearMissPath);
+    await refreshActiveNote(ctx, nearMissPath);
     assert.equal(
       ctx.lastNotice(),
       "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
@@ -1246,12 +1255,6 @@ async function scenarioI(runRoot) {
   preNotes[ctx_path('daily', '2026-12-14')] = '# 2026-12-14\n\nA daily note.\n';
 
   const ctx = await setup({ runRoot, label: 'i-marker-snapshot', preNotes });
-  const refreshActive = async (vaultPath) => {
-    ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(vaultPath);
-    await ctx.command('refresh-this-note').callback();
-    await waitFor(() => ctx.notes().length > 0, 'the refusal Notice');
-  };
-
   for (const fixture of MARKER_CASES) {
     await check(fixture.name, async () => {
       const vaultPath = ctx_path('daily', fixture.key);
@@ -1259,7 +1262,7 @@ async function scenarioI(runRoot) {
       const writesBefore = ctx.guard.writes.filter((written) => written === noteFile).length;
 
       ctx.clearNotices();
-      await refreshActive(vaultPath);
+      await refreshActiveNote(ctx, vaultPath);
 
       assert.equal(ctx.lastNotice(), fixture.notice);
       assert.equal(ctx.read(vaultPath), fixture.text, 'a refusal leaves every byte alone');
@@ -1299,7 +1302,7 @@ async function scenarioI(runRoot) {
     const before = ctx.read(dailyPath);
 
     ctx.clearNotices();
-    await refreshActive(dailyPath);
+    await refreshActiveNote(ctx, dailyPath);
 
     assert.equal(
       ctx.lastNotice(),
@@ -1312,6 +1315,226 @@ async function scenarioI(runRoot) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Scenario J — actionable settings status panel
+// ---------------------------------------------------------------------------
+
+async function panelText(tab) {
+  tab.display();
+  await sleep(25);
+  return settingsText(tab.containerEl);
+}
+
+async function scenarioJ(runRoot) {
+  group('Scenario J — actionable settings status panel');
+
+  const cpOptions = fixture.calendarPlusOptions();
+  cpOptions.weekly.folder = '';
+  cpOptions.quarterly.enabled = false;
+  cpOptions.yearly.format = '';
+  cpOptions.secondDaily = {
+    enabled: true,
+    format: 'YYYY-MM-DD',
+    folder: cpOptions.daily.folder,
+    template: '',
+  };
+
+  const ctx = await setup({ runRoot, label: 'j-status-panel', cpOptions });
+  ctx.plugin.settings.periods.monthly.enabled = false;
+  const tab = ctx.plugin.settingTabs[0];
+
+  await check('period rows name the cause and the setting to fix', async () => {
+    const text = await panelText(tab);
+    assert.ok(text.includes('Daily: configured'));
+    assert.ok(
+      text.includes(
+        'Weekly: not configured — no Weekly folder is set in Calendar Plus. ' +
+          'Set the Weekly folder in Calendar Plus settings.',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        'Monthly: not configured — Monthly is switched off in Super Productive Time. ' +
+          'Turn Monthly back on in Super Productive Time settings.',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        'Quarterly: not configured — Quarterly is disabled in Calendar Plus. ' +
+          'Enable Quarterly in Calendar Plus settings.',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        'Second daily: not configured — Second daily uses the same folder as Daily. ' +
+          'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
+      ),
+    );
+    assert.ok(
+      text.includes(
+        'Yearly: not configured — no Yearly filename format is set in Calendar Plus. ' +
+          'Set a filename format for Yearly in Calendar Plus settings.',
+      ),
+    );
+  });
+
+  await check('the valid backups row keeps its old wording', () => {
+    const text = settingsText(tab.containerEl);
+    assert.ok(text.includes(`Backups: ${ctx.backupsDir} (detected automatically).`));
+  });
+
+  await check('a missing snapshot explains how to create one', async () => {
+    ctx.gfs.rmSync(path.join(ctx.vaultRoot, SNAPSHOT_PATH));
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Snapshot age: not available (no snapshot has been written yet). ' +
+          'Refresh a periodic note on desktop to create a snapshot.',
+      ),
+    );
+  });
+
+  await check('an unreadable snapshot explains desktop rebuild versus mobile sync', async () => {
+    ctx.write(SNAPSHOT_PATH, '{ not json');
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Snapshot age: not available (the snapshot file could not be read). ' +
+          'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+      ),
+    );
+  });
+
+  await check('an invalid manual backups directory points at Detect and the setting', async () => {
+    ctx.plugin.settings.backupsDir = '/definitely/not/a/backups/folder';
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Backups: /definitely/not/a/backups/folder could not be used ' +
+          '(the configured backups directory does not exist). ' +
+          'Use Detect or correct the backup folder in Super Productive Time settings.',
+      ),
+    );
+  });
+
+  await check('an unreadable manual backups directory uses the same guidance', async () => {
+    const filePath = path.join(ctx.root, 'not-a-directory');
+    ctx.gfs.writeFileSync(filePath, 'x');
+    ctx.plugin.settings.backupsDir = filePath;
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        `Backups: ${filePath} could not be used ` +
+          '(the configured backups directory could not be read). ' +
+          'Use Detect or correct the backup folder in Super Productive Time settings.',
+      ),
+    );
+  });
+
+  await check('no backups found points at Detect and entering the folder', async () => {
+    ctx.plugin.settings.backupsDir = '';
+    ctx.gfs.rmSync(path.join(ctx.backupsDir, fixture.BACKUP_NAMES.base));
+    const text = await panelText(tab);
+    assert.ok(
+      text.includes(
+        'Backups: not found (in the known locations). ' +
+          'Use Detect or enter the backup folder in Super Productive Time settings.',
+      ),
+    );
+  });
+
+  await check('a backups check failure uses the standard retry and report sentence', async () => {
+    const original = ctx.plugin.engine.backupsStatus;
+    ctx.plugin.engine.backupsStatus = async () => {
+      throw new Error('boom');
+    };
+    try {
+      const text = await panelText(tab);
+      assert.ok(
+        text.includes(
+          'Backups: the backups directory could not be checked. ' +
+            'Try again; if this keeps happening, report this message.',
+        ),
+      );
+    } finally {
+      ctx.plugin.engine.backupsStatus = original;
+    }
+  });
+
+  await check('an unavailable status uses the standard retry and report sentence', async () => {
+    const original = ctx.plugin.engine.status;
+    ctx.plugin.engine.status = async () => {
+      throw new Error('boom');
+    };
+    try {
+      const text = await panelText(tab);
+      assert.ok(
+        text.includes(
+          'The status is unavailable. ' +
+            'Try again; if this keeps happening, report this message.',
+        ),
+      );
+      assert.equal(text.includes('Snapshot age:'), false);
+    } finally {
+      ctx.plugin.engine.status = original;
+    }
+  });
+
+  await check('the panel never exposes a raw reason code', async () => {
+    const text = await panelText(tab);
+    assertNoRawCodes(
+      text,
+      [
+        'calendar-plus-missing',
+        'empty-folder',
+        'empty-format',
+        'disabled-in-calendar-plus',
+        'disabled-in-settings',
+        'same-folder-as-daily',
+        'no-snapshot',
+        'invalid-snapshot',
+        'no-backups-found',
+        'backups-unreadable',
+      ],
+      'the panel',
+    );
+    facts.scenarioJ = { panel: 'no raw reason codes' };
+  });
+
+  await check('an unknown backup reason falls back to safe prose in the panel', async () => {
+    const original = ctx.plugin.engine.backupsStatus;
+    ctx.plugin.engine.backupsStatus = async () => ({
+      ok: false,
+      directory: null,
+      candidates: [],
+      source: 'auto',
+      reason: 'future-unknown-reason',
+      reasonText: 'future-unknown-reason',
+    });
+    try {
+      const text = await panelText(tab);
+      assert.ok(
+        text.includes(
+          'Backups: not found (no Super Productivity backups were found). ' +
+            'Use Detect or enter the backup folder in Super Productive Time settings.',
+        ),
+      );
+      assert.equal(text.includes('future-unknown-reason'), false);
+    } finally {
+      ctx.plugin.engine.backupsStatus = original;
+    }
+  });
+
+  const mobile = await setup({ runRoot, label: 'j-status-panel-mobile', desktop: false });
+  await check('on mobile the backup row stays as specified', async () => {
+    const text = await panelText(mobile.plugin.settingTabs[0]);
+    assert.ok(
+      text.includes('Backups: not available on this device; rendering uses the snapshot in the vault.'),
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Scenario K — startup, Detect, and fallback failures
 // ---------------------------------------------------------------------------
 
@@ -1325,7 +1548,7 @@ async function scenarioK(runRoot) {
   await check('starting without Calendar Plus says how to install it and what stays off', async () => {
     const ctx = await setup({
       runRoot,
-      label: 'h-startup-missing-calendar-plus',
+      label: 'k-startup-missing-calendar-plus',
       withoutCalendarPlus: true,
     });
 
@@ -1336,7 +1559,7 @@ async function scenarioK(runRoot) {
     facts.scenarioK = { startup: ctx.notes().length };
   });
 
-  const ctx = await setup({ runRoot, label: 'h-failures' });
+  const ctx = await setup({ runRoot, label: 'k-failures' });
   const tab = ctx.plugin.settingTabs[0];
   tab.display();
   await sleep(25);
@@ -1412,27 +1635,52 @@ async function scenarioK(runRoot) {
     ctx.clearNotices();
     await tab.detectBackups();
     assert.deepEqual(ctx.notes(), [
-      'Super Productive Time: no Super Productivity backups were found (no Super Productivity ' +
-        'backups were found in the known locations). Check the backup folder or enter its path ' +
-        'in Super Productive Time settings.',
+      'Super Productive Time: no Super Productivity backups were found (in the known locations). ' +
+        'Check the backup folder or enter its path in Super Productive Time settings.',
     ]);
   });
 
   await check('startup and Detect notices never expose a raw reason code', () => {
     const notices = contexts
-      .filter((context) => context.label.startsWith('h-'))
+      .filter((context) => context.label.startsWith('k-'))
       .flatMap((context) => context.notes())
       .join('\n');
-    for (const code of [
-      'backups-unreadable',
-      'no-readable-backup',
-      'snapshot-write-failed',
-      'discovery-failed',
-      'no-backups-found',
-      'no-filesystem',
-      'no-candidates',
-    ]) {
-      assert.equal(notices.includes(code), false, `a Notice leaked the code ${code}`);
+    assertNoRawCodes(
+      notices,
+      [
+        'backups-unreadable',
+        'no-readable-backup',
+        'snapshot-write-failed',
+        'discovery-failed',
+        'no-backups-found',
+        'no-filesystem',
+        'no-candidates',
+      ],
+      'startup and Detect notices',
+    );
+  });
+
+  await check('Detect with an unknown reason falls back to safe prose', async () => {
+    const original = ctx.plugin.engine.discoverBackups;
+    ctx.plugin.engine.discoverBackups = async () => ({
+      ok: false,
+      directory: null,
+      candidates: [],
+      source: 'auto',
+      reason: 'future-unknown-reason',
+      reasonText: 'future-unknown-reason',
+    });
+    ctx.clearNotices();
+    try {
+      await tab.detectBackups();
+      assert.deepEqual(ctx.notes(), [
+        'Super Productive Time: no Super Productivity backups were found (the backup locations ' +
+          'could not be checked). Check the backup folder or enter its path in Super Productive ' +
+          'Time settings.',
+      ]);
+      assert.equal(ctx.lastNotice().includes('future-unknown-reason'), false);
+    } finally {
+      ctx.plugin.engine.discoverBackups = original;
     }
   });
 
@@ -1535,7 +1783,7 @@ async function scenarioK(runRoot) {
   await check('Detect off desktop keeps its unchanged notice', async () => {
     const mobile = await setup({
       runRoot,
-      label: 'h-detect-mobile',
+      label: 'k-detect-mobile',
       desktop: false,
     });
     const mobileTab = mobile.plugin.settingTabs[0];
@@ -1550,201 +1798,15 @@ async function scenarioK(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario J — actionable settings status panel
-// ---------------------------------------------------------------------------
-
-async function panelText(tab) {
-  tab.display();
-  await sleep(25);
-  return settingsText(tab.containerEl);
-}
-
-async function scenarioJ(runRoot) {
-  group('Scenario J — actionable settings status panel');
-
-  const cpOptions = fixture.calendarPlusOptions();
-  cpOptions.weekly.folder = '';
-  cpOptions.quarterly.enabled = false;
-  cpOptions.secondDaily = {
-    enabled: true,
-    format: 'YYYY-MM-DD',
-    folder: cpOptions.daily.folder,
-    template: '',
-  };
-
-  const ctx = await setup({ runRoot, label: 'j-status-panel', cpOptions });
-  ctx.plugin.settings.periods.monthly.enabled = false;
-  const tab = ctx.plugin.settingTabs[0];
-
-  await check('period rows name the cause and the setting to fix', async () => {
-    const text = await panelText(tab);
-    assert.ok(text.includes('Daily: configured'));
-    assert.ok(text.includes('Yearly: configured'));
-    assert.ok(
-      text.includes(
-        'Weekly: not configured — no Weekly folder is set in Calendar Plus. ' +
-          'Set the Weekly folder in Calendar Plus settings.',
-      ),
-    );
-    assert.ok(
-      text.includes(
-        'Monthly: not configured — Monthly is switched off in Super Productive Time. ' +
-          'Turn Monthly back on in Super Productive Time settings.',
-      ),
-    );
-    assert.ok(
-      text.includes(
-        'Quarterly: not configured — Quarterly is disabled in Calendar Plus. ' +
-          'Enable Quarterly in Calendar Plus settings.',
-      ),
-    );
-    assert.ok(
-      text.includes(
-        'Second daily: not configured — Second daily uses the same folder as Daily. ' +
-          'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
-      ),
-    );
-  });
-
-  await check('the valid backups row keeps its old wording', () => {
-    const text = settingsText(tab.containerEl);
-    assert.ok(text.includes(`Backups: ${ctx.backupsDir} (detected automatically).`));
-  });
-
-  await check('a missing snapshot explains how to create one', async () => {
-    ctx.gfs.rmSync(path.join(ctx.vaultRoot, SNAPSHOT_PATH));
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Snapshot age: not available (no snapshot has been written yet). ' +
-          'Refresh a periodic note on desktop to create a snapshot.',
-      ),
-    );
-  });
-
-  await check('an unreadable snapshot explains desktop rebuild versus mobile sync', async () => {
-    ctx.write(SNAPSHOT_PATH, '{ not json');
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Snapshot age: not available (the snapshot file could not be read). ' +
-          'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
-      ),
-    );
-  });
-
-  await check('an invalid manual backups directory points at Detect and the setting', async () => {
-    ctx.plugin.settings.backupsDir = '/definitely/not/a/backups/folder';
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Backups: /definitely/not/a/backups/folder could not be used ' +
-          '(the configured backups directory does not exist). ' +
-          'Use Detect or correct the backup folder in Super Productive Time settings.',
-      ),
-    );
-  });
-
-  await check('an unreadable manual backups directory uses the same guidance', async () => {
-    const filePath = path.join(ctx.root, 'not-a-directory');
-    ctx.gfs.writeFileSync(filePath, 'x');
-    ctx.plugin.settings.backupsDir = filePath;
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        `Backups: ${filePath} could not be used ` +
-          '(the configured backups directory could not be read). ' +
-          'Use Detect or correct the backup folder in Super Productive Time settings.',
-      ),
-    );
-  });
-
-  await check('no backups found points at Detect and entering the folder', async () => {
-    ctx.plugin.settings.backupsDir = '';
-    ctx.gfs.rmSync(path.join(ctx.backupsDir, fixture.BACKUP_NAMES.base));
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Backups: not found (no Super Productivity backups were found in the known locations). ' +
-          'Use Detect or enter the backup folder in Super Productive Time settings.',
-      ),
-    );
-  });
-
-  await check('a backups check failure uses the standard retry and report sentence', async () => {
-    const original = ctx.plugin.engine.backupsStatus;
-    ctx.plugin.engine.backupsStatus = async () => {
-      throw new Error('boom');
-    };
-    try {
-      const text = await panelText(tab);
-      assert.ok(
-        text.includes(
-          'Backups: the backups directory could not be checked. ' +
-            'Try again; if this keeps happening, report this message.',
-        ),
-      );
-    } finally {
-      ctx.plugin.engine.backupsStatus = original;
-    }
-  });
-
-  await check('an unavailable status uses the standard retry and report sentence', async () => {
-    const original = ctx.plugin.engine.status;
-    ctx.plugin.engine.status = async () => {
-      throw new Error('boom');
-    };
-    try {
-      const text = await panelText(tab);
-      assert.ok(
-        text.includes(
-          'The status is unavailable. ' +
-            'Try again; if this keeps happening, report this message.',
-        ),
-      );
-      assert.equal(text.includes('Snapshot age:'), false);
-    } finally {
-      ctx.plugin.engine.status = original;
-    }
-  });
-
-  await check('the panel never exposes a raw reason code', async () => {
-    const text = await panelText(tab);
-    for (const code of [
-      'calendar-plus-missing',
-      'empty-folder',
-      'disabled-in-calendar-plus',
-      'disabled-in-settings',
-      'same-folder-as-daily',
-      'no-snapshot',
-      'invalid-snapshot',
-      'no-backups-found',
-      'backups-unreadable',
-    ]) {
-      assert.equal(text.includes(code), false, `the panel leaked ${code}`);
-    }
-    facts.scenarioJ = { panel: 'no raw reason codes' };
-  });
-
-  const mobile = await setup({ runRoot, label: 'j-status-panel-mobile', desktop: false });
-  await check('on mobile the backup row stays as specified', async () => {
-    const text = await panelText(mobile.plugin.settingTabs[0]);
-    assert.ok(
-      text.includes('Backups: not available on this device; rendering uses the snapshot in the vault.'),
-    );
-  });
-}
-
-// ---------------------------------------------------------------------------
 // Scenario L — actionable backfill warnings and results
 // ---------------------------------------------------------------------------
 
 const BACKFILL_LABELS = {
-  daily: 'Daily notes',
-  weekly: 'Weekly notes',
-  monthly: 'Monthly notes',
-  quarterly: 'Quarterly notes',
-  yearly: 'Yearly notes',
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
 };
 
 function backfillSnapshot() {
@@ -1778,7 +1840,7 @@ async function scenarioL(runRoot) {
   cpOptions.weekly.folder = '';
   cpOptions.monthly.format = '';
 
-  const ctx = await setup({ runRoot, label: 'k-backfill-disabled', desktop: false, cpOptions });
+  const ctx = await setup({ runRoot, label: 'l-backfill-disabled', desktop: false, cpOptions });
   ctx.plugin.settings.periods.quarterly.enabled = false;
   ctx.write(SNAPSHOT_PATH, backfillSnapshot());
 
@@ -1786,17 +1848,17 @@ async function scenarioL(runRoot) {
     const modal = await openBackfillModal(ctx);
 
     const expected = {
-      'Daily notes':
-        'Daily notes: Daily is disabled in Calendar Plus. ' +
+      Daily:
+        'Daily: Daily is disabled in Calendar Plus. ' +
         'Enable Daily in Calendar Plus settings. Nothing will be written.',
-      'Weekly notes':
-        'Weekly notes: no Weekly folder is set in Calendar Plus. ' +
+      Weekly:
+        'Weekly: no Weekly folder is set in Calendar Plus. ' +
         'Set the Weekly folder in Calendar Plus settings. Nothing will be written.',
-      'Monthly notes':
-        'Monthly notes: no Monthly filename format is set in Calendar Plus. ' +
+      Monthly:
+        'Monthly: no Monthly filename format is set in Calendar Plus. ' +
         'Set a filename format for Monthly in Calendar Plus settings. Nothing will be written.',
-      'Quarterly notes':
-        'Quarterly notes: Quarterly is switched off in Super Productive Time. ' +
+      Quarterly:
+        'Quarterly: Quarterly is switched off in Super Productive Time. ' +
         'Turn Quarterly back on in Super Productive Time settings. Nothing will be written.',
     };
 
@@ -1807,7 +1869,7 @@ async function scenarioL(runRoot) {
       assert.equal(toggleOf(row).disabled, true, `${label} must not be selectable`);
     }
 
-    const yearly = settingNamed(modal.contentEl, 'Yearly notes');
+    const yearly = settingNamed(modal.contentEl, 'Yearly');
     assert.equal(yearly.desc, 'Creates 1 note, modifies 0 notes');
     assert.equal(toggleOf(yearly).disabled, false, 'a configured row stays selectable');
     facts.scenarioL = { rows: Object.keys(expected).length };
@@ -1816,19 +1878,21 @@ async function scenarioL(runRoot) {
   await check('disabled rows never expose a raw reason code', async () => {
     const modal = lastModal(ctx);
     const text = settingsText(modal.contentEl);
-    for (const code of [
-      'disabled-in-calendar-plus',
-      'empty-folder',
-      'empty-format',
-      'disabled-in-settings',
-      'not-configured',
-      'same-folder-as-daily',
-    ]) {
-      assert.equal(text.includes(code), false, `the modal leaked ${code}`);
-    }
+    assertNoRawCodes(
+      text,
+      [
+        'disabled-in-calendar-plus',
+        'empty-folder',
+        'empty-format',
+        'disabled-in-settings',
+        'not-configured',
+        'same-folder-as-daily',
+      ],
+      'the backfill modal',
+    );
   });
 
-  const missing = await setup({ runRoot, label: 'k-backfill-no-calendar-plus', desktop: false });
+  const missing = await setup({ runRoot, label: 'l-backfill-no-calendar-plus', desktop: false });
   missing.write(SNAPSHOT_PATH, backfillSnapshot());
   delete missing.harness.app.plugins.plugins['calendar-plus'];
 
@@ -1846,7 +1910,7 @@ async function scenarioL(runRoot) {
     }
   });
 
-  const notices = await setup({ runRoot, label: 'k-backfill-notices', desktop: false });
+  const notices = await setup({ runRoot, label: 'l-backfill-notices', desktop: false });
 
   await check('backfill with no tracked hours says how to create them', async () => {
     notices.clearNotices();

@@ -40,7 +40,7 @@ __define("backfill.js", function (module, exports, __require) {
 // It is deliberately a small copy of the three pure pieces that Calendar Plus
 // does not export: the note path, the template text and its tokens.
 
-const { PERIODS, PERIOD_LABELS } = __require('./settings.js');
+const { PERIODS } = __require('./settings.js');
 const periods = __require('./periods.js');
 const snapshotModule = __require('./snapshot.js');
 const {
@@ -51,7 +51,16 @@ const {
   reconcileLatestBlock,
 } = __require('./render.js');
 const { NOTICE_PREFIX } = __require('./decorate.js');
-const { describeReason, RETRY_REPORT } = __require('./diagnosis.js');
+const {
+  PERIOD_LABELS,
+  describeReason,
+  causeHint,
+  RETRY_REPORT,
+  noTrackedHoursText,
+  nothingSelectedText,
+  noBackfillSnapshotText,
+  BACKFILL_FAILED_RETRY,
+} = __require('./diagnosis.js');
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -140,9 +149,7 @@ async function computePlan(env, { write }) {
     plan.trackedDays = days.length;
     if (days.length === 0) {
       plan.summary = summaryFor(plan.totals);
-      plan.notice =
-        `${NOTICE_PREFIX}there are no tracked hours to backfill. ` +
-        'Track time in Super Productivity and refresh the snapshot, then try again.';
+      plan.notice = `${NOTICE_PREFIX}${noTrackedHoursText()}`;
       return plan;
     }
 
@@ -160,7 +167,7 @@ async function computePlan(env, { write }) {
           status.configured &&
           hasOptions &&
           typeof options.format === 'string' &&
-          options.format.length > 0,
+          options.format.trim().length > 0,
       );
 
       const row = {
@@ -178,18 +185,11 @@ async function computePlan(env, { write }) {
       };
 
       if (!configured) {
-        if (status && status.configured && hasOptions) {
-          row.reason = 'empty-format';
-        } else if (status) {
-          row.reason = status.reason || 'not-configured';
-        } else {
-          row.reason = 'not-configured';
-        }
+        row.reason = (status && status.reason) || 'not-configured';
 
         // The same catalog prose the settings panel uses, so a disabled row
         // here and a status row there can never describe the cause differently.
-        const { cause, hint } = describeReason(row.reason, { period });
-        row.reasonText = `${cause}. ${hint}`;
+        row.reasonText = causeHint(describeReason(row.reason, { period }));
         plan.rows.push(row);
         continue;
       }
@@ -451,9 +451,7 @@ async function executeBackfill(env, selection) {
   }
 
   if (selected.size === 0) {
-    result.notice =
-      `${NOTICE_PREFIX}nothing was selected; no notes were written. ` +
-      'Select at least one period and try again.';
+    result.notice = `${NOTICE_PREFIX}${nothingSelectedText()}`;
     return result;
   }
 
@@ -462,9 +460,7 @@ async function executeBackfill(env, selection) {
     result.snapshot = plan.snapshot;
     const read = await snapshotModule.readSnapshot(env);
     if (!read.snapshot) {
-      result.notice =
-        `${NOTICE_PREFIX}no hours snapshot is available; nothing was written. ` +
-        'Refresh on desktop or wait for sync, then try again.';
+      result.notice = `${NOTICE_PREFIX}${noBackfillSnapshotText()}`;
       return result;
     }
 
@@ -611,7 +607,7 @@ async function executeBackfill(env, selection) {
   const age = result.snapshot
     ? `snapshot ${snapshotModule.formatAge(result.snapshot.ageMs)}`
     : 'no hours snapshot available';
-  const retry = result.failed > 0 ? ' Run the backfill again to retry failed notes.' : '';
+  const retry = result.failed > 0 ? BACKFILL_FAILED_RETRY : '';
   result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
   return result;
 }
@@ -806,7 +802,13 @@ __define("decorate.js", function (module, exports, __require) {
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = __require('./periods.js');
-const { RETRY_REPORT, recognitionText } = __require('./diagnosis.js');
+const {
+  RETRY_REPORT,
+  recognitionText,
+  noReadableBackupText,
+  noSnapshotDesktopText,
+  noSnapshotExistingBlockText,
+} = __require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
 const {
   renderBlock,
@@ -948,15 +950,15 @@ async function decorateNote(env, path, action, prepared = null) {
       outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
       outcome.notice =
         action === 'create'
-          ? `${NOTICE_PREFIX}no readable Super Productivity backup was found; the note was left unchanged. Choose your backup folder in Super Productive Time settings or use Detect, then try again.`
-          : `${NOTICE_PREFIX}no hours snapshot is available; the note was left unchanged. Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync on mobile.`;
+          ? `${NOTICE_PREFIX}${noReadableBackupText()}`
+          : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
       return outcome;
     }
 
     if (!read.snapshot && markers.state === 'complete' && action === 'refresh') {
       outcome.status = 'no-data';
       outcome.reason = read.reason || 'no-snapshot';
-      outcome.notice = `${NOTICE_PREFIX}no hours snapshot is available; left the existing block in ${recognition.key} unchanged. Refresh on desktop or wait for sync.`;
+      outcome.notice = `${NOTICE_PREFIX}${noSnapshotExistingBlockText(recognition.key)}`;
       return outcome;
     }
 
@@ -1051,8 +1053,8 @@ __define("diagnosis.js", function (module, exports, __require) {
 // public API. Surfaces ask it for a cause and a hint, then add their own
 // consequence (`nothing was written`, `the note was left unchanged`, ...).
 //
-// A missing mapping must never expose a raw reason code. `describeReason`
-// therefore falls back to the unknown row from the spec.
+// A missing mapping must never expose a raw reason code. Every lookup in this
+// module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period or series is named by in a sentence. */
 const PERIOD_LABELS = {
@@ -1065,10 +1067,7 @@ const PERIOD_LABELS = {
 };
 
 /** The standard closing sentence for an unexpected failure. */
-const UNEXPECTED_FAILURE = 'Try again; if this keeps happening, report this message.';
-
-/** The same sentence, named for surfaces that simply need a retry hint. */
-const RETRY_REPORT = UNEXPECTED_FAILURE;
+const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
 
 /** Why no note can be recognised when no period series is ready. */
 const NO_PERIODS_READY = 'no periodic notes are ready in Calendar Plus';
@@ -1085,6 +1084,53 @@ const STARTUP_MISSING_CALENDAR_PLUS =
 
 const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
+
+/**
+ * The short cause names used by backup discovery and the settings panel. The
+ * no-backups-found row is deliberately short because both surfaces wrap it in
+ * their own sentence ("no Super Productivity backups were found (...)" and
+ * "Backups: not found (...)").
+ *
+ * @type {Record<string, string>}
+ */
+const DISCOVERY_REASON_TEXT = {
+  'no-filesystem': 'filesystem access is unavailable on this device',
+  'no-candidates': 'no Super Productivity backup location applies to this system',
+  'no-backups-found': 'in the known locations',
+  'no-backups-found-partial': 'some known folders could not be read',
+  'discovery-failed': 'backup detection could not run',
+};
+
+const DISCOVERY_REASON_FALLBACK = 'the backup locations could not be checked';
+
+/** The per-candidate failure prose shown in the engine's discovery result. */
+const CANDIDATE_REASON_TEXT = {
+  'not-found': 'the directory does not exist',
+  unreadable: 'the directory could not be read',
+  'no-backups': 'the directory holds no JSON backup files',
+};
+
+const CANDIDATE_REASON_FALLBACK = 'the directory could not be used';
+
+/** Why a manually configured backups directory cannot be used. */
+const BACKUPS_STATUS_REASON_TEXT = {
+  unreadable: 'the configured backups directory could not be read',
+  'no-backups': 'the configured backups directory holds no JSON backup files',
+  'not-found': 'the configured backups directory does not exist',
+};
+
+const BACKUPS_STATUS_FALLBACK = 'the configured backups directory could not be used';
+
+/** Every prose value a backup surface may safely display. */
+const BACKUP_CAUSE_TEXTS = new Set([
+  ...Object.values(DISCOVERY_REASON_TEXT),
+  ...Object.values(BACKUPS_STATUS_REASON_TEXT),
+]);
+
+const BACKUP_REASON_FALLBACKS = {
+  'backups-unreadable': 'the backups directory could not be read',
+  'no-readable-backup': 'no readable Super Productivity backup was found',
+};
 
 /**
  * Load-time snapshot rebuild failures a person can act on. "No backups" is a
@@ -1117,6 +1163,92 @@ const SNAPSHOT_BUILD_FAILURES = {
 const DETECTION_FAILURE_HINT =
   'Check the backup folder or enter its path in Super Productive Time settings.';
 
+/** Every prose value the Detect failure may safely display. */
+const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
+
+/** Snapshot rows for the settings panel; the mobile half of a hint matters. */
+const SNAPSHOT_UNAVAILABLE = {
+  'no-snapshot': {
+    cause: 'no snapshot has been written yet',
+    hint: 'Refresh a periodic note on desktop to create a snapshot.',
+  },
+  'invalid-snapshot': {
+    cause: 'the snapshot file could not be read',
+    hint: 'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+  },
+  'snapshot-unreadable': {
+    cause: 'the snapshot file could not be read',
+    hint: 'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+  },
+};
+
+const SNAPSHOT_UNAVAILABLE_FALLBACK = {
+  cause: 'the snapshot is unavailable',
+  hint: 'Refresh a periodic note on desktop or wait for sync on mobile.',
+};
+
+/**
+ * The prose a discovery failure carries. Unknown reasons fall back to a
+ * generic sentence rather than the stable code.
+ *
+ * @param {string|null} reason
+ * @param {{unreadable?: boolean}} [detail]
+ * @returns {string}
+ */
+function discoveryReasonText(reason, { unreadable = false } = {}) {
+  if (reason === 'no-backups-found' && unreadable) {
+    return DISCOVERY_REASON_TEXT['no-backups-found-partial'];
+  }
+  return DISCOVERY_REASON_TEXT[reason] || DISCOVERY_REASON_FALLBACK;
+}
+
+/** The prose for one failed discovery candidate. */
+function candidateReasonText(reason) {
+  return CANDIDATE_REASON_TEXT[reason] || CANDIDATE_REASON_FALLBACK;
+}
+
+/** The prose for a manually configured backups directory that cannot be used. */
+function backupsStatusReasonText(detail) {
+  return BACKUPS_STATUS_REASON_TEXT[detail] || BACKUPS_STATUS_FALLBACK;
+}
+
+/**
+ * A backup cause that is safe to show. Only catalog prose is accepted from a
+ * result; anything else is replaced by catalog prose for the reason, and then
+ * by the caller's generic fallback. A raw reason code can never pass through.
+ *
+ * @param {{reason?: string|null, reasonText?: string|null}|null} result
+ * @param {string} fallback
+ * @returns {string}
+ */
+function safeBackupCause(result, fallback) {
+  const text = result && result.reasonText;
+  if (typeof text === 'string' && BACKUP_CAUSE_TEXTS.has(text)) return text;
+
+  const reason = result && result.reason;
+  if (reason && BACKUP_REASON_FALLBACKS[reason]) return BACKUP_REASON_FALLBACKS[reason];
+  if (reason && DISCOVERY_REASON_TEXT[reason]) return DISCOVERY_REASON_TEXT[reason];
+  return fallback;
+}
+
+/** A detection cause that is safe to show; raw codes are never accepted. */
+function safeDetectionCause(result) {
+  const text = result && result.reasonText;
+  if (typeof text === 'string' && DETECTION_CAUSE_TEXTS.has(text)) return text;
+  return discoveryReasonText(result && result.reason);
+}
+
+/**
+ * The Detect failure Notice. The detection cause is kept when the catalog
+ * knows it; a missing or unknown cause falls back to understandable text.
+ *
+ * @param {{reason?: string|null, reasonText?: string|null}|null} result
+ * @returns {string}
+ */
+function detectionFailureText(result) {
+  return `no Super Productivity backups were found (${safeDetectionCause(result)}). ${DETECTION_FAILURE_HINT}`;
+}
+
 /**
  * The load-time snapshot Notice for a surfaced rebuild failure, or null for a
  * normal or unrecognised state (which must stay silent rather than show a code).
@@ -1126,27 +1258,17 @@ const DETECTION_FAILURE_HINT =
  */
 function snapshotBuildFailureText(reason) {
   const parts = SNAPSHOT_BUILD_FAILURES[reason];
-  return parts ? `${parts.cause}. ${parts.hint}` : null;
-}
-
-/** A raw reason code that must never reach a person. */
-function looksLikeReasonCode(text) {
-  return /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(String(text).trim());
+  return parts ? causeHint(parts) : null;
 }
 
 /**
- * The Detect failure Notice. The detection cause is kept when it is prose; a
- * missing or raw-code cause falls back to understandable text.
+ * The cause and hint for an unavailable snapshot row in the settings panel.
  *
- * @param {string|null} cause
- * @returns {string}
+ * @param {string|null} reason
+ * @returns {{cause: string, hint: string}}
  */
-function detectionFailureText(cause) {
-  const safeCause =
-    typeof cause === 'string' && cause.trim() && !looksLikeReasonCode(cause)
-      ? cause
-      : 'detection could not run';
-  return `no Super Productivity backups were found (${safeCause}). ${DETECTION_FAILURE_HINT}`;
+function snapshotUnavailableText(reason) {
+  return SNAPSHOT_UNAVAILABLE[reason] || SNAPSHOT_UNAVAILABLE_FALLBACK;
 }
 
 /**
@@ -1216,9 +1338,20 @@ function noPeriodsReady() {
   return { cause: NO_PERIODS_READY, hint: CONFIGURE_PERIODS };
 }
 
+/** `text` gains a final full stop unless it already ends a sentence. */
+function withFullStop(text) {
+  const value = String(text);
+  return /[.!?]$/.test(value) ? value : `${value}.`;
+}
+
 /** `hint` loses its final full stop so it can be joined to a consequence. */
 function withoutFullStop(text) {
   return String(text).replace(/\.$/, '');
+}
+
+/** Joins a catalog cause and hint into one complete sentence pair. */
+function causeHint(parts) {
+  return `${parts.cause}. ${withFullStop(parts.hint)}`;
 }
 
 /**
@@ -1230,6 +1363,68 @@ function withoutFullStop(text) {
  */
 function withConsequence(parts, consequence) {
   return `${parts.cause}. ${withoutFullStop(parts.hint)}; ${consequence}.`;
+}
+
+// Surface paragraphs that repeat a cause and hint on a Notices-and-modal
+// surface. They live here with the rest of the prose so they cannot drift.
+
+const NO_READABLE_BACKUP = {
+  cause: 'no readable Super Productivity backup was found; the note was left unchanged',
+  hint: 'Choose your backup folder in Super Productive Time settings or use Detect, then try again.',
+};
+
+const NO_SNAPSHOT_DESKTOP = {
+  cause: 'no hours snapshot is available; the note was left unchanged',
+  hint:
+    'Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync ' +
+    'on mobile.',
+};
+
+const NO_SNAPSHOT_EXISTING_BLOCK = (key) => ({
+  cause: `no hours snapshot is available; left the existing block in ${key} unchanged`,
+  hint: 'Refresh on desktop or wait for sync.',
+});
+
+const NO_TRACKED_HOURS = {
+  cause: 'there are no tracked hours to backfill',
+  hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
+};
+
+const NOTHING_SELECTED = {
+  cause: 'nothing was selected; no notes were written',
+  hint: 'Select at least one period and try again.',
+};
+
+const NO_BACKFILL_SNAPSHOT = {
+  cause: 'no hours snapshot is available; nothing was written',
+  hint: 'Refresh on desktop or wait for sync, then try again.',
+};
+
+/** Appended to a backfill result that kept some notes unwritten. */
+const BACKFILL_FAILED_RETRY = ' Run the backfill again to retry failed notes.';
+
+function noReadableBackupText() {
+  return causeHint(NO_READABLE_BACKUP);
+}
+
+function noSnapshotDesktopText() {
+  return causeHint(NO_SNAPSHOT_DESKTOP);
+}
+
+function noSnapshotExistingBlockText(key) {
+  return causeHint(NO_SNAPSHOT_EXISTING_BLOCK(key));
+}
+
+function noTrackedHoursText() {
+  return causeHint(NO_TRACKED_HOURS);
+}
+
+function nothingSelectedText() {
+  return causeHint(NOTHING_SELECTED);
+}
+
+function noBackfillSnapshotText() {
+  return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 
 /**
@@ -1312,19 +1507,27 @@ function recognitionText(recognition) {
 module.exports = {
   PERIOD_LABELS,
   RETRY_REPORT,
-  UNEXPECTED_FAILURE,
-  NO_PERIODS_READY,
-  CONFIGURE_PERIODS,
   STARTUP_MISSING_CALENDAR_PLUS,
-  SNAPSHOT_BUILD_FAILURES,
-  DETECTION_FAILURE_HINT,
-  REASONS,
+  discoveryReasonText,
+  candidateReasonText,
+  backupsStatusReasonText,
+  safeBackupCause,
+  detectionFailureText,
+  snapshotBuildFailureText,
+  snapshotUnavailableText,
   describeReason,
   noPeriodsReady,
   withConsequence,
+  causeHint,
+  withFullStop,
   recognitionText,
-  snapshotBuildFailureText,
-  detectionFailureText,
+  noReadableBackupText,
+  noSnapshotDesktopText,
+  noSnapshotExistingBlockText,
+  noTrackedHoursText,
+  nothingSelectedText,
+  noBackfillSnapshotText,
+  BACKFILL_FAILED_RETRY,
 };
 });
 
@@ -1347,6 +1550,11 @@ __define("discover.js", function (module, exports, __require) {
 // not claimed as verified.
 
 const { backupFiles } = __require('./backups.js');
+const {
+  discoveryReasonText,
+  candidateReasonText,
+  backupsStatusReasonText,
+} = __require('./diagnosis.js');
 
 // Any JSON file in the backups directory is a candidate; a file named like
 // Super Productivity's automatic backups is the common case, not a rule.
@@ -1376,19 +1584,6 @@ const WINDOWS_MSIX_SEGMENTS = [
   'superProductivity',
   'backups',
 ];
-
-const REASON_TEXT = {
-  'no-filesystem': 'filesystem access is unavailable on this device',
-  'no-candidates': 'no Super Productivity backup location applies to this system',
-  'no-backups-found': 'no Super Productivity backups were found in the known locations',
-  'discovery-failed': 'backup detection could not run',
-};
-
-const CANDIDATE_REASON_TEXT = {
-  'not-found': 'the directory does not exist',
-  unreadable: 'the directory could not be read',
-  'no-backups': 'the directory holds no JSON backup files',
-};
 
 /** Joins path segments with the separator of the simulated platform. */
 function joinPath(platform, ...segments) {
@@ -1469,7 +1664,7 @@ function candidateFailure(path, source, reason) {
     newest: null,
     mtimeMs: null,
     reason,
-    reasonText: CANDIDATE_REASON_TEXT[reason] || reason,
+    reasonText: candidateReasonText(reason),
   };
 }
 
@@ -1555,7 +1750,7 @@ function failure(reason, candidates = []) {
     candidates,
     source: 'auto',
     reason,
-    reasonText: REASON_TEXT[reason] || reason,
+    reasonText: discoveryReasonText(reason),
   };
 }
 
@@ -1590,12 +1785,9 @@ async function discoverBackups(env) {
   const valid = scanned.filter((candidate) => candidate.valid).sort(newer);
   if (valid.length === 0) {
     const unreadable = scanned.some((candidate) => candidate.reason === 'unreadable');
-    const reasonText = unreadable
-      ? 'no Super Productivity backups were found; some known folders could not be read'
-      : REASON_TEXT['no-backups-found'];
     return {
       ...failure('no-backups-found', scanned),
-      reasonText,
+      reasonText: discoveryReasonText('no-backups-found', { unreadable }),
     };
   }
 
@@ -1660,12 +1852,7 @@ async function backupsStatus(env) {
   }
 
   const reason = scanned.reason === 'unreadable' ? 'backups-unreadable' : 'no-readable-backup';
-  const reasonText =
-    scanned.reason === 'unreadable'
-      ? 'the configured backups directory could not be read'
-      : scanned.reason === 'no-backups'
-        ? 'the configured backups directory holds no JSON backup files'
-        : 'the configured backups directory does not exist';
+  const reasonText = backupsStatusReasonText(scanned.reason);
 
   return {
     ok: false,
@@ -1683,8 +1870,6 @@ module.exports = {
   backupsStatus,
   discoveryOf,
   joinPath,
-  REASON_TEXT,
-  CANDIDATE_REASON_TEXT,
 };
 });
 
@@ -1803,7 +1988,10 @@ __define("engine.js", function (module, exports, __require) {
  *                        A refusal may carry an internal `diagnostics` object
  *                        with the inferred period kind/series and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period series with its configured state.
+ * `periodStatus()`       every period series as
+ *                        {series, period, configured, reason, reasonText}.
+ *                        `reasonText` is the shared catalog cause followed by
+ *                        its fix; configured rows have a null reason.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
@@ -1999,7 +2187,7 @@ __define("periods.js", function (module, exports, __require) {
 // The longest (most specific) matching folder wins.
 
 const { PERIODS, periodSettings } = __require('./settings.js');
-const { describeReason } = __require('./diagnosis.js');
+const { causeHint, describeReason } = __require('./diagnosis.js');
 
 const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -2121,6 +2309,8 @@ function resolvePeriods(cpOptions, settings) {
       reason = 'same-folder-as-daily';
     } else if (!periodSettings(settings, period).enabled) {
       reason = 'disabled-in-settings';
+    } else if (!format.trim()) {
+      reason = 'empty-format';
     }
 
     if (reason) unconfigured.push({ ...entry, reason });
@@ -2171,18 +2361,30 @@ function inferFromFormat(env, cpOptions, path) {
 }
 
 /**
- * Diagnosis for a note whose period is not ready. Exactly one matching kind is
- * specific enough to name; zero or several fall back to the generic message.
- * The chosen series is the first enabled one in series order, so a second daily
- * series never masks a working daily series.
+ * The one period kind a note's filename format identifies, with the series to
+ * blame. Zero or several matching kinds are ambiguous and return null.
  */
-function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
+function singleInferredSeries(env, cpOptions, path) {
   const inferred = inferFromFormat(env, cpOptions, path);
   if (inferred.kinds.length !== 1) return null;
 
   const kind = inferred.kinds[0];
   const candidates = inferred.matches.filter((entry) => entry.period === kind);
   const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  return { kind, chosen };
+}
+
+/**
+ * Diagnosis for a note whose period is not ready. Exactly one matching kind is
+ * specific enough to name; zero or several fall back to the generic message.
+ * The chosen series is the first enabled one in series order, so a second daily
+ * series never masks a working daily series.
+ */
+function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
+  const match = singleInferredSeries(env, cpOptions, path);
+  if (!match) return null;
+
+  const { kind, chosen } = match;
   return {
     period: kind,
     series: chosen.series,
@@ -2193,13 +2395,9 @@ function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
 
 /** Diagnosis for a note outside every configured folder, when unambiguous. */
 function outsideFolderDiagnostics(env, cpOptions, path) {
-  const inferred = inferFromFormat(env, cpOptions, path);
-  if (inferred.kinds.length !== 1) return null;
-
-  const kind = inferred.kinds[0];
-  const candidates = inferred.matches.filter((entry) => entry.period === kind);
-  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
-  return { period: kind, series: chosen.series };
+  const match = singleInferredSeries(env, cpOptions, path);
+  if (!match) return null;
+  return { period: match.kind, series: match.chosen.series };
 }
 
 /** Diagnosis for a note inside exactly one series' folder but with a wrong title. */
@@ -2217,12 +2415,17 @@ function titleFormatDiagnostics(candidates) {
  * settings panel prefixes the period label.
  */
 function withReasonText(entry) {
-  if (!entry.reason) return { ...entry, reasonText: null };
+  // `enabled` is an internal inference input; the public status row shape is
+  // {series, period, configured, reason, reasonText}. Typing inference reads
+  // the private entries before they reach here.
+  const row = { ...entry };
+  delete row.enabled;
+  if (!entry.reason) return { ...row, reasonText: null };
   const { cause, hint } = describeReason(entry.reason, {
     series: entry.series,
     period: entry.period,
   });
-  return { ...entry, reasonText: `${cause}. ${hint}` };
+  return { ...row, reasonText: causeHint({ cause, hint }) };
 }
 
 function periodStatus(env) {
@@ -3665,12 +3868,21 @@ const {
   moment,
 } = require('obsidian');
 
-const { createEngine, mergeSettings, PERIODS, PERIOD_LABELS } = __require('./engine.js');
+const {
+  createEngine,
+  mergeSettings,
+  PERIODS,
+  PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
+} = __require('./engine.js');
 const {
   RETRY_REPORT,
   STARTUP_MISSING_CALENDAR_PLUS,
+  PERIOD_LABELS: PERIOD_KIND_LABELS,
   detectionFailureText,
+  safeBackupCause,
   snapshotBuildFailureText,
+  snapshotUnavailableText,
+  withFullStop,
 } = __require('./diagnosis.js');
 const { desktopOnly } = __require('./platform.js');
 
@@ -3688,34 +3900,6 @@ const SECTION_LABELS = {
   byWeek: 'By week',
   byMonth: 'By month',
 };
-
-const SERIES_LABELS = {
-  daily: 'Daily',
-  secondDaily: 'Second daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
-
-const SNAPSHOT_REASON_TEXT = {
-  'no-snapshot': 'no snapshot has been written yet',
-  'invalid-snapshot': 'the snapshot file could not be read',
-  'snapshot-unreadable': 'the snapshot file could not be read',
-};
-
-// Each unavailable snapshot says how to make it available again. The mobile
-// half of the hint matters because a phone can never rebuild it itself.
-const SNAPSHOT_REASON_HINT = {
-  'no-snapshot': 'Refresh a periodic note on desktop to create a snapshot.',
-  'invalid-snapshot':
-    'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
-  'snapshot-unreadable':
-    'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
-};
-
-const SNAPSHOT_DEFAULT_HINT =
-  'Refresh a periodic note on desktop or wait for sync on mobile.';
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -4093,8 +4277,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     }
 
     await this.refreshStatus();
-    const why = result ? result.reasonText || result.reason : null;
-    new Notice(`Super Productive Time: ${detectionFailureText(why)}`);
+    new Notice(`Super Productive Time: ${detectionFailureText(result)}`);
   }
 
   async refreshStatus() {
@@ -4121,23 +4304,20 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     new Setting(target).setName('Status').setHeading();
 
-    if (!status) {
-      target.createEl('p', { text: `The status is unavailable. ${RETRY_REPORT}` });
-    } else {
-      const paragraph = (text) => target.createEl('p', { text });
+    const paragraph = (text) => target.createEl('p', { text });
 
+    if (!status) {
+      paragraph(`The status is unavailable. ${RETRY_REPORT}`);
+    } else {
       paragraph(`Snapshot: ${status.snapshotPath}`);
       if (status.available) {
         paragraph(`Snapshot age: ${status.age}`);
       } else {
-        const cause = SNAPSHOT_REASON_TEXT[status.reason] || 'the snapshot is unavailable';
-        const hint = SNAPSHOT_REASON_HINT[status.reason] || SNAPSHOT_DEFAULT_HINT;
+        const { cause, hint } = snapshotUnavailableText(status.reason);
         paragraph(`Snapshot age: not available (${cause}). ${hint}`);
       }
       paragraph(`Tracked days: ${status.trackedDays}`);
     }
-
-    const paragraph = (text) => target.createEl('p', { text });
 
     if (!backups) {
       paragraph(`Backups: the backups directory could not be checked. ${RETRY_REPORT}`);
@@ -4152,13 +4332,15 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     } else if (backups.directory) {
       paragraph(
         `Backups: ${backups.directory} could not be used ` +
-          `(${backups.reasonText || 'the backups directory could not be used'}). ` +
+          `(${safeBackupCause(backups, 'the backups directory could not be used')}). ` +
           'Use Detect or correct the backup folder in Super Productive Time settings.',
       );
     } else {
       paragraph(
-        `Backups: not found (${backups.reasonText || 'no Super Productivity backups were found'}). ` +
-          'Use Detect or enter the backup folder in Super Productive Time settings.',
+        `Backups: not found (${safeBackupCause(
+          backups,
+          'no Super Productivity backups were found',
+        )}). Use Detect or enter the backup folder in Super Productive Time settings.`,
       );
     }
 
@@ -4166,7 +4348,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     if (status) {
       for (const period of status.periods) {
-        const label = SERIES_LABELS[period.series] || period.series;
+        const label = PERIOD_KIND_LABELS[period.series] || period.series;
         paragraph(
           period.configured
             ? `${label}: configured`
@@ -4266,7 +4448,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     for (const period of PERIODS) {
       const config = settings.periods[period];
 
-      new Setting(containerEl).setName(PERIOD_LABELS[period]).setHeading();
+      new Setting(containerEl).setName(SETTINGS_PERIOD_LABELS[period]).setHeading();
 
       new Setting(containerEl)
         .setName('Tracked hours block')
@@ -4370,9 +4552,8 @@ class BackfillModal extends Modal {
 
   rowText(row) {
     if (!row.configured) {
-      const reason = row.reasonText || 'not configured.';
-      const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
-      return `${row.label}: ${sentence} Nothing will be written.`;
+      const reason = withFullStop(row.reasonText || 'not configured');
+      return `${row.label}: ${reason} Nothing will be written.`;
     }
 
     const notes = (count) => `${count} note${count === 1 ? '' : 's'}`;

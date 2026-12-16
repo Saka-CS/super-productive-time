@@ -6,7 +6,13 @@
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = require('./periods.js');
-const { RETRY_REPORT, recognitionText } = require('./diagnosis.js');
+const {
+  RETRY_REPORT,
+  recognitionText,
+  noReadableBackupText,
+  noSnapshotDesktopText,
+  noSnapshotExistingBlockText,
+} = require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
 const {
   renderBlock,
@@ -148,15 +154,15 @@ async function decorateNote(env, path, action, prepared = null) {
       outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
       outcome.notice =
         action === 'create'
-          ? `${NOTICE_PREFIX}no readable Super Productivity backup was found; the note was left unchanged. Choose your backup folder in Super Productive Time settings or use Detect, then try again.`
-          : `${NOTICE_PREFIX}no hours snapshot is available; the note was left unchanged. Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync on mobile.`;
+          ? `${NOTICE_PREFIX}${noReadableBackupText()}`
+          : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
       return outcome;
     }
 
     if (!read.snapshot && markers.state === 'complete' && action === 'refresh') {
       outcome.status = 'no-data';
       outcome.reason = read.reason || 'no-snapshot';
-      outcome.notice = `${NOTICE_PREFIX}no hours snapshot is available; left the existing block in ${recognition.key} unchanged. Refresh on desktop or wait for sync.`;
+      outcome.notice = `${NOTICE_PREFIX}${noSnapshotExistingBlockText(recognition.key)}`;
       return outcome;
     }
 

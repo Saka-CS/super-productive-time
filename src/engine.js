@@ -112,7 +112,10 @@
  *                        A refusal may carry an internal `diagnostics` object
  *                        with the inferred period kind/series and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period series with its configured state.
+ * `periodStatus()`       every period series as
+ *                        {series, period, configured, reason, reasonText}.
+ *                        `reasonText` is the shared catalog cause followed by
+ *                        its fix; configured rows have a null reason.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
