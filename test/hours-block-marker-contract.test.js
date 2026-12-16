@@ -501,7 +501,7 @@ for (const fixture of ROUND_TRIPS) {
   });
 }
 
-test('a markerless period note still gets the block inserted', async () => {
+test('a markerless periodic note still gets the block inserted', async () => {
   const content = '---\ntags: journal\n---\n# Week 51\n';
   await assertInserted(
     content,

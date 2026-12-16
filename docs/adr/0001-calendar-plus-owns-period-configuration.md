@@ -5,7 +5,7 @@ Date: 2026-12-14
 
 ## Context
 
-A period note is recognised by its folder and its filename format. Calendar
+A periodic note is recognised by its folder and its filename format. Calendar
 Plus already holds those values for daily, weekly, monthly, quarterly and
 yearly notes, together with the template and enabled flag for each period. It
 also mutates Obsidian's global moment locale so that its week numbering matches

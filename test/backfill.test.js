@@ -127,7 +127,7 @@ test('the plan counts missing notes, marker-less notes and existing blocks per p
   assert.equal(plan.summary, 'Creates 6 notes, modifies 2 notes');
   assert.equal(plan.trackedDays, 2);
 
-  // planning writes no period note and creates no folder
+  // planning writes no periodic note and creates no folder
   assert.deepEqual(writes, []);
   assert.equal(createdFolders.size, 0);
 });

@@ -54,7 +54,7 @@ test('a week that starts in the previous year belongs to its week-year', () => {
   ]);
 });
 
-test('notes outside every period folder or with unparseable titles are not period notes', () => {
+test('notes outside every period folder or with unparseable titles are not periodic notes', () => {
   const { env } = createEnv({ cp: weeklyOnlyConfig() });
   const engine = createEngine(env);
 

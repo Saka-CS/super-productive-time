@@ -152,7 +152,7 @@
  *                   monthly, quarterly and yearly periods containing "today"
  *                   (the injected clock). A period without a note is not
  *                   reported and nothing is created.
- * `refreshAll()`    refreshes every recognized period note under the configured
+ * `refreshAll()`    refreshes every recognized periodic note under the configured
  *                   period folders. Nothing is created; notes that fail
  *                   recognition are left byte for byte alone.
  *
@@ -171,7 +171,7 @@
  *
  * `planBackfill()`      read-only plan for the backfill command. On desktop it
  *                        refreshes the snapshot first, like a render; it never
- *                        writes a period note or creates a folder. Resolves to
+ *                        writes a periodic note or creates a folder. Resolves to
  *                        {rows, totals, summary, snapshot, trackedDays, notice}.
  *                        Each row is
  *                        {period, label, configured, reason, reasonText,
