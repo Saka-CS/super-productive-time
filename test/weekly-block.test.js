@@ -27,9 +27,7 @@ function snapshot(overrides = {}) {
 const WEEKLY_BLOCK = `<!-- sp-hours:start -->
 ## Tracked hours
 
-**Total: 4.50 h**
-
-**Days worked: 3**
+**Total: 4.50 h** - **Tracked days: 3 / 2**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |

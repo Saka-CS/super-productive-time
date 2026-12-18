@@ -32,9 +32,7 @@ function dailyWithoutFolder({ dailyEnabled = true } = {}) {
 const ONE_AND_A_HALF_HOURS = `<!-- sp-hours:start -->
 ## Tracked hours
 
-**Total: 1.50 h**
-
-**Days worked: 1**
+**Total: 1.50 h** - **Tracked days: 1 / 2**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |

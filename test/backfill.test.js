@@ -55,17 +55,13 @@ const DAILY_BODY = `**Total: 1.00 h**
 | :--- | ---: | ---: |
 | Draw A Box | 1.00 h | 100% |`;
 
-const WEEKLY_BODY = `**Total: 2.00 h**
-
-**Days worked: 1**
+const WEEKLY_BODY = `**Total: 2.00 h** - **Tracked days: 1 / 2**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
 | Draw A Box | 2.00 h | 100% |`;
 
-const MONTHLY_BODY = `**Total: 2.00 h**
-
-**Days worked: 1**
+const MONTHLY_BODY = `**Total: 2.00 h** - **Tracked days: 1 / 14**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |

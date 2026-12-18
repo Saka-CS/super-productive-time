@@ -15,6 +15,8 @@ const MARKERS = {
 
 const BOM = '\uFEFF';
 const MS_PER_HOUR = 60 * 60 * 1000;
+// Stats on one grouped line are separated by ASCII space-hyphen-space.
+const STAT_SEPARATOR = ' - ';
 
 function escapeTitle(title) {
   return String(title)
@@ -342,10 +344,10 @@ function periodTotals(days, periodDays) {
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'byProject'],
-  weekly: ['total', 'daysWorked', 'byProject'],
-  monthly: ['total', 'daysWorked', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'byProject', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'byProject', 'byMonth'],
+  weekly: ['total', 'daysWorked', 'average', 'byProject'],
+  monthly: ['total', 'daysWorked', 'average', 'byProject', 'byWeek'],
+  quarterly: ['total', 'daysWorked', 'average', 'byProject', 'byMonth'],
+  yearly: ['total', 'daysWorked', 'average', 'byProject', 'byMonth'],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -356,10 +358,20 @@ function applicableSections(period) {
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
   const value = sections[name];
-  if (name === 'daysWorked' || name === 'byWeek' || name === 'byMonth') {
+  // Strict opt-in: a missing or older stored preference never switches these on.
+  if (['daysWorked', 'average', 'byWeek', 'byMonth'].includes(name)) {
     return value === true;
   }
   return value !== false;
+}
+
+/**
+ * Days of the period from its start through today inclusive: the full length
+ * once today is on or after the last day, zero for a future period.
+ */
+function elapsedDays(periodDays, now) {
+  const today = now.format('YYYY-MM-DD');
+  return periodDays.filter((day) => day <= today).length;
 }
 
 function dayRangeMs(trackedByDay, start, end) {
@@ -448,7 +460,7 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, periodDays, settings, moment, eol = '\n' }) {
+function renderBody({ period, totals, periodDays, settings, moment, now, eol = '\n' }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -463,12 +475,18 @@ function renderBody({ period, totals, periodDays, settings, moment, eol = '\n' }
     return chunks.join(`${eol}${eol}`);
   }
 
+  const decimals = decimalsOf(settings);
+  const primary = [];
   if (sectionEnabled(period, sections, 'total')) {
-    chunks.push(`**Total: ${formatHours(totals.totalMs, decimalsOf(settings))}**`);
+    primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
   }
   if (sectionEnabled(period, sections, 'daysWorked')) {
-    chunks.push(`**Days worked: ${totals.trackedDays}**`);
+    primary.push(`**Tracked days: ${totals.trackedDays} / ${elapsedDays(periodDays, now)}**`);
   }
+  if (sectionEnabled(period, sections, 'average') && totals.trackedDays > 0) {
+    primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
+  }
+  if (primary.length > 0) chunks.push(primary.join(STAT_SEPARATOR));
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
   }
@@ -497,6 +515,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     periodDays: recognition.days,
     settings,
     moment: context.moment,
+    now: context.now,
     eol,
   });
   return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;

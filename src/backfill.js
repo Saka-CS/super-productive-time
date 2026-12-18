@@ -365,7 +365,7 @@ function contentForCreate({
   now,
 }) {
   if (mode !== 'template') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
     return `${block}\n`;
   }
 
@@ -378,12 +378,12 @@ function contentForCreate({
     now,
   );
   if (resolved.trim() === '') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
     return `${block}\n`;
   }
 
   const eol = detectEol(templateContents);
-  const block = renderBlock(recognition, snapshot, settings, { moment, eol });
+  const block = renderBlock(recognition, snapshot, settings, { moment, now, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -520,6 +520,7 @@ async function executeBackfill(env, selection) {
 
           const block = renderBlock(recognition, snapshot, settings, {
             moment: env.moment,
+            now: env.now(),
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
@@ -541,6 +542,7 @@ async function executeBackfill(env, selection) {
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
                   moment: env.moment,
+                  now: env.now(),
                   eol: detectEol(latestContent),
                 }),
             });

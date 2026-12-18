@@ -59,9 +59,7 @@ test('a monthly note is split into Sunday-start weeks clipped to the month and l
     `<!-- sp-hours:start -->
 ## Tracked hours
 
-**Total: 6.00 h**
-
-**Days worked: 5**
+**Total: 6.00 h** - **Tracked days: 5 / 20**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -126,9 +124,7 @@ test('a quarterly note is split by short month name, omitting months without hou
     `<!-- sp-hours:start -->
 ## Tracked hours
 
-**Total: 3.00 h**
-
-**Days worked: 2**
+**Total: 3.00 h** - **Tracked days: 2 / 81**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -168,9 +164,7 @@ test('a yearly note splits by short month name, in order, and ignores other year
     `<!-- sp-hours:start -->
 ## Tracked hours
 
-**Total: 3.00 h**
-
-**Days worked: 3**
+**Total: 3.00 h** - **Tracked days: 3 / 354**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -255,9 +249,7 @@ test('creating one note in each of the five folders yields exactly that period s
       weekly,
       block(`## Tracked hours
 
-**Total: 3.00 h**
-
-**Days worked: 2**
+**Total: 3.00 h** - **Tracked days: 2 / 7**
 
 ${PROJECTS}`),
     ],
@@ -265,9 +257,7 @@ ${PROJECTS}`),
       monthly,
       block(`## Tracked hours
 
-**Total: 3.00 h**
-
-**Days worked: 2**
+**Total: 3.00 h** - **Tracked days: 2 / 20**
 
 ${PROJECTS}
 
@@ -279,9 +269,7 @@ ${PROJECTS}
       quarterly,
       block(`## Tracked hours
 
-**Total: 3.00 h**
-
-**Days worked: 2**
+**Total: 3.00 h** - **Tracked days: 2 / 81**
 
 ${PROJECTS}
 
@@ -293,9 +281,7 @@ ${PROJECTS}
       yearly,
       block(`## Tracked hours
 
-**Total: 3.00 h**
-
-**Days worked: 2**
+**Total: 3.00 h** - **Tracked days: 2 / 354**
 
 ${PROJECTS}
 
@@ -345,7 +331,7 @@ test('a year-boundary week belongs to its week-year and counts exactly its seven
   await createEngine(env).refreshNote(note);
 
   assert.match(readFile(note), /\*\*Total: 1\.50 h\*\*/);
-  assert.match(readFile(note), /\*\*Days worked: 2\*\*/);
+  assert.match(readFile(note), /\*\*Tracked days: 2 \/ 6\*\*/);
   assert.match(readFile(note), /\| Inbox \| 1\.50 h \| 100% \|/);
 });
 

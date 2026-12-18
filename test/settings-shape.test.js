@@ -48,9 +48,7 @@ function block(body) {
 
 const WEEKLY_BODY = `## Tracked hours
 
-**Total: 3.00 h**
-
-**Days worked: 2**
+**Total: 3.00 h** - **Tracked days: 2 / 2**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -83,9 +81,7 @@ test('heading text and level shape the block', async () => {
     `---\ntags: journal\n---\n${block(
       `### Hours so far
 
-**Total: 3.00 h**
-
-**Days worked: 2**
+**Total: 3.00 h** - **Tracked days: 2 / 2**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -105,7 +101,7 @@ test('an empty heading text omits the heading line', async () => {
   assert.equal(
     readFile(WEEKLY_NOTE),
     `---\ntags: journal\n---\n${block(
-      `**Total: 3.00 h**\n\n**Days worked: 2**\n\n| Project | Hours | Share |\n| :--- | ---: | ---: |\n| Draw A Box | 2.00 h | 67% |\n| Inbox | 1.00 h | 33% |`,
+      `**Total: 3.00 h** - **Tracked days: 2 / 2**\n\n| Project | Hours | Share |\n| :--- | ---: | ---: |\n| Draw A Box | 2.00 h | 67% |\n| Inbox | 1.00 h | 33% |`,
     )}\n\n# Week 51\n\nTemplate text.\n`,
   );
 });
@@ -194,7 +190,8 @@ test('each period master switch off leaves its notes untouched and reports why',
 test('every applicable section can be switched off independently', async () => {
   const absent = {
     total: /\*\*Total:/,
-    daysWorked: /Days worked:/,
+    daysWorked: /Tracked days:/,
+    average: /Average:/,
     byProject: /\| Project \|/,
     byWeek: /\| Week \|/,
     byMonth: /\| Month \|/,
@@ -229,7 +226,7 @@ test('every applicable section can be switched off independently', async () => {
   }
 });
 
-test('daily notes never offer days worked, even when a settings file asks for it', async () => {
+test('daily notes never offer tracked days, even when a settings file asks for it', async () => {
   const settings = createDefaultSettings();
   settings.periods.daily.sections.daysWorked = true;
   const { env, readFile } = createEnv({
@@ -245,7 +242,7 @@ test('daily notes never offer days worked, even when a settings file asks for it
 
   await engine.refreshNote(PERIOD_NOTES.daily);
 
-  assert.doesNotMatch(readFile(PERIOD_NOTES.daily), /Days worked:/);
+  assert.doesNotMatch(readFile(PERIOD_NOTES.daily), /Tracked days:/);
 });
 
 test('sections belonging to another period are never offered and never render', async () => {
@@ -254,22 +251,25 @@ test('sections belonging to another period are never offered and never render', 
   );
 
   assert.deepEqual(engine.applicableSections('daily'), ['total', 'byProject']);
-  assert.deepEqual(engine.applicableSections('weekly'), ['total', 'daysWorked', 'byProject']);
+  assert.deepEqual(engine.applicableSections('weekly'), ['total', 'daysWorked', 'average', 'byProject']);
   assert.deepEqual(engine.applicableSections('monthly'), [
     'total',
     'daysWorked',
+    'average',
     'byProject',
     'byWeek',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
     'total',
     'daysWorked',
+    'average',
     'byProject',
     'byMonth',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
     'total',
     'daysWorked',
+    'average',
     'byProject',
     'byMonth',
   ]);
@@ -351,6 +351,7 @@ test('partial and legacy settings files merge over the defaults', () => {
   assert.deepEqual(merged.periods.weekly.sections, {
     total: true,
     daysWorked: true,
+    average: false,
     byProject: false,
     byWeek: false,
     byMonth: false,

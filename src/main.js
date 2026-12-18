@@ -47,7 +47,9 @@ const BACKFILL_COMMAND_ID = 'backfill';
 
 const SECTION_LABELS = {
   total: 'Total',
-  daysWorked: 'Days worked',
+  // The stored key stays `daysWorked`; only the visible label changed.
+  daysWorked: 'Tracked days',
+  average: 'Average',
   byProject: 'By project',
   byWeek: 'By week',
   byMonth: 'By month',

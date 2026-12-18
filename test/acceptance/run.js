@@ -411,13 +411,13 @@ async function scenarioA(runRoot) {
 
   await check('each period carries only its own sections', () => {
     const has = (period, needle) => created[period].text.includes(needle);
-    assert.equal(has('daily', '**Days worked:'), false, 'daily has no days-worked row');
+    assert.equal(has('daily', '**Tracked days:'), false, 'daily has no tracked-days item');
     assert.equal(has('daily', '| Week |'), false);
     assert.equal(has('daily', '| Month |'), false);
-    assert.equal(has('weekly', '**Days worked: 3**'), true);
+    assert.equal(has('weekly', '**Tracked days: 3 / 2**'), true);
     assert.equal(has('weekly', '| Week |'), false);
     assert.equal(has('weekly', '| Month |'), false);
-    assert.equal(has('monthly', '**Days worked: 5**'), true);
+    assert.equal(has('monthly', '**Tracked days: 5 / 14**'), true);
     assert.equal(has('monthly', '| Week |'), true);
     assert.equal(has('monthly', '| Month |'), false);
     assert.equal(has('quarterly', '| Month |'), true);

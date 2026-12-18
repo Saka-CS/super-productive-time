@@ -25,6 +25,7 @@ function periodDefaults(overrides = {}) {
     sections: {
       total: true,
       daysWorked: false,
+      average: false,
       byProject: true,
       byWeek: false,
       byMonth: false,

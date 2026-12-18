@@ -75,6 +75,9 @@ const dailyAfterMoreTime = {
 | Client \\| Portal | 0.50 h | 10% |`,
 };
 
+// Tracked days are shown over elapsed days at CLOCK (2026-12-14): week 51
+// started on 13 December (2 days), December has 14, Q4 has 31 + 30 + 14 = 75,
+// and 2027-01 has not started (0).
 const weekly = {
   period: 'weekly',
   key: '2026-W51',
@@ -89,9 +92,7 @@ const weekly = {
   ],
   body: `## Tracked hours
 
-**Total: 8.00 h**
-
-**Days worked: 3**
+**Total: 8.00 h** - **Tracked days: 3 / 2**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -114,9 +115,7 @@ const monthly = {
   ],
   body: `## Tracked hours
 
-**Total: 11.00 h**
-
-**Days worked: 5**
+**Total: 11.00 h** - **Tracked days: 5 / 14**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -140,9 +139,7 @@ const quarterly = {
   projects: monthly.projects,
   body: `## Tracked hours
 
-**Total: 11.00 h**
-
-**Days worked: 5**
+**Total: 11.00 h** - **Tracked days: 5 / 75**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
@@ -164,7 +161,8 @@ const yearly = {
   totalHours: 11,
   daysWorked: 5,
   projects: monthly.projects,
-  body: quarterly.body,
+  // 1 January to 14 December 2026: 334 + 14 = 348 elapsed days.
+  body: quarterly.body.replace('Tracked days: 5 / 75', 'Tracked days: 5 / 348'),
 };
 
 // Scenario D adds 2026-12-16 (2 h Draw A Box) after the notes exist. These are
@@ -185,9 +183,7 @@ const monthlyJanuary2027 = {
   daysWorked: 1,
   body: `## Tracked hours
 
-**Total: 1.00 h**
-
-**Days worked: 1**
+**Total: 1.00 h** - **Tracked days: 1 / 0**
 
 | Project | Hours | Share |
 | :--- | ---: | ---: |
