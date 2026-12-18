@@ -237,16 +237,92 @@ function moreMondayBackup() {
   return backup;
 }
 
+/** A completed task record with no tracked time: it adds to tasks done only. */
+function doneTask(id, { title, doneOn, wontDoOn }) {
+  const entity = taskEntity(id, { title, projectId: 'p-draw' });
+  entity.isDone = true;
+  entity.doneOn = doneOn;
+  if (wontDoOn !== undefined) entity.wontDoOn = wontDoOn;
+  return entity;
+}
+
+function addTask(store, entity) {
+  store.entities[entity.id] = entity;
+  store.ids.push(entity.id);
+}
+
+/**
+ * The base backup plus older history, focus sessions and completed tasks, for
+ * the activity-values scenario. The extra tracked days give every comparison a
+ * prior window; the activity covers a focus-only day, a completion-only day and
+ * a day with both, a won't-do record and one task stored twice.
+ */
+function activityBackup() {
+  const backup = baseBackup();
+
+  for (const [id, day, hours] of [
+    ['task-history-august', '2026-08-05', ACTIVITY_HOURS.drawOnAugustFifth],
+    ['task-history-october', '2026-10-20', ACTIVITY_HOURS.drawOnOctoberTwentieth],
+    ['task-history-november', '2026-11-10', ACTIVITY_HOURS.drawOnNovemberTenth],
+    ['task-history-december', '2026-12-07', ACTIVITY_HOURS.drawOnDecemberSeventh],
+  ]) {
+    addTask(backup.archiveOld.task, taskEntity(id, { title: 'Earlier session', projectId: 'p-draw', days: { [day]: hours } }));
+  }
+
+  // 2026-12-11 (local): a completion with no focus and no tracked hours.
+  addTask(backup.archiveYoung.task, doneTask('task-done-friday', {
+    title: 'Friday errand',
+    doneOn: Date.parse('2026-12-11T15:00:00+03:00'),
+  }));
+  // 2026-12-14 (local): finished at 01:30 Riyadh time, which is still the 13th
+  // in UTC, so only a local-day conversion puts it on the 14th.
+  addTask(backup.task, doneTask('task-done-past-midnight', {
+    title: 'Late finish',
+    doneOn: Date.parse('2026-12-13T22:30:00Z'),
+  }));
+  // 2026-12-14: the same task id in archiveYoung and the active store counts once.
+  const twice = { title: 'Stored twice', doneOn: Date.parse('2026-12-14T09:00:00+03:00') };
+  addTask(backup.archiveYoung.task, doneTask('task-done-twice', twice));
+  addTask(backup.task, doneTask('task-done-twice', twice));
+  // 2026-12-14: a won't-do record is not a completion.
+  const wontDo = Date.parse('2026-12-14T09:30:00+03:00');
+  addTask(backup.task, doneTask('task-wont-do', { title: 'Dropped', doneOn: wontDo, wontDoOn: wontDo }));
+
+  // Focus sessions: the metric store's per-day arrays, counted by length.
+  backup.metric = {
+    ids: ['2026-12-09', '2026-12-10', '2026-12-12', '2026-12-13', '2026-12-14'],
+    entities: {
+      '2026-12-09': { id: '2026-12-09', focusSessions: [] },
+      '2026-12-10': { id: '2026-12-10', focusSessions: null },
+      '2026-12-12': { id: '2026-12-12', focusSessions: [1_500_000, 1_500_000, 1_200_000] },
+      '2026-12-13': { id: '2026-12-13', focusSessions: [1_500_000, 900_000] },
+      '2026-12-14': { id: '2026-12-14', focusSessions: [1_500_000] },
+    },
+  };
+
+  return backup;
+}
+
+/** Extra tracked history in the activity backup, all on Draw A Box. */
+const ACTIVITY_HOURS = {
+  drawOnAugustFifth: 5.5,
+  drawOnOctoberTwentieth: 5,
+  drawOnNovemberTenth: 4,
+  drawOnDecemberSeventh: 2,
+};
+
 const BACKUP_NAMES = {
   base: '2026-12-14_084455.json',
   moreMonday: '2026-12-14_093000.json',
   later: '2026-12-14_103000.json',
+  activity: '2026-12-14_095500.json',
 };
 
 const BACKUP_BUILDERS = {
   base: baseBackup,
   moreMonday: moreMondayBackup,
   later: laterBackup,
+  activity: activityBackup,
 };
 
 function backupNames() {
@@ -286,6 +362,38 @@ function leafHoursByDay(backup) {
     }
   }
   return out;
+}
+
+/**
+ * An independent mini-reader for the activity sibling: focus sessions are the
+ * length of each metric day's array, and a completed task record counts once
+ * on the local day of `doneOn` unless it is a won't-do. Shares no code with
+ * the plugin.
+ */
+function activityByDay(backup) {
+  const byId = new Map();
+  for (const store of [backup.archiveOld && backup.archiveOld.task, backup.archiveYoung && backup.archiveYoung.task, backup.task]) {
+    for (const [id, entity] of Object.entries((store && store.entities) || {})) byId.set(id, entity);
+  }
+
+  const counts = {};
+  const bump = (day, key) => {
+    counts[day] = counts[day] || { focusSessions: 0, tasksDone: 0 };
+    counts[day][key] += 1;
+  };
+  for (const entity of byId.values()) {
+    if (entity.isDone !== true || typeof entity.doneOn !== 'number') continue;
+    if (entity.wontDoOn === entity.doneOn) continue;
+    bump(moment(entity.doneOn).format('YYYY-MM-DD'), 'tasksDone');
+  }
+  for (const entry of Object.values((backup.metric && backup.metric.entities) || {})) {
+    if (!Array.isArray(entry.focusSessions)) continue;
+    for (let index = 0; index < entry.focusSessions.length; index += 1) bump(entry.id, 'focusSessions');
+  }
+
+  const sorted = {};
+  for (const day of Object.keys(counts).sort()) sorted[day] = counts[day];
+  return sorted;
 }
 
 // ---------------------------------------------------------------------------
@@ -401,9 +509,12 @@ module.exports = {
   baseBackup,
   laterBackup,
   moreMondayBackup,
+  activityBackup,
+  ACTIVITY_HOURS,
   backupNames,
   backupText,
   leafHoursByDay,
+  activityByDay,
   dailyTemplateText,
   weeklyTemplateText,
   resolveTemplate,

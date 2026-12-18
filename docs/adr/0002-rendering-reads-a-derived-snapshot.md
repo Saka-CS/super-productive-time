@@ -1,7 +1,13 @@
 # 0002 — Rendering reads a derived snapshot, not Super Productivity's backups
 
-Status: accepted
+Status: accepted, amended by ADR-0005
 Date: 2026-12-14
+
+> **Amended by [ADR-0005](0005-activity-counts-are-an-additive-snapshot-sibling.md):** the
+> snapshot gains an additive `activity` sibling holding per-day focus-session and tasks-done
+> counts, and the renderer now receives day/project totals **and** those per-day activity counts.
+> The "day/project totals and nothing else" wording below is superseded. Everything else in this
+> record still holds.
 
 ## Context
 
@@ -26,7 +32,8 @@ All rendering reads one derived document, the hours snapshot.
   `{ generatedAt, sourceBackup, days }`, where `days` is
   `{ "YYYY-MM-DD": { "<project title>": milliseconds } }`. Project titles are
   resolved at build time, so rendering needs no project metadata. Zero and
-  non-positive values are omitted.
+  non-positive values are omitted. (ADR-0005 adds an optional `activity`
+  sibling after `days`; `days` keeps this shape.)
 - On desktop the engine rebuilds the snapshot from the newest readable backup on
   plugin load, before every render and on demand. Any `.json` file in the
   backups directory is a candidate; its file time decides "newest" when the
@@ -42,7 +49,8 @@ All rendering reads one derived document, the hours snapshot.
   "just now".
 - Backup-specific knowledge (filenames, task stores, leaf-only aggregation,
   inbox fallback, deduplication) is confined to the snapshot builder. The
-  renderer receives day/project totals and nothing else.
+  renderer receives day/project totals and nothing else. *(Superseded by
+  ADR-0005: the renderer also receives per-day activity counts.)*
 
 ## Consequences
 

@@ -139,8 +139,10 @@ command that creates notes and folders.
   the JSON backups it contains, and fills the field with the one holding the newest
   backup, by file time. Desktop only.
 - **Status** — a read-only panel showing the snapshot path, its age (or why it is not
-  available), the number of tracked days, the backups directory in use and whether it
-  was set manually or detected, and a **Periods** list naming every period series as
+  available), `Tracked days: <N>` followed by `Activity days: <N>` (days with tracked
+  hours, focus sessions or tasks done; a snapshot without activity data falls back to
+  the tracked-day count), the backups directory in use and whether it was set manually
+  or detected, and a **Periods** list naming every period series as
   configured or explaining the cause and the setting that fixes it.
 
 ### Display
@@ -159,13 +161,20 @@ command that creates notes and folders.
 For each of the five periods there is a **Tracked hours block** master switch and the
 section toggles that period's shape can carry:
 
-| Period | Total | Days worked | By project | By week | By month |
-| --- | --- | --- | --- | --- | --- |
-| Daily notes | on | — | on | — | — |
-| Weekly notes | on | on | on | — | — |
-| Monthly notes | on | on | on | on | — |
-| Quarterly notes | on | on | on | — | on |
-| Yearly notes | on | on | on | — | on |
+| Period | Total | Tracked days | Average | Focus sessions | Tasks done | Change | By project | By week | By month |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Daily notes | on | — | — | off | off | — | on | — | — |
+| Weekly notes | on | on | off | off | off | off | on | — | — |
+| Monthly notes | on | on | off | off | off | off | on | on | — |
+| Quarterly notes | on | on | off | off | off | off | on | — | on |
+| Yearly notes | on | on | off | off | off | — | on | — | on |
+
+`on` and `off` are the defaults; `—` means the period cannot carry that section.
+**Average**, **Focus sessions**, **Tasks done** and **Change** start off for every
+period, so installing an update never rewrites a note by itself, and a missing or
+older stored preference never switches one on. **Tracked days** was labelled "Days
+worked" in earlier versions; the stored preference is unchanged, so an existing choice
+carries over.
 
 Sections a period cannot carry are not offered, and the renderer refuses them even if
 a hand-edited settings file asks for them. Switching a period off here does not change
@@ -175,13 +184,13 @@ Calendar Plus; it only stops this plugin decorating that period.
 
 The defaults reproduce these shapes, in this order:
 
-- **Daily** — total, then the per-project table. "Days worked" is meaningless for a
-  single day, so it is not offered at all.
-- **Weekly** — total, days worked, per-project table.
-- **Monthly** — total, days worked, per-project table, then the month split by work
-  week. Week rows are clipped to the month and labelled by date range (`Dec 1–5`), not
-  by week number.
-- **Quarterly** and **yearly** — total, days worked, per-project table, then a
+- **Daily** — total, then the per-project table. Tracked days, average and change are
+  meaningless for a single day, so they are not offered at all.
+- **Weekly** — total and tracked days, then the per-project table.
+- **Monthly** — total and tracked days, the per-project table, then the month split by
+  work week. Week rows are clipped to the month and labelled by date range
+  (`Dec 1–5`), not by week number.
+- **Quarterly** and **yearly** — total and tracked days, the per-project table, then a
   short-month table that omits months without tracked hours unless zero-value rows are
   enabled.
 
@@ -189,12 +198,115 @@ Hours come from leaf tasks only (a parent's recorded time is the sum of its chil
 are attributed to their project, and work with no project falls back to `Inbox`.
 Project titles have pipes and newlines escaped so a title can never break a table.
 Shares are whole percentages of the period total; project rows are ordered by hours
-descending. A period with no tracked hours says `No tracked time.` rather than showing
-an empty table.
+descending.
 
 The week convention — which day a week starts on, and which week is number one — is the
 app's global moment convention, the same one Calendar Plus configures. This plugin does
 not introduce a second one.
+
+### Stat lines
+
+The stats sit on at most two adjacent bold lines above the tables, each item bold and
+separated by ` - ` (space, hyphen, space):
+
+- weekly and longer: a primary line `Total`, `Tracked days`, `Average`, and a secondary
+  line `Focus`, `Tasks done`, `vs <previous period>`;
+- daily: everything enabled on one line, e.g.
+  `**Total: 2.50 h** - **Focus: 4 sessions** - **Tasks done: 3**`.
+
+Only enabled items appear, and a line with no items is not written. With every section
+on, a partial week reads:
+
+```
+**Total: 8.00 h** - **Tracked days: 3 / 2** - **Average: 2.67 h**
+**Focus: 3 sessions** - **Tasks done: 2** - **vs last week: +1.50 h/day (+150%) (As of Monday)**
+```
+
+- **Total** — tracked hours in the period, with the configured decimal places.
+- **Tracked days** — `tracked / elapsed`: days with tracked hours anywhere in the
+  period, over elapsed days (the period's start through today while it is in progress,
+  its full length from its last day on, zero before it starts). Hours dated in the
+  future can make the first number larger than the second.
+- **Average** — total hours divided by tracked days, so `Average × tracked days`
+  matches the total. It is omitted when there are no tracked days.
+- **Focus** — completed focus sessions in the period, `1 session` or `N sessions`.
+- **Tasks done** — completed task records in the period. Each record counts once on the
+  local day it was completed, parents and sub-tasks alike; a task stored both in the
+  active list and in an archive counts once, and won't-do tasks do not count. Deleted
+  tasks are gone from the backup, so this is a lower bound.
+- A zero focus or tasks-done count is omitted rather than printed as `0`, and both are
+  omitted whenever the snapshot predates activity data (see
+  [The hours snapshot](#the-hours-snapshot)).
+
+### Change vs the previous period
+
+**Change** is offered for weekly, monthly and quarterly notes, never daily or yearly.
+It compares average tracked hours per elapsed day with the period before:
+
+- A completed period (today is on or after its last day) is compared in full with the
+  full previous period.
+- A partial period compares its first K days with the previous period's first K days,
+  where K is its elapsed days capped at the previous period's length.
+- The delta is shown in `h/day` with the configured decimals and a `+` or ASCII `-`
+  sign, followed by the whole-number percentage of the previous average.
+- Labels are `vs last week`, `vs <short month>` (e.g. `vs Nov`) and `vs Q<n>`. A
+  partial week adds `(As of <weekday>)`; a partial month or quarter adds
+  `(K / <days in the period>)`. On 30 March, against a 28-day February, March 1–28 is
+  compared with February 1–28 and labelled `(28 / 31)`. A completed period has no
+  suffix, e.g. `**vs Oct: -0.03 h/day (-17%)**`.
+- The item is hidden when the period has not started, when either window has no
+  tracked days, or when the previous average is zero.
+
+### Periods with no tracked hours
+
+A period with no tracked hours still gets a block when an enabled Focus sessions or
+Tasks done section has something to show: `Total: 0.00 h` (and `Tracked days: 0 / N`
+where enabled) plus the positive details, with average, change and every table
+omitted, e.g. `**Total: 0.00 h** - **Focus: 3 sessions**`.
+
+When there is nothing to show at all, nothing is written. An empty note, a note without
+markers and an old `No tracked time.` block from an earlier version all stay
+byte-identical, and a warning says so:
+
+- refresh: `Super Productive Time: 2026-12-10 has no tracked hours or enabled details;
+  left the note unchanged.`
+- new note: `Super Productive Time: 2026-12-10 has no tracked hours or enabled details;
+  nothing was added.`
+
+An old `No tracked time.` block is replaced normally as soon as its period has
+something to show. Bulk refreshes count notes with nothing to show as skipped, not
+failed, e.g. `Super Productive Time: refreshed 10 periodic notes (snapshot just now);
+skipped 2 notes with no tracked hours or enabled details.`
+
+## The hours snapshot
+
+`super-productive-time/snapshot.json` is pretty-printed JSON with a fixed key order
+and a trailing newline:
+
+```json
+{
+  "generatedAt": "2026-12-15T04:30:00+03:00",
+  "sourceBackup": "2026-12-15_042854.json",
+  "days": {
+    "2026-12-13": { "Draw A Box": 7200000 }
+  },
+  "activity": {
+    "2026-12-13": { "focusSessions": 4, "tasksDone": 24 },
+    "2026-12-14": { "focusSessions": 2, "tasksDone": 0 }
+  }
+}
+```
+
+- `days` maps each local day to tracked milliseconds per project title. Its shape is
+  unchanged from earlier versions.
+- `activity` maps each local day, ascending, to its focus-session and tasks-done
+  counts, both always present. A day appears when either count is positive; a day
+  missing from `activity` had neither.
+- A snapshot written by an earlier version has no `activity`. It stays valid: activity
+  is treated as unavailable, not zero, so Focus and Tasks done lines are omitted and a
+  zero-hour period has nothing to show. The next desktop rebuild adds `activity`; the
+  old file is never migrated in place.
+- Only per-day counts enter the vault, never task records or session lengths.
 
 ## Backfill
 
@@ -204,9 +316,13 @@ The backfill writes history. It never does so silently:
   The plan is read-only, so cancelling leaves the vault byte-identical.
 - Each row is a period with a checkbox and its own counts. A note is planned for a
   period key with tracked hours, or with focus sessions or tasks done when that
-  period's Focus sessions or Tasks done section is enabled; with both sections off a
-  period stays hours-only. Periods with nothing to show are not offered. A period that cannot be decorated appears disabled with the
-  cause, its fix and the consequence, e.g. `Daily: no Daily folder is set in
+  period's Focus sessions or Tasks done section is enabled, because section settings
+  are per period. With both sections off a period stays hours-only; switching on daily
+  Focus sessions, for instance, adds daily notes for focus-only days without adding
+  weekly ones. Periods with nothing to show are not offered, and a note is never
+  created for a key that has nothing to show by the time the backfill runs. A period
+  that cannot be decorated appears disabled with the cause, its fix and the
+  consequence, e.g. `Daily: no Daily folder is set in
   Calendar Plus. Set the Daily folder in Calendar Plus settings. Nothing will be
   written.`
 - Notes it **creates** are either **from template** (the period's Calendar Plus
@@ -243,10 +359,10 @@ The plugin is enabled on mobile and behaves conservatively:
 
 - It never reads Super Productivity backups there, because a phone cannot reach that
   folder. Rendering uses the snapshot the vault sync delivered.
-- A new periodic note still gets the markers, so a later desktop refresh has somewhere
-  to write. With no snapshot the block says `No tracked time.`; with a synced snapshot
-  it shows the numbers and the Notice says how old the snapshot is
-  (`snapshot 2 days old`).
+- A new periodic note with no snapshot has nothing to show, so nothing is added and
+  the Notice says `Super Productive Time: 2026-12-14 has no tracked hours or enabled
+  details; nothing was added.` With a synced snapshot it shows the numbers and the
+  Notice says how old the snapshot is (`snapshot 2 days old`).
 - Refreshing an existing block with no snapshot leaves it byte-identical and says
   `Super Productive Time: no hours snapshot is available; left the existing block in
   2026-12-14 unchanged. Refresh on desktop or wait for sync.`

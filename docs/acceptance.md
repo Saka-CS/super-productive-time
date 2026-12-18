@@ -1,9 +1,9 @@
-# Acceptance record — 2026-12-16
+# Acceptance record — 2026-12-18
 
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 91/91 checks
+- **Result:** PASS — 117/117 checks (activity values added 23 checks in scenario M)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
@@ -44,13 +44,19 @@ that spans the year boundary (`2026-12-27 … 2027-01-02` is `2027-W01`).
 
 Tracked days in the base backup: `2026-12-13`, `14`, `15`, `20`, `31` and `2027-01-01`.
 
-| Period | Note | Hand-computed total | Days worked | Result |
+| Period | Note | Hand-computed total | Tracked days (tracked / elapsed) | Result |
 | --- | --- | --- | --- | --- |
 | daily | `2026-12-14` | 3.50 h (Draw A Box 2.00 / Inbox 1.00 / Client \| Portal 0.50) | — | matches |
-| weekly | `2026-W51` | 8.00 h (العمل 3.50 / Draw A Box 3.00 / Inbox 1.00 / Client \| Portal 0.50) | 3 | matches |
-| monthly | `2026-12` | 11.00 h (Draw A Box 4.00 / العمل 3.50 / Inbox 3.00 / Client \| Portal 0.50) | 5 | matches |
-| quarterly | `2026-Q4` | 11.00 h, by month: Dec 11.00 h | 5 | matches |
-| yearly | `2026` | 11.00 h, by month: Dec 11.00 h | 5 | matches |
+| weekly | `2026-W51` | 8.00 h (العمل 3.50 / Draw A Box 3.00 / Inbox 1.00 / Client \| Portal 0.50) | 3 / 2 | matches |
+| monthly | `2026-12` | 11.00 h (Draw A Box 4.00 / العمل 3.50 / Inbox 3.00 / Client \| Portal 0.50) | 5 / 14 | matches |
+| quarterly | `2026-Q4` | 11.00 h, by month: Dec 11.00 h | 5 / 75 | matches |
+| yearly | `2026` | 11.00 h, by month: Dec 11.00 h | 5 / 348 | matches |
+
+Elapsed days run from the period's start through the fixed clock (Monday 2026-12-14): week 51
+started on Sunday 13 December (2), December has 14, Q4 has 31 + 30 + 14 = 75 and 2026 has
+334 + 14 = 348. The weekly note tracks more days than have elapsed because the fixture holds hours
+dated 15 December. The new sections (average, focus sessions, tasks done, change) stay off by
+default, so these default-settings blocks have no secondary stat line.
 
 The 2027-01-01 day (1 h) is in `2027-W01` and `2027-Q1`; it correctly did not leak into the 2026
 yearly note. Each note carried only its own sections (no by-week table in a weekly note, no by-month
@@ -151,6 +157,81 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   `Nothing will be written.`; missing tracked hours, nothing selected and a lost snapshot each say
   how to proceed; failed results tell the person to run the backfill again.
 
+## Activity values (scenario M)
+
+Scenario M uses a separate synthetic backup, `2026-12-14_095500.json`
+(`fixture.activityBackup()`): the base backup plus four older Draw A Box days (2026-08-05 5.5 h,
+2026-10-20 5 h, 2026-11-10 4 h, 2026-12-07 2 h), a `metric` store with focus-session arrays, and
+completed task records with no tracked time. That gives 10 tracked days and this activity:
+
+| Local day | Focus sessions | Tasks done | Shape |
+| --- | --- | --- | --- |
+| 2026-12-11 | 0 | 1 | completion only, no hours |
+| 2026-12-12 | 3 | 0 | focus only, no hours |
+| 2026-12-13 | 2 | 0 | focus on a tracked day |
+| 2026-12-14 | 1 | 2 | both, on a tracked day |
+
+The two tasks done on 14 December are a task finished at 01:30 Riyadh time (still the 13th in UTC,
+so only local-day conversion puts it on the 14th) and a task stored in both `archiveYoung` and the
+active store (counted once). A won't-do record on the same day (`wontDoOn === doneOn`) is excluded.
+An empty focus array on 12-09 and a malformed one on 12-10 add nothing. Activity days = 10 tracked
++ 12-11 + 12-12 = **12**. An independent mini-reader in the fixture checks these counts against the
+backup.
+
+Checks, with every new section switched on for every period (plus `change` on yearly and
+`daysWorked` on daily, which the renderer must ignore):
+
+- **Snapshot** — keys in order `generatedAt`, `sourceBackup`, `days`, `activity`; `activity`
+  serialised last with sorted days and `focusSessions`, `tasksDone` key order, compared as text;
+  the `days` map still holds only project milliseconds.
+- **Defaults** — with default settings the daily note is the same block as scenario A, and every
+  new section reads `false`. The settings tab offers `Tracked days`, `Average`, `Focus sessions`,
+  `Tasks done` and `Change`, and no longer shows `Days worked`.
+- **Rendered blocks** (exact bytes, worked out in `expected.js`):
+
+  | Note | Primary line | Secondary line |
+  | --- | --- | --- |
+  | daily `2026-12-14` | `Total: 3.50 h` - `Focus: 1 session` - `Tasks done: 2` (one line) | — |
+  | daily `2026-12-12` | `Total: 0.00 h` - `Focus: 3 sessions`, no table | — |
+  | daily `2026-12-11` | `Total: 0.00 h` - `Tasks done: 1`, no table | — |
+  | weekly `2026-W51` | `Total: 8.00 h` - `Tracked days: 3 / 2` - `Average: 2.67 h` | `Focus: 3 sessions` - `Tasks done: 2` - `vs last week: +1.50 h/day (+150%) (As of Monday)` |
+  | weekly `2026-W50` | `Total: 2.00 h` - `Tracked days: 1 / 7` - `Average: 2.00 h` | `Focus: 3 sessions` - `Tasks done: 1` (change hidden: the previous week has no tracked day) |
+  | weekly `2026-W52` | `Total: 1.00 h` - `Tracked days: 1 / 0` - `Average: 1.00 h` | none (not started, so no change) |
+  | monthly `2026-12` | `Total: 13.00 h` - `Tracked days: 6 / 14` - `Average: 2.17 h` | `Focus: 6 sessions` - `Tasks done: 3` - `vs Nov: +0.21 h/day (+75%) (14 / 31)` |
+  | monthly `2026-11` | `Total: 4.00 h` - `Tracked days: 1 / 30` - `Average: 4.00 h` | `vs Oct: -0.03 h/day (-17%)` (complete, so no suffix) |
+  | quarterly `2026-Q4` | `Total: 22.00 h` - `Tracked days: 8 / 75` - `Average: 2.75 h` | `Focus: 6 sessions` - `Tasks done: 3` - `vs Q3: +0.14 h/day (+191%) (75 / 92)` |
+  | yearly `2026` | `Total: 27.50 h` - `Tracked days: 9 / 348` - `Average: 3.06 h` | `Focus: 6 sessions` - `Tasks done: 3` (yearly never shows change) |
+
+  Example of the working: December's change compares Dec 1–14 (7 h / 14 = 0.50 h/day) with
+  Nov 1–14 (4 h / 14 = 0.2857 h/day), a delta of +0.2143 → `+0.21 h/day`, which is 75% of the
+  November average. November against October compares full months: 4 / 30 = 0.1333 against
+  5 / 31 = 0.1613, i.e. −0.0280 → `-0.03 h/day` and −17%.
+- **Old `No tracked time.` blocks** — on 2026-12-12 (renderable) the old block is replaced by the
+  focus-only block and the journal around it is untouched; on 2026-12-09 (nothing renderable) the
+  note stays byte-identical with `Super Productive Time: 2026-12-09 has no tracked hours or enabled
+  details; left the note unchanged.`
+- **Nothing renderable on create** — a new daily note for 2026-12-10 stays byte-identical with
+  `Super Productive Time: 2026-12-10 has no tracked hours or enabled details; nothing was added.`
+- **Bulk refresh** — `Refresh all periodic notes` over the 12 notes reported `Super Productive Time:
+  refreshed 10 periodic notes (snapshot just now); skipped 2 notes with no tracked hours or enabled
+  details.` and changed no byte.
+- **Status panel** — `Tracked days: 10` is immediately followed by `Activity days: 12`.
+- **Old snapshots** — removing `activity` from the snapshot and rebuilding on desktop fills it in
+  again. On a phone with an older snapshot (no `activity`) and every section on, the daily note
+  renders hours only, with no Focus or Tasks done line, and a zero-hour day gets nothing added
+  plus the warning.
+- **Backfill gate** (fresh vault, so every key is a create) — planned creates per period:
+
+  | Daily sections | Daily | Weekly | Monthly | Quarterly | Yearly |
+  | --- | --- | --- | --- | --- | --- |
+  | focus and tasks off | 10 | 7 | 5 | 3 | 2 |
+  | focus on | 11 (adds 12-12) | 7 | 5 | 3 | 2 |
+  | focus and tasks on | 12 (adds 12-11) | 7 | 5 | 3 | 2 |
+
+  Weekly stays at 7 because its own activity sections are off (and 12-11/12-12 fall in a week that
+  already has hours). Running the daily backfill created 12 notes; the 12-11 and 12-12 notes hold
+  exactly the activity-only blocks, and no note appeared for 12-10.
+
 ## Bytes outside the block
 
 Every write path asserts the note's surrounding bytes, not just the block body:
@@ -186,8 +267,11 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 - The plugin loaded without calling `window.require('fs')` even once, wrote no snapshot, and left the
   vault's note tree empty.
-- A new daily note received the markers and `No tracked time.` and reported
-  `(no hours snapshot available)`.
+- A new daily note with no snapshot had nothing to render: it stayed byte-identical and the Notice
+  read `Super Productive Time: 2026-12-14 has no tracked hours or enabled details; nothing was
+  added.`
+- Refreshing a note that carried an old `No tracked time.` block, still with no snapshot, left it
+  byte-identical and said to refresh on desktop or wait for sync.
 - With a snapshot planted in the vault as if sync had delivered it, a new daily note rendered its
   numbers and reported `(snapshot 2 days old)`.
 - A note that arrived already containing markers was left byte-identical on create — the sync
@@ -195,7 +279,7 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 ## Safety confirmation
 
-- Every one of the 570 write operations recorded across the acceptance scenarios resolved inside the
+- Every one of the 720 write operations recorded across the acceptance scenarios resolved inside the
   disposable run root; a write outside it would throw at the moment it happened, and the run asserts
   the recorded set explicitly at the end. The refused duplicate-block note was not written at all.
 - The path guard refuses the real vault (`~/Documents/Obsidian`), every known Super Productivity
@@ -236,8 +320,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
    writes no block. — *automated: the engine path; the Notice itself is a UI element.*
 3. Install and enable Calendar Plus; configure all five periods with folders, formats and templates.
    — *manual: the harness supplies Calendar Plus' options object directly.*
-4. Open the plugin settings and check the **Status** panel: snapshot path, age, tracked days, each
-   period's configured state. — *automated: the panel is constructed and renders these strings.*
+4. Open the plugin settings and check the **Status** panel: snapshot path, age, `Tracked days`
+   followed by `Activity days`, each period's configured state. — *automated: the panel is
+   constructed and renders these strings.*
 5. Press **Detect** on a machine with Super Productivity installed and confirm the backups directory
    is filled in. — *automated: discovery with a fake home; a real install is manual.*
 6. Create a daily note from Calendar Plus and confirm the block appears under the frontmatter, with
@@ -252,8 +337,18 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 10. Run **Refresh tracked hours (all periods for today)** and **Refresh all periodic notes** and read
     the Notices. — *automated.*
 11. On a phone (or with the vault synced to one), create a periodic note and confirm the block appears
-    with `No tracked time.` or with synced numbers, and that an existing block survives. — *automated
-    against the platform flag; real-hardware sync is manual.*
+    with synced numbers, that a note with nothing to show is left unchanged with the "nothing was
+    added" warning, and that an existing block survives. — *automated against the platform flag;
+    real-hardware sync is manual.*
+12. In **Per period**, confirm Daily offers only Total, Focus sessions, Tasks done and By project,
+    Yearly has no Change, and the new toggles (Average, Focus sessions, Tasks done, Change) start
+    off. Turn them on for Weekly and refresh the weekly note: the block gains a second bold stat
+    line (`Focus` - `Tasks done` - `vs last week …`) and the first line gains `Average`. —
+    *automated except the toggle clicks; the harness sets the same settings directly.*
+13. On a day with focus sessions or completed tasks but no tracked time, with Daily Focus sessions
+    or Tasks done on, create the daily note and confirm it shows `Total: 0.00 h` plus those
+    details; with both off, confirm nothing is added and a warning Notice appears. —
+    *automated.*
 
 ## Gaps and notes
 

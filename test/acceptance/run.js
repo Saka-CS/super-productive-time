@@ -1996,6 +1996,222 @@ async function scenarioL(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario M — activity values
+// ---------------------------------------------------------------------------
+
+const ACTIVITY_SECTIONS = ['average', 'focusSessions', 'tasksDone', 'change'];
+
+/** Switches every new section on, plus two the renderer must ignore. */
+function enableActivitySections(ctx) {
+  for (const period of PERIODS) {
+    for (const name of ACTIVITY_SECTIONS) ctx.plugin.settings.periods[period].sections[name] = true;
+  }
+  // A hand-edited settings file may ask for these; they are inapplicable.
+  ctx.plugin.settings.periods.daily.sections.daysWorked = true;
+}
+
+function oldNoTrackedTimeNote(key) {
+  return `# ${key}\n\n${START}\n## Tracked hours\n\nNo tracked time.\n${END}\n\nJournal kept by hand.\n`;
+}
+
+function backfillCreates(plan) {
+  return Object.fromEntries(plan.rows.map((row) => [row.period, row.create]));
+}
+
+async function scenarioM(runRoot) {
+  group('Scenario M — activity values (focus, tasks done, average, change)');
+
+  const blocks = expected.activity.blocks;
+  const ctx = await setup({ runRoot, label: 'm-activity', backup: 'activity' });
+  facts.scenarioM = {};
+
+  await check('the snapshot gains a sorted activity sibling after the frozen days map', () => {
+    const text = ctx.read(SNAPSHOT_PATH);
+    const snapshot = JSON.parse(text);
+    assert.deepEqual(Object.keys(snapshot), ['generatedAt', 'sourceBackup', 'days', 'activity']);
+    assert.equal(snapshot.sourceBackup, fixture.BACKUP_NAMES.activity);
+    assert.deepEqual(snapshot.activity, expected.activity.snapshotActivity);
+    assert.ok(text.endsWith(expected.activity.snapshotActivityText), 'activity is serialised last, in fixed key order');
+    assert.equal(Object.keys(snapshot.days).length, expected.activity.trackedDays);
+    // The tracked-hours map keeps its shape: project titles to milliseconds only.
+    assert.deepEqual(snapshot.days['2026-12-14'], {
+      'Client | Portal': 1800000,
+      'Draw A Box': 7200000,
+      Inbox: 3600000,
+    });
+  });
+
+  const dailyPath = ctx.periodPath('daily');
+  let dailyBefore = null;
+
+  await check('with default settings no new section appears', async () => {
+    const note = await createPeriodNote(ctx, 'daily');
+    dailyBefore = note.text;
+    assert.equal(parts(note.text).inside, `\n${expected.daily.body}\n`);
+    for (const name of ACTIVITY_SECTIONS) {
+      assert.equal(ctx.plugin.settings.periods.weekly.sections[name], false, `${name} defaults off`);
+    }
+  });
+
+  await check('the settings tab shows the renamed and new section labels', async () => {
+    const text = await panelText(ctx.plugin.settingTabs[0]);
+    for (const label of ['Tracked days', 'Average', 'Focus sessions', 'Tasks done', 'Change']) {
+      assert.ok(text.includes(label), `settings should offer "${label}"`);
+    }
+    assert.equal(text.includes('Days worked'), false, 'the old label is gone');
+  });
+
+  enableActivitySections(ctx);
+
+  await check('the daily note refreshes to one grouped stat line', async () => {
+    ctx.clearNotices();
+    await refreshActiveNote(ctx, dailyPath);
+    const text = ctx.read(dailyPath);
+    assert.equal(parts(text).inside, `\n${blocks.daily.body}\n`);
+    assert.equal(parts(text).before, parts(dailyBefore).before);
+    assert.equal(parts(text).after, parts(dailyBefore).after);
+  });
+
+  for (const name of ['weekly', 'weeklyPriorEmpty', 'weeklyFuture', 'monthly', 'monthlyComplete', 'quarterly', 'yearly', 'dailyDoneOnly']) {
+    const block = blocks[name];
+    await check(`the ${block.period} note ${block.key} gets the hand-computed block`, async () => {
+      ctx.clearNotices();
+      const note = await createPeriodNote(ctx, block.period, block.key);
+      assert.equal(parts(note.text).inside, `\n${block.body}\n`);
+      assert.match(ctx.lastNotice(), /added hours block/);
+    });
+  }
+
+  await check('an old No tracked time block is replaced once activity is renderable', async () => {
+    const vaultPath = ctx.periodPath('daily', blocks.dailyFocusOnly.key);
+    const original = oldNoTrackedTimeNote(blocks.dailyFocusOnly.key);
+    ctx.write(vaultPath, original);
+    ctx.clearNotices();
+    await refreshActiveNote(ctx, vaultPath);
+    const text = ctx.read(vaultPath);
+    assert.equal(parts(text).inside, `\n${blocks.dailyFocusOnly.body}\n`);
+    assert.equal(parts(text).before, parts(original).before);
+    assert.equal(parts(text).after, parts(original).after);
+  });
+
+  const emptyDay = ctx.periodPath('daily', '2026-12-10');
+  const oldBlockDay = ctx.periodPath('daily', '2026-12-09');
+  let emptyText = null;
+
+  await check('creating a note with nothing renderable adds nothing and warns', async () => {
+    ctx.clearNotices();
+    const note = await createPeriodNote(ctx, 'daily', '2026-12-10');
+    emptyText = note.text;
+    assert.equal(note.text, note.preDecoration, 'the note must stay byte-identical');
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: 2026-12-10 has no tracked hours or enabled details; nothing was added.',
+    );
+  });
+
+  await check('refreshing an old No tracked time block with nothing renderable leaves it alone', async () => {
+    ctx.write(oldBlockDay, oldNoTrackedTimeNote('2026-12-09'));
+    ctx.clearNotices();
+    await refreshActiveNote(ctx, oldBlockDay);
+    assert.equal(ctx.read(oldBlockDay), oldNoTrackedTimeNote('2026-12-09'));
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: 2026-12-09 has no tracked hours or enabled details; left the note unchanged.',
+    );
+  });
+
+  await check('bulk refresh counts notes with nothing renderable as skipped, not failed', async () => {
+    const before = treeHash(ctx.vaultRoot, Object.values(FOLDER));
+    ctx.clearNotices();
+    await ctx.command('refresh-all').callback();
+    await waitFor(() => ctx.notes().length > 0, 'the refresh-all Notice');
+    // 12 periodic notes: 5 daily, 3 weekly, 2 monthly, 1 quarterly, 1 yearly;
+    // 2026-12-10 and 2026-12-09 have nothing to show.
+    assert.equal(
+      ctx.lastNotice(),
+      'Super Productive Time: refreshed 10 periodic notes (snapshot just now); ' +
+        'skipped 2 notes with no tracked hours or enabled details.',
+    );
+    assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before, 'every note was already current');
+    assert.equal(ctx.read(emptyDay), emptyText);
+    assert.equal(ctx.read(oldBlockDay), oldNoTrackedTimeNote('2026-12-09'));
+    facts.scenarioM.bulk = { refreshed: 10, skipped: 2 };
+  });
+
+  await check('the status panel shows activity days right after tracked days', async () => {
+    const text = await panelText(ctx.plugin.settingTabs[0]);
+    const tracked = text.indexOf(`Tracked days: ${expected.activity.trackedDays}`);
+    assert.notEqual(tracked, -1);
+    assert.equal(text[tracked + 1], `Activity days: ${expected.activity.activityDays}`);
+  });
+
+  await check('a desktop rebuild fills activity into an old snapshot without it', async () => {
+    const old = JSON.parse(ctx.read(SNAPSHOT_PATH));
+    delete old.activity;
+    ctx.write(SNAPSHOT_PATH, `${JSON.stringify(old, null, 2)}\n`);
+    await ctx.plugin.rebuildSnapshot();
+    assert.deepEqual(JSON.parse(ctx.read(SNAPSHOT_PATH)).activity, expected.activity.snapshotActivity);
+  });
+
+  // Backfill: a fresh vault, so every key is a create.
+  const fill = await setup({ runRoot, label: 'm-activity-backfill', backup: 'activity' });
+  const dailySections = fill.plugin.settings.periods.daily.sections;
+
+  await check('backfill stays hours-only while the activity sections are off', async () => {
+    assert.deepEqual(backfillCreates(await fill.plugin.engine.planBackfill()), expected.activity.backfillHoursOnly);
+  });
+
+  await check('backfill widens per period, only where a matching section is on', async () => {
+    dailySections.focusSessions = true;
+    assert.deepEqual(backfillCreates(await fill.plugin.engine.planBackfill()), expected.activity.backfillDailyFocusOnly);
+    dailySections.tasksDone = true;
+    const plan = await fill.plugin.engine.planBackfill();
+    assert.deepEqual(backfillCreates(plan), expected.activity.backfillDailyActivityOn);
+    facts.scenarioM.backfill = backfillCreates(plan);
+  });
+
+  await check('executing the widened daily backfill writes the activity-only notes', async () => {
+    const result = await fill.plugin.engine.executeBackfill([{ period: 'daily', createMode: 'block-only' }]);
+    assert.equal(result.created, expected.activity.backfillDailyActivityOn.daily);
+    assert.equal(fill.read(fill.periodPath('daily', '2026-12-11')), `${blockOf(blocks.dailyDoneOnly.body)}\n`);
+    assert.equal(fill.read(fill.periodPath('daily', '2026-12-12')), `${blockOf(blocks.dailyFocusOnly.body)}\n`);
+    assert.equal(fill.exists(fill.periodPath('daily', '2026-12-10')), false, 'no note for a day with nothing to show');
+  });
+
+  // Old snapshot on a phone: activity is unavailable, never zero.
+  const phone = await setup({ runRoot, label: 'm-activity-old-snapshot', desktop: false });
+  enableActivitySections(phone);
+  phone.write(
+    SNAPSHOT_PATH,
+    `${JSON.stringify(
+      {
+        generatedAt: '2026-12-14T10:00:00+03:00',
+        sourceBackup: fixture.BACKUP_NAMES.base,
+        days: fixture.leafHoursByDay(fixture.baseBackup()),
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
+  await check('an old snapshot without activity renders hours and omits activity lines', async () => {
+    const note = await createPeriodNote(phone, 'daily');
+    assert.equal(parts(note.text).inside, `\n${expected.daily.body}\n`);
+  });
+
+  await check('an old snapshot gives a zero-hour day nothing to render', async () => {
+    phone.clearNotices();
+    const note = await createPeriodNote(phone, 'daily', '2026-12-12');
+    assert.equal(note.text, note.preDecoration);
+    assert.equal(
+      phone.lastNotice(),
+      'Super Productive Time: 2026-12-12 has no tracked hours or enabled details; nothing was added.',
+    );
+    assert.equal(phone.harness.fsOpens.includes('fs'), false, 'the phone never opens the filesystem');
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -2022,6 +2238,7 @@ async function main() {
     await scenarioJ(runRoot);
     await scenarioK(runRoot);
     await scenarioL(runRoot);
+    await scenarioM(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
@@ -2084,6 +2301,12 @@ async function main() {
   }
   if (facts.scenarioL) {
     console.log(`Backfill warnings: ${facts.scenarioL.rows} disabled rows stay actionable`);
+  }
+  if (facts.scenarioM && facts.scenarioM.bulk) {
+    console.log(
+      `Activity: bulk refreshed ${facts.scenarioM.bulk.refreshed}, skipped ${facts.scenarioM.bulk.skipped}; ` +
+        `backfill creates ${JSON.stringify(facts.scenarioM.backfill)}`,
+    );
   }
   console.log(`Writes:   ${facts.writes || 0} file operations, all inside the run root`);
   console.log(

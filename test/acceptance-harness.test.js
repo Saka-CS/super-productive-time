@@ -132,6 +132,38 @@ test('the hand-computed period totals agree with the synthetic backup', () => {
   }
 });
 
+test('the activity backup carries every activity shape the acceptance run needs', () => {
+  const backup = fixture.activityBackup();
+  const days = fixture.activityByDay(backup);
+  const hours = fixture.leafHoursByDay(backup);
+
+  // Focus-only, completion-only and both-activity days.
+  const focusOnly = Object.keys(days).filter((day) => days[day].focusSessions > 0 && days[day].tasksDone === 0);
+  const doneOnly = Object.keys(days).filter((day) => days[day].focusSessions === 0 && days[day].tasksDone > 0);
+  const both = Object.keys(days).filter((day) => days[day].focusSessions > 0 && days[day].tasksDone > 0);
+  assert.ok(focusOnly.some((day) => !hours[day]), 'a focus-only day with no tracked hours');
+  assert.ok(doneOnly.some((day) => !hours[day]), 'a completion-only day with no tracked hours');
+  assert.ok(both.some((day) => hours[day]), 'a both-activity day that also has tracked hours');
+
+  // A won't-do record and a task id present in two stores are both in the backup.
+  const records = [
+    ...Object.values(backup.task.entities),
+    ...Object.values(backup.archiveYoung.task.entities),
+    ...Object.values(backup.archiveOld.task.entities),
+  ];
+  assert.ok(records.some((task) => task.isDone && task.wontDoOn === task.doneOn), "a won't-do record");
+  const ids = records.map((task) => task.id);
+  assert.ok(ids.length > new Set(ids).size, 'a task id repeated across stores');
+
+  // The independent reader agrees with the hand-computed activity sibling.
+  assert.deepEqual(days, expected.activity.snapshotActivity);
+  assert.equal(Object.keys(hours).length, expected.activity.trackedDays);
+  assert.equal(
+    new Set([...Object.keys(hours), ...Object.keys(days)]).size,
+    expected.activity.activityDays,
+  );
+});
+
 test('the expected markdown is written by hand, not derived from the renderer', () => {
   const source = fs.readFileSync(path.join(__dirname, 'acceptance', 'expected.js'), 'utf8');
   assert.doesNotMatch(source, /require\(['"]\.\.\/\.\.\/super-productive-time/);
