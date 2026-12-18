@@ -363,9 +363,9 @@ function periodTotals(days, periodDays) {
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
+  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject'],
+  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek'],
+  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth'],
   yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
 };
 
@@ -374,7 +374,7 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'byWeek', 'byMonth'];
+const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth'];
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -393,6 +393,89 @@ function sectionEnabled(period, sections, name) {
 function elapsedDays(periodDays, now) {
   const today = now.format('YYYY-MM-DD');
   return periodDays.filter((day) => day <= today).length;
+}
+
+/** The calendar days of the period immediately before this one, in order. */
+function previousPeriodDays(period, periodDays, moment) {
+  const unit = { weekly: 'week', monthly: 'month', quarterly: 'quarter' }[period];
+  if (!unit || !moment || periodDays.length === 0) return [];
+  const first = moment(periodDays[0], 'YYYY-MM-DD', true);
+  // Weeks follow the calendar's own week start, so step back by length.
+  const start =
+    unit === 'week' ? first.clone().subtract(7, 'days') : first.clone().subtract(1, unit).startOf(unit);
+  const end = unit === 'week' ? first.clone().subtract(1, 'day') : start.clone().endOf(unit);
+  const days = [];
+  for (const cursor = start.clone(); cursor.isSameOrBefore(end, 'day'); cursor.add(1, 'day')) {
+    days.push(cursor.format('YYYY-MM-DD'));
+  }
+  return days;
+}
+
+function windowStats(days, windowDays) {
+  let ms = 0;
+  let tracked = 0;
+  for (const day of windowDays) {
+    const dayMs = dayTotalMs(days[day]);
+    if (dayMs > 0) {
+      ms += dayMs;
+      tracked += 1;
+    }
+  }
+  return { ms, tracked };
+}
+
+/**
+ * Average tracked hours per elapsed day against the matching prior window,
+ * or null when there is nothing honest to compare. A completed period
+ * compares in full; a partial one compares its first K days with the prior
+ * period's first K days, K being elapsed days capped at the prior length.
+ */
+function periodChange({ period, days, periodDays, moment, now }) {
+  if (!now) return null;
+  const prior = previousPeriodDays(period, periodDays, moment);
+  const elapsed = elapsedDays(periodDays, now);
+  if (prior.length === 0 || elapsed === 0) return null;
+
+  const complete = elapsed >= periodDays.length;
+  const k = Math.min(elapsed, prior.length);
+  const currentWindow = complete ? periodDays : periodDays.slice(0, k);
+  const priorWindow = complete ? prior : prior.slice(0, k);
+  const current = windowStats(days, currentWindow);
+  const previous = windowStats(days, priorWindow);
+  if (current.tracked === 0 || previous.tracked === 0) return null;
+
+  const currentAverage = current.ms / MS_PER_HOUR / currentWindow.length;
+  const priorAverage = previous.ms / MS_PER_HOUR / priorWindow.length;
+  if (!Number.isFinite(priorAverage) || priorAverage <= 0) return null;
+
+  const priorStart = moment(prior[0], 'YYYY-MM-DD', true);
+  const label = {
+    weekly: 'vs last week',
+    monthly: `vs ${priorStart.format('MMM')}`,
+    quarterly: `vs Q${priorStart.quarter()}`,
+  }[period];
+  let suffix = '';
+  if (!complete) {
+    suffix = period === 'weekly' ? `As of ${now.format('dddd')}` : `${k} / ${periodDays.length}`;
+  }
+
+  const delta = currentAverage - priorAverage;
+  return { label, delta, percent: Math.round((delta / priorAverage) * 100), suffix };
+}
+
+/** A signed number with an ASCII minus and never a negative zero. */
+function signed(value, decimals) {
+  const magnitude = Math.abs(value).toFixed(decimals);
+  return `${value < 0 && Number(magnitude) !== 0 ? '-' : '+'}${magnitude}`;
+}
+
+function formatChange(change, decimals) {
+  const parts = [
+    `${change.label}: ${signed(change.delta, decimals)} h/day`,
+    `(${signed(change.percent, 0)}%)`,
+  ];
+  if (change.suffix) parts.push(`(${change.suffix})`);
+  return `**${parts.join(' ')}**`;
 }
 
 function dayRangeMs(trackedByDay, start, end) {
@@ -481,7 +564,7 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, activity, periodDays, settings, moment, now, eol = '\n' }) {
+function renderBody({ period, totals, activity, change, periodDays, settings, moment, now, eol = '\n' }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -509,6 +592,9 @@ function renderBody({ period, totals, activity, periodDays, settings, moment, no
   }
   if (activity && sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0) {
     secondary.push(`**Tasks done: ${activity.tasksDone}**`);
+  }
+  if (change && sectionEnabled(period, sections, 'change')) {
+    secondary.push(formatChange(change, decimals));
   }
 
   // Daily is a single-day view: its stats share one line. Longer periods put
@@ -576,6 +662,13 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     period: recognition.period,
     totals,
     activity: periodActivity(snapshot && snapshot.activity, recognition.days),
+    change: periodChange({
+      period: recognition.period,
+      days: (snapshot && snapshot.days) || {},
+      periodDays: recognition.days,
+      moment: context.moment,
+      now: context.now,
+    }),
     periodDays: recognition.days,
     settings,
     moment: context.moment,

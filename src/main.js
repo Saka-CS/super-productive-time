@@ -52,6 +52,7 @@ const SECTION_LABELS = {
   average: 'Average',
   focusSessions: 'Focus sessions',
   tasksDone: 'Tasks done',
+  change: 'Change',
   byProject: 'By project',
   byWeek: 'By week',
   byMonth: 'By month',
