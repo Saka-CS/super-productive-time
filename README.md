@@ -344,7 +344,8 @@ The backfill writes history. It never does so silently:
 An empty or stopped backfill always says why and what to do next:
 
 - Nothing to backfill: `Super Productive Time: there are no tracked hours or enabled activity to backfill.
-  Track time in Super Productivity and refresh the snapshot, then try again.`
+  Track time in Super Productivity, or turn on Focus sessions or Tasks done for a period
+  that has them, then try again.`
 - Nothing selected: `Super Productive Time: nothing was selected; no notes were
   written. Select at least one period and try again.`
 - Snapshot lost between planning and writing: `Super Productive Time: no hours snapshot

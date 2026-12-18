@@ -6,7 +6,14 @@
 // backup before a render; mobile never builds it and uses whatever sync
 // delivered. A failed build never deletes or rewrites an existing snapshot.
 
-const { aggregate, aggregateActivity, readNewestReadable } = require('./backups.js');
+const {
+  DAY_KEY,
+  isPlainObject,
+  positiveCount,
+  aggregate,
+  aggregateActivity,
+  readNewestReadable,
+} = require('./backups.js');
 const { discoveryOf, backupsStatus } = require('./discover.js');
 
 const SNAPSHOT_FOLDER = 'super-productive-time';
@@ -21,9 +28,7 @@ function validSnapshot(value) {
     value &&
     typeof value === 'object' &&
     typeof value.generatedAt === 'string' &&
-    value.days &&
-    typeof value.days === 'object' &&
-    !Array.isArray(value.days)
+    isPlainObject(value.days)
   );
 }
 
@@ -210,7 +215,7 @@ async function readSnapshot(env) {
  * hand-edited or partially synced file honest.
  */
 function dayTotalMs(projects) {
-  if (!projects || typeof projects !== 'object' || Array.isArray(projects)) return 0;
+  if (!isPlainObject(projects)) return 0;
   let total = 0;
   for (const value of Object.values(projects)) {
     const ms = Number(value);
@@ -234,7 +239,7 @@ function snapshotInfo(read) {
  */
 function trackedDayCount(snapshot) {
   const days = snapshot && snapshot.days;
-  if (!days || typeof days !== 'object' || Array.isArray(days)) return 0;
+  if (!isPlainObject(days)) return 0;
 
   let count = 0;
   for (const projects of Object.values(days)) {
@@ -245,34 +250,30 @@ function trackedDayCount(snapshot) {
 
 /**
  * How many distinct days carry tracked hours, focus sessions or tasks done.
- * A snapshot without an `activity` object predates activity data, so the
- * count falls back to tracked days; no snapshot counts zero.
+ * Only valid `YYYY-MM-DD` keys count, as in backfill planning. A snapshot
+ * without an `activity` object predates activity data, so the count falls
+ * back to tracked days; no snapshot counts zero.
  */
 function activityDayCount(snapshot) {
   const activity = snapshot && snapshot.activity;
-  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
-    return trackedDayCount(snapshot);
-  }
+  if (!isPlainObject(activity)) return trackedDayCount(snapshot);
 
   const days = new Set();
-  const tracked = snapshot.days;
-  if (tracked && typeof tracked === 'object' && !Array.isArray(tracked)) {
-    for (const [day, projects] of Object.entries(tracked)) {
-      if (dayTotalMs(projects) > 0) days.add(day);
-    }
+  const tracked = isPlainObject(snapshot.days) ? snapshot.days : {};
+  for (const [day, projects] of Object.entries(tracked)) {
+    if (DAY_KEY.test(day) && dayTotalMs(projects) > 0) days.add(day);
   }
   for (const [day, counts] of Object.entries(activity)) {
-    if (!counts || typeof counts !== 'object') continue;
-    const focus = Number(counts.focusSessions);
-    const done = Number(counts.tasksDone);
-    if ((Number.isInteger(focus) && focus > 0) || (Number.isInteger(done) && done > 0)) {
+    if (!DAY_KEY.test(day) || !isPlainObject(counts)) continue;
+    if (positiveCount(counts.focusSessions) > 0 || positiveCount(counts.tasksDone) > 0) {
       days.add(day);
     }
   }
   return days.size;
 }
 
-/** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */function formatAge(ageMs) {
+/** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */
+function formatAge(ageMs) {
   if (ageMs === null || ageMs === undefined || !Number.isFinite(ageMs)) return 'age unknown';
   if (ageMs < 60 * 1000) return 'just now';
 

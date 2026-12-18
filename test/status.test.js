@@ -301,6 +301,29 @@ test('activity days count the union of tracked, focus and tasks-done days', asyn
   assert.equal(status.activityDays, 4);
 });
 
+test('activity days count only valid YYYY-MM-DD day keys', async () => {
+  const { env } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: {
+      [SNAPSHOT_PATH]: snapshot({
+        activity: {
+          '2026-12-15': { focusSessions: 1, tasksDone: 0 },
+          'not-a-day': { focusSessions: 5, tasksDone: 5 },
+          '2026-12-1': { focusSessions: 1, tasksDone: 0 },
+          '2026-12-15T00:00': { focusSessions: 0, tasksDone: 2 },
+        },
+      }),
+    },
+  });
+
+  const status = await createEngine(env).status();
+
+  // 2026-12-13 and 2026-12-14 (tracked) plus 2026-12-15 (focus).
+  assert.equal(status.activityDays, 3);
+});
+
 test('without an activity object, activity days fall back to tracked days', async () => {
   const { env } = createEnv({
     now: NOW,

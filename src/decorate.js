@@ -11,7 +11,7 @@ const {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noRenderableDataText,
+  noRenderableActivityText,
 } = require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
 const {
@@ -166,7 +166,7 @@ async function decorateNote(env, path, action, prepared = null) {
     // `No tracked time.` replacement, and say why.
     if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
       outcome.reason = 'no-renderable-data';
-      outcome.notice = `${NOTICE_PREFIX}${noRenderableDataText(recognition.key, action)}`;
+      outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action)}`;
       return outcome;
     }
 

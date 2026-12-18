@@ -18,7 +18,7 @@ const {
   describeReason,
   noPeriodsReady,
   withConsequence,
-  noRenderableDataSkippedClause,
+  noRenderableActivitySkippedClause,
 } = require('./diagnosis.js');
 
 /** The five period series "all periods for today" covers. */
@@ -128,7 +128,7 @@ function summary({ scope, read, total, results, written, skipped, failed }) {
     'periodic notes',
   )}${scope} (${age})`;
 
-  if (skipped > 0) notice += `; ${noRenderableDataSkippedClause(skipped)}`;
+  if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause(skipped)}`;
 
   if (failed > 0) {
     const labels = results

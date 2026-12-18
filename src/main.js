@@ -35,6 +35,7 @@ const {
   snapshotBuildFailureText,
   snapshotUnavailableText,
   withFullStop,
+  noRenderableActivityToBackfillText,
 } = require('./diagnosis.js');
 const { desktopOnly } = require('./platform.js');
 
@@ -192,7 +193,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     if (!plan || !plan.rows || plan.rows.length === 0) {
       new Notice(
         (plan && plan.notice) ||
-          'Super Productive Time: there are no tracked hours or enabled activity to backfill.',
+          `Super Productive Time: ${noRenderableActivityToBackfillText()}`,
       );
       return;
     }

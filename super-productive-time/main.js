@@ -43,6 +43,7 @@ __define("backfill.js", function (module, exports, __require) {
 const { PERIODS } = __require('./settings.js');
 const periods = __require('./periods.js');
 const snapshotModule = __require('./snapshot.js');
+const { DAY_KEY, isPlainObject } = __require('./backups.js');
 const {
   parseMarkers,
   detectEol,
@@ -57,13 +58,11 @@ const {
   describeReason,
   causeHint,
   RETRY_REPORT,
-  noTrackedHoursText,
+  noRenderableActivityToBackfillText,
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
 } = __require('./diagnosis.js');
-
-const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 const DAYS_OF_WEEK = [
   'sunday',
@@ -91,7 +90,7 @@ function emptyTotals() {
 /** The snapshot's tracked days, chronological. Zero days never count. */
 function trackedDays(snapshot) {
   const days = snapshot && snapshot.days;
-  if (!days || typeof days !== 'object' || Array.isArray(days)) return [];
+  if (!isPlainObject(days)) return [];
 
   const result = [];
   for (const day of Object.keys(days)) {
@@ -107,7 +106,7 @@ function trackedDays(snapshot) {
 function candidateDays(snapshot) {
   const days = new Set();
   for (const source of [snapshot && snapshot.days, snapshot && snapshot.activity]) {
-    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    if (!isPlainObject(source)) continue;
     for (const day of Object.keys(source)) {
       if (DAY_KEY.test(day)) days.add(day);
     }
@@ -179,7 +178,7 @@ async function computePlan(env, { write }) {
     );
     if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
       plan.summary = summaryFor(plan.totals);
-      plan.notice = `${NOTICE_PREFIX}${noTrackedHoursText()}`;
+      plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
     }
 
@@ -671,7 +670,19 @@ const BACKUP_FILE = /\.json$/i;
 
 const INBOX_TITLE = 'Inbox';
 
+/** A snapshot and backup day key: a local `YYYY-MM-DD` date. */
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A non-null, non-array object: the shape every snapshot and store map must have. */
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A stored count as a number: its value when a positive integer, otherwise zero. */
+function positiveCount(value) {
+  const count = Number(value);
+  return Number.isInteger(count) && count > 0 ? count : 0;
+}
 
 /**
  * Any JSON file in the backups directory is a candidate backup. The spec reads
@@ -818,10 +829,6 @@ function aggregate(backup) {
   return sorted;
 }
 
-function isPlainObject(value) {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
 /** Focus sessions per metric day: the length of each day's array. */
 function focusSessionsByDay(backup) {
   const counts = {};
@@ -877,6 +884,9 @@ function aggregateActivity(backup, moment) {
 module.exports = {
   BACKUP_FILE,
   INBOX_TITLE,
+  DAY_KEY,
+  isPlainObject,
+  positiveCount,
   isBackupFile,
   backupFiles,
   newestFirst,
@@ -901,7 +911,7 @@ const {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noRenderableDataText,
+  noRenderableActivityText,
 } = __require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
 const {
@@ -1056,7 +1066,7 @@ async function decorateNote(env, path, action, prepared = null) {
     // `No tracked time.` replacement, and say why.
     if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
       outcome.reason = 'no-renderable-data';
-      outcome.notice = `${NOTICE_PREFIX}${noRenderableDataText(recognition.key, action)}`;
+      outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action)}`;
       return outcome;
     }
 
@@ -1448,8 +1458,13 @@ function withoutFullStop(text) {
   return String(text).replace(/\.$/, '');
 }
 
-/** Joins a catalog cause and hint into one complete sentence pair. */
+/**
+ * Joins a catalog cause and hint into one complete sentence pair. A row with
+ * no hint (the cause already says everything a person can act on) is just
+ * the cause as a sentence.
+ */
 function causeHint(parts) {
+  if (!parts.hint) return withFullStop(parts.cause);
   return `${parts.cause}. ${withFullStop(parts.hint)}`;
 }
 
@@ -1479,10 +1494,34 @@ const NO_SNAPSHOT_DESKTOP = {
     'on mobile.',
 };
 
-const NO_TRACKED_HOURS = {
+const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
   cause: 'there are no tracked hours or enabled activity to backfill',
-  hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
+  hint:
+    'Track time in Super Productivity, or turn on Focus sessions or Tasks done for a period ' +
+    'that has them, then try again.',
 };
+
+/**
+ * A period with no renderable activity: no tracked hours and no enabled focus
+ * or tasks-done detail with a positive count. The cause names the consequence
+ * itself and carries no hint, matching the spec's single-sentence warning.
+ */
+const NO_RENDERABLE_ACTIVITY = (key, action) => ({
+  cause: `${key} has no tracked hours or enabled details; ${
+    action === 'create' ? 'nothing was added' : 'left the note unchanged'
+  }`,
+  hint: null,
+});
+
+/**
+ * The bulk-refresh clause for notes skipped without renderable activity. It is
+ * a clause inside the summary sentence, so it has no hint of its own; the
+ * summary's failure guidance is reserved for real failures.
+ */
+const NO_RENDERABLE_ACTIVITY_SKIPPED = (count) => ({
+  cause: `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`,
+  hint: null,
+});
 
 const NOTHING_SELECTED = {
   cause: 'nothing was selected; no notes were written',
@@ -1505,25 +1544,23 @@ function noSnapshotDesktopText() {
   return causeHint(NO_SNAPSHOT_DESKTOP);
 }
 
-function noTrackedHoursText() {
-  return causeHint(NO_TRACKED_HOURS);
+function noRenderableActivityToBackfillText() {
+  return causeHint(NO_RENDERABLE_ACTIVITY_TO_BACKFILL);
 }
 
 /**
- * A single-note warning for a period with no renderable activity: no tracked
- * hours and no enabled focus or tasks-done detail with a positive count.
+ * The single-note warning for a period without renderable activity.
  *
  * @param {string} key the period key, e.g. "2026-W51"
  * @param {'create'|'refresh'} action
  */
-function noRenderableDataText(key, action) {
-  const consequence = action === 'create' ? 'nothing was added' : 'left the note unchanged';
-  return `${key} has no tracked hours or enabled details; ${consequence}.`;
+function noRenderableActivityText(key, action) {
+  return causeHint(NO_RENDERABLE_ACTIVITY(key, action));
 }
 
-/** The bulk-refresh clause counting notes skipped for having nothing to show. */
-function noRenderableDataSkippedClause(count) {
-  return `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`;
+/** The bulk-refresh clause counting notes skipped without renderable activity. */
+function noRenderableActivitySkippedClause(count) {
+  return NO_RENDERABLE_ACTIVITY_SKIPPED(count).cause;
 }
 
 function nothingSelectedText() {
@@ -1630,9 +1667,9 @@ module.exports = {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noTrackedHoursText,
-  noRenderableDataText,
-  noRenderableDataSkippedClause,
+  noRenderableActivityToBackfillText,
+  noRenderableActivityText,
+  noRenderableActivitySkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
@@ -2723,7 +2760,7 @@ const {
   describeReason,
   noPeriodsReady,
   withConsequence,
-  noRenderableDataSkippedClause,
+  noRenderableActivitySkippedClause,
 } = __require('./diagnosis.js');
 
 /** The five period series "all periods for today" covers. */
@@ -2833,7 +2870,7 @@ function summary({ scope, read, total, results, written, skipped, failed }) {
     'periodic notes',
   )}${scope} (${age})`;
 
-  if (skipped > 0) notice += `; ${noRenderableDataSkippedClause(skipped)}`;
+  if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause(skipped)}`;
 
   if (failed > 0) {
     const labels = results
@@ -2974,6 +3011,7 @@ __define("render.js", function (module, exports, __require) {
 // byte.
 
 const { dayTotalMs } = __require('./snapshot.js');
+const { isPlainObject, positiveCount } = __require('./backups.js');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -2991,8 +3029,8 @@ function escapeTitle(title) {
     .replace(/\|/g, '\\|');
 }
 
-function formatHours(ms, decimals) {
-  return `${(ms / MS_PER_HOUR).toFixed(decimals)} h`;
+function formatHours(durationMs, decimals) {
+  return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
 }
 
 function decimalsOf(settings) {
@@ -3280,16 +3318,14 @@ function parseMarkers(content) {
  * the snapshot predates activity data: unavailable, not zero.
  */
 function periodActivity(activity, periodDays) {
-  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) return null;
+  if (!isPlainObject(activity)) return null;
   let focusSessions = 0;
   let tasksDone = 0;
   for (const day of periodDays) {
     const counts = activity[day];
-    if (!counts || typeof counts !== 'object') continue;
-    const focus = Number(counts.focusSessions);
-    const done = Number(counts.tasksDone);
-    if (Number.isInteger(focus) && focus > 0) focusSessions += focus;
-    if (Number.isInteger(done) && done > 0) tasksDone += done;
+    if (!isPlainObject(counts)) continue;
+    focusSessions += positiveCount(counts.focusSessions);
+    tasksDone += positiveCount(counts.tasksDone);
   }
   return { focusSessions, tasksDone };
 }
@@ -3305,9 +3341,9 @@ function periodTotals(days, periodDays) {
     const projects = days[day];
     if (!projects || typeof projects !== 'object') continue;
     for (const [title, value] of Object.entries(projects)) {
-      const ms = Number(value);
-      if (!Number.isFinite(ms) || ms <= 0) continue;
-      projectMs.set(title, (projectMs.get(title) || 0) + ms);
+      const entryMs = Number(value);
+      if (!Number.isFinite(entryMs) || entryMs <= 0) continue;
+      projectMs.set(title, (projectMs.get(title) || 0) + entryMs);
     }
     const dayMs = dayTotalMs(projects);
     if (dayMs > 0) {
@@ -3325,6 +3361,8 @@ function periodTotals(days, periodDays) {
   return { totalMs, trackedDays, projects, trackedByDay };
 }
 
+// `daysWorked` is the tracked-days section: the stored settings key is kept
+// for compatibility with saved settings and never shown (see GLOSSARY.md).
 // A section belongs to exactly one period shape. The settings tab hides
 // inapplicable switches, and this table makes the same promise even when a
 // settings file is edited by hand: a daily note never grows a by-week table.
@@ -3362,10 +3400,40 @@ function elapsedDays(periodDays, now) {
   return periodDays.filter((day) => day <= today).length;
 }
 
+/** The comparison window as `K / days in the period`, for partial months and quarters. */
+function dayCountSuffix({ windowLength, periodLength }) {
+  return `${windowLength} / ${periodLength}`;
+}
+
+/**
+ * Everything period-specific about the change item, one descriptor per period
+ * that has one: the moment unit stepped back to find the prior period, its
+ * label (from the prior period's first day) and its partial-period suffix.
+ * Daily and yearly have no change item.
+ */
+const CHANGE_PERIODS = {
+  weekly: {
+    unit: 'week',
+    label: () => 'vs last week',
+    suffix: ({ now }) => `As of ${now.format('dddd')}`,
+  },
+  monthly: {
+    unit: 'month',
+    label: (priorStart) => `vs ${priorStart.format('MMM')}`,
+    suffix: dayCountSuffix,
+  },
+  quarterly: {
+    unit: 'quarter',
+    label: (priorStart) => `vs Q${priorStart.quarter()}`,
+    suffix: dayCountSuffix,
+  },
+};
+
 /** The calendar days of the period immediately before this one, in order. */
 function previousPeriodDays(period, periodDays, moment) {
-  const unit = { weekly: 'week', monthly: 'month', quarterly: 'quarter' }[period];
-  if (!unit || !moment || periodDays.length === 0) return [];
+  const descriptor = CHANGE_PERIODS[period];
+  if (!descriptor || !moment || periodDays.length === 0) return [];
+  const { unit } = descriptor;
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
   // Weeks follow the calendar's own week start, so step back by length.
   const start =
@@ -3378,17 +3446,18 @@ function previousPeriodDays(period, periodDays, moment) {
   return days;
 }
 
+/** Tracked hours (in ms) and tracked days inside one comparison window. */
 function windowStats(days, windowDays) {
-  let ms = 0;
-  let tracked = 0;
+  let trackedMs = 0;
+  let trackedDays = 0;
   for (const day of windowDays) {
     const dayMs = dayTotalMs(days[day]);
     if (dayMs > 0) {
-      ms += dayMs;
-      tracked += 1;
+      trackedMs += dayMs;
+      trackedDays += 1;
     }
   }
-  return { ms, tracked };
+  return { trackedMs, trackedDays };
 }
 
 /**
@@ -3398,61 +3467,71 @@ function windowStats(days, windowDays) {
  * period's first K days, K being elapsed days capped at the prior length.
  */
 function periodChange({ period, days, periodDays, moment, now }) {
-  if (!now) return null;
+  const descriptor = CHANGE_PERIODS[period];
+  if (!now || !descriptor) return null;
   const prior = previousPeriodDays(period, periodDays, moment);
   const elapsed = elapsedDays(periodDays, now);
   if (prior.length === 0 || elapsed === 0) return null;
 
   const complete = elapsed >= periodDays.length;
-  const k = Math.min(elapsed, prior.length);
-  const currentWindow = complete ? periodDays : periodDays.slice(0, k);
-  const priorWindow = complete ? prior : prior.slice(0, k);
+  // K: the comparison window length for a partial period.
+  const windowLength = Math.min(elapsed, prior.length);
+  const currentWindow = complete ? periodDays : periodDays.slice(0, windowLength);
+  const priorWindow = complete ? prior : prior.slice(0, windowLength);
   const current = windowStats(days, currentWindow);
   const previous = windowStats(days, priorWindow);
-  if (current.tracked === 0 || previous.tracked === 0) return null;
+  if (current.trackedDays === 0 || previous.trackedDays === 0) return null;
 
-  const currentAverage = current.ms / MS_PER_HOUR / currentWindow.length;
-  const priorAverage = previous.ms / MS_PER_HOUR / priorWindow.length;
+  const currentAverage = current.trackedMs / MS_PER_HOUR / currentWindow.length;
+  const priorAverage = previous.trackedMs / MS_PER_HOUR / priorWindow.length;
   if (!Number.isFinite(priorAverage) || priorAverage <= 0) return null;
 
-  const priorStart = moment(prior[0], 'YYYY-MM-DD', true);
-  const label = {
-    weekly: 'vs last week',
-    monthly: `vs ${priorStart.format('MMM')}`,
-    quarterly: `vs Q${priorStart.quarter()}`,
-  }[period];
-  let suffix = '';
-  if (!complete) {
-    suffix = period === 'weekly' ? `As of ${now.format('dddd')}` : `${k} / ${periodDays.length}`;
-  }
+  const label = descriptor.label(moment(prior[0], 'YYYY-MM-DD', true));
+  const suffix = complete
+    ? ''
+    : descriptor.suffix({ now, windowLength, periodLength: periodDays.length });
 
   const delta = currentAverage - priorAverage;
-  return { label, delta, percent: Math.round((delta / priorAverage) * 100), suffix };
+  // Unrounded: formatChange rounds it against the delta it displays.
+  return { label, delta, percent: (delta / priorAverage) * 100, suffix };
+}
+
+/** Rounds a magnitude half away from zero, so -12.5 and +12.5 both move outward. */
+function roundHalfAwayFromZero(value, decimals) {
+  const scale = 10 ** decimals;
+  return (Math.sign(value) * Math.round(Math.abs(value) * scale)) / scale;
 }
 
 /** A signed number with an ASCII minus and never a negative zero. */
 function signed(value, decimals) {
-  const magnitude = Math.abs(value).toFixed(decimals);
-  return `${value < 0 && Number(magnitude) !== 0 ? '-' : '+'}${magnitude}`;
+  const rounded = roundHalfAwayFromZero(value, decimals);
+  return `${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(decimals)}`;
 }
 
+/**
+ * The change item. Zero is always `+`. The percent is rounded from the
+ * unrounded delta, but a delta that displays as zero forces `+0%`, so the
+ * delta and the percent can never show opposite signs.
+ */
 function formatChange(change, decimals) {
+  const deltaShowsZero = roundHalfAwayFromZero(change.delta, decimals) === 0;
+  const percent = deltaShowsZero ? 0 : change.percent;
   const parts = [
     `${change.label}: ${signed(change.delta, decimals)} h/day`,
-    `(${signed(change.percent, 0)}%)`,
+    `(${signed(percent, 0)}%)`,
   ];
   if (change.suffix) parts.push(`(${change.suffix})`);
   return `**${parts.join(' ')}**`;
 }
 
 function dayRangeMs(trackedByDay, start, end) {
-  let ms = 0;
+  let rangeMs = 0;
   const cursor = start.clone();
   while (cursor.isSameOrBefore(end, 'day')) {
-    ms += trackedByDay.get(cursor.format('YYYY-MM-DD')) || 0;
+    rangeMs += trackedByDay.get(cursor.format('YYYY-MM-DD')) || 0;
     cursor.add(1, 'day');
   }
-  return ms;
+  return rangeMs;
 }
 
 /**
@@ -3471,9 +3550,9 @@ function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
     const weekEnd = cursor.clone().add(6, 'days');
     const start = cursor.isBefore(first, 'day') ? first.clone() : cursor.clone();
     const end = weekEnd.isAfter(last, 'day') ? last.clone() : weekEnd.clone();
-    const ms = dayRangeMs(trackedByDay, start, end);
-    if (ms > 0 || showZeroRows) {
-      rows.push({ label: `${start.format('MMM')} ${start.date()}–${end.date()}`, ms });
+    const weekMs = dayRangeMs(trackedByDay, start, end);
+    if (weekMs > 0 || showZeroRows) {
+      rows.push({ label: `${start.format('MMM')} ${start.date()}–${end.date()}`, ms: weekMs });
     }
     cursor.add(1, 'week');
   }
@@ -3485,9 +3564,9 @@ function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
 function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   if (!moment || periodDays.length === 0) return [];
   const byMonth = new Map();
-  for (const [day, ms] of trackedByDay) {
+  for (const [day, dayMs] of trackedByDay) {
     const month = day.slice(0, 7);
-    byMonth.set(month, (byMonth.get(month) || 0) + ms);
+    byMonth.set(month, (byMonth.get(month) || 0) + dayMs);
   }
 
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
@@ -3496,8 +3575,8 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   const rows = [];
 
   while (cursor.isSameOrBefore(last, 'month')) {
-    const ms = byMonth.get(cursor.format('YYYY-MM')) || 0;
-    if (ms > 0 || showZeroRows) rows.push({ label: cursor.format('MMM'), ms });
+    const monthMs = byMonth.get(cursor.format('YYYY-MM')) || 0;
+    if (monthMs > 0 || showZeroRows) rows.push({ label: cursor.format('MMM'), ms: monthMs });
     cursor.add(1, 'month');
   }
 
@@ -3554,8 +3633,8 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
   }
   const secondary = [];
   if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
-    const n = activity.focusSessions;
-    secondary.push(`**Focus: ${n} session${n === 1 ? '' : 's'}**`);
+    const sessions = activity.focusSessions;
+    secondary.push(`**Focus: ${sessions} session${sessions === 1 ? '' : 's'}**`);
   }
   if (activity && sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0) {
     secondary.push(`**Tasks done: ${activity.tasksDone}**`);
@@ -3786,6 +3865,8 @@ function periodDefaults(overrides = {}) {
     enabled: overrides.enabled !== false,
     sections: {
       total: true,
+      // Tracked days. `daysWorked` is a deliberate stored-key compatibility
+      // exception to the glossary: renaming it would orphan saved settings.
       daysWorked: false,
       average: false,
       focusSessions: false,
@@ -3898,7 +3979,14 @@ __define("snapshot.js", function (module, exports, __require) {
 // backup before a render; mobile never builds it and uses whatever sync
 // delivered. A failed build never deletes or rewrites an existing snapshot.
 
-const { aggregate, aggregateActivity, readNewestReadable } = __require('./backups.js');
+const {
+  DAY_KEY,
+  isPlainObject,
+  positiveCount,
+  aggregate,
+  aggregateActivity,
+  readNewestReadable,
+} = __require('./backups.js');
 const { discoveryOf, backupsStatus } = __require('./discover.js');
 
 const SNAPSHOT_FOLDER = 'super-productive-time';
@@ -3913,9 +4001,7 @@ function validSnapshot(value) {
     value &&
     typeof value === 'object' &&
     typeof value.generatedAt === 'string' &&
-    value.days &&
-    typeof value.days === 'object' &&
-    !Array.isArray(value.days)
+    isPlainObject(value.days)
   );
 }
 
@@ -4102,7 +4188,7 @@ async function readSnapshot(env) {
  * hand-edited or partially synced file honest.
  */
 function dayTotalMs(projects) {
-  if (!projects || typeof projects !== 'object' || Array.isArray(projects)) return 0;
+  if (!isPlainObject(projects)) return 0;
   let total = 0;
   for (const value of Object.values(projects)) {
     const ms = Number(value);
@@ -4126,7 +4212,7 @@ function snapshotInfo(read) {
  */
 function trackedDayCount(snapshot) {
   const days = snapshot && snapshot.days;
-  if (!days || typeof days !== 'object' || Array.isArray(days)) return 0;
+  if (!isPlainObject(days)) return 0;
 
   let count = 0;
   for (const projects of Object.values(days)) {
@@ -4137,34 +4223,30 @@ function trackedDayCount(snapshot) {
 
 /**
  * How many distinct days carry tracked hours, focus sessions or tasks done.
- * A snapshot without an `activity` object predates activity data, so the
- * count falls back to tracked days; no snapshot counts zero.
+ * Only valid `YYYY-MM-DD` keys count, as in backfill planning. A snapshot
+ * without an `activity` object predates activity data, so the count falls
+ * back to tracked days; no snapshot counts zero.
  */
 function activityDayCount(snapshot) {
   const activity = snapshot && snapshot.activity;
-  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
-    return trackedDayCount(snapshot);
-  }
+  if (!isPlainObject(activity)) return trackedDayCount(snapshot);
 
   const days = new Set();
-  const tracked = snapshot.days;
-  if (tracked && typeof tracked === 'object' && !Array.isArray(tracked)) {
-    for (const [day, projects] of Object.entries(tracked)) {
-      if (dayTotalMs(projects) > 0) days.add(day);
-    }
+  const tracked = isPlainObject(snapshot.days) ? snapshot.days : {};
+  for (const [day, projects] of Object.entries(tracked)) {
+    if (DAY_KEY.test(day) && dayTotalMs(projects) > 0) days.add(day);
   }
   for (const [day, counts] of Object.entries(activity)) {
-    if (!counts || typeof counts !== 'object') continue;
-    const focus = Number(counts.focusSessions);
-    const done = Number(counts.tasksDone);
-    if ((Number.isInteger(focus) && focus > 0) || (Number.isInteger(done) && done > 0)) {
+    if (!DAY_KEY.test(day) || !isPlainObject(counts)) continue;
+    if (positiveCount(counts.focusSessions) > 0 || positiveCount(counts.tasksDone) > 0) {
       days.add(day);
     }
   }
   return days.size;
 }
 
-/** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */function formatAge(ageMs) {
+/** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */
+function formatAge(ageMs) {
   if (ageMs === null || ageMs === undefined || !Number.isFinite(ageMs)) return 'age unknown';
   if (ageMs < 60 * 1000) return 'just now';
 
@@ -4232,6 +4314,7 @@ const {
   snapshotBuildFailureText,
   snapshotUnavailableText,
   withFullStop,
+  noRenderableActivityToBackfillText,
 } = __require('./diagnosis.js');
 const { desktopOnly } = __require('./platform.js');
 
@@ -4389,7 +4472,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     if (!plan || !plan.rows || plan.rows.length === 0) {
       new Notice(
         (plan && plan.notice) ||
-          'Super Productive Time: there are no tracked hours or enabled activity to backfill.',
+          `Super Productive Time: ${noRenderableActivityToBackfillText()}`,
       );
       return;
     }

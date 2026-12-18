@@ -15,6 +15,7 @@
 const { PERIODS } = require('./settings.js');
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
+const { DAY_KEY, isPlainObject } = require('./backups.js');
 const {
   parseMarkers,
   detectEol,
@@ -29,13 +30,11 @@ const {
   describeReason,
   causeHint,
   RETRY_REPORT,
-  noTrackedHoursText,
+  noRenderableActivityToBackfillText,
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
 } = require('./diagnosis.js');
-
-const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 const DAYS_OF_WEEK = [
   'sunday',
@@ -63,7 +62,7 @@ function emptyTotals() {
 /** The snapshot's tracked days, chronological. Zero days never count. */
 function trackedDays(snapshot) {
   const days = snapshot && snapshot.days;
-  if (!days || typeof days !== 'object' || Array.isArray(days)) return [];
+  if (!isPlainObject(days)) return [];
 
   const result = [];
   for (const day of Object.keys(days)) {
@@ -79,7 +78,7 @@ function trackedDays(snapshot) {
 function candidateDays(snapshot) {
   const days = new Set();
   for (const source of [snapshot && snapshot.days, snapshot && snapshot.activity]) {
-    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    if (!isPlainObject(source)) continue;
     for (const day of Object.keys(source)) {
       if (DAY_KEY.test(day)) days.add(day);
     }
@@ -151,7 +150,7 @@ async function computePlan(env, { write }) {
     );
     if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
       plan.summary = summaryFor(plan.totals);
-      plan.notice = `${NOTICE_PREFIX}${noTrackedHoursText()}`;
+      plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
     }
 

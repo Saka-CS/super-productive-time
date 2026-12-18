@@ -15,7 +15,19 @@ const BACKUP_FILE = /\.json$/i;
 
 const INBOX_TITLE = 'Inbox';
 
+/** A snapshot and backup day key: a local `YYYY-MM-DD` date. */
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A non-null, non-array object: the shape every snapshot and store map must have. */
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A stored count as a number: its value when a positive integer, otherwise zero. */
+function positiveCount(value) {
+  const count = Number(value);
+  return Number.isInteger(count) && count > 0 ? count : 0;
+}
 
 /**
  * Any JSON file in the backups directory is a candidate backup. The spec reads
@@ -162,10 +174,6 @@ function aggregate(backup) {
   return sorted;
 }
 
-function isPlainObject(value) {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
 /** Focus sessions per metric day: the length of each day's array. */
 function focusSessionsByDay(backup) {
   const counts = {};
@@ -221,6 +229,9 @@ function aggregateActivity(backup, moment) {
 module.exports = {
   BACKUP_FILE,
   INBOX_TITLE,
+  DAY_KEY,
+  isPlainObject,
+  positiveCount,
   isBackupFile,
   backupFiles,
   newestFirst,

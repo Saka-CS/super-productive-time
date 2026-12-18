@@ -308,8 +308,13 @@ function withoutFullStop(text) {
   return String(text).replace(/\.$/, '');
 }
 
-/** Joins a catalog cause and hint into one complete sentence pair. */
+/**
+ * Joins a catalog cause and hint into one complete sentence pair. A row with
+ * no hint (the cause already says everything a person can act on) is just
+ * the cause as a sentence.
+ */
 function causeHint(parts) {
+  if (!parts.hint) return withFullStop(parts.cause);
   return `${parts.cause}. ${withFullStop(parts.hint)}`;
 }
 
@@ -339,10 +344,34 @@ const NO_SNAPSHOT_DESKTOP = {
     'on mobile.',
 };
 
-const NO_TRACKED_HOURS = {
+const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
   cause: 'there are no tracked hours or enabled activity to backfill',
-  hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
+  hint:
+    'Track time in Super Productivity, or turn on Focus sessions or Tasks done for a period ' +
+    'that has them, then try again.',
 };
+
+/**
+ * A period with no renderable activity: no tracked hours and no enabled focus
+ * or tasks-done detail with a positive count. The cause names the consequence
+ * itself and carries no hint, matching the spec's single-sentence warning.
+ */
+const NO_RENDERABLE_ACTIVITY = (key, action) => ({
+  cause: `${key} has no tracked hours or enabled details; ${
+    action === 'create' ? 'nothing was added' : 'left the note unchanged'
+  }`,
+  hint: null,
+});
+
+/**
+ * The bulk-refresh clause for notes skipped without renderable activity. It is
+ * a clause inside the summary sentence, so it has no hint of its own; the
+ * summary's failure guidance is reserved for real failures.
+ */
+const NO_RENDERABLE_ACTIVITY_SKIPPED = (count) => ({
+  cause: `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`,
+  hint: null,
+});
 
 const NOTHING_SELECTED = {
   cause: 'nothing was selected; no notes were written',
@@ -365,25 +394,23 @@ function noSnapshotDesktopText() {
   return causeHint(NO_SNAPSHOT_DESKTOP);
 }
 
-function noTrackedHoursText() {
-  return causeHint(NO_TRACKED_HOURS);
+function noRenderableActivityToBackfillText() {
+  return causeHint(NO_RENDERABLE_ACTIVITY_TO_BACKFILL);
 }
 
 /**
- * A single-note warning for a period with no renderable activity: no tracked
- * hours and no enabled focus or tasks-done detail with a positive count.
+ * The single-note warning for a period without renderable activity.
  *
  * @param {string} key the period key, e.g. "2026-W51"
  * @param {'create'|'refresh'} action
  */
-function noRenderableDataText(key, action) {
-  const consequence = action === 'create' ? 'nothing was added' : 'left the note unchanged';
-  return `${key} has no tracked hours or enabled details; ${consequence}.`;
+function noRenderableActivityText(key, action) {
+  return causeHint(NO_RENDERABLE_ACTIVITY(key, action));
 }
 
-/** The bulk-refresh clause counting notes skipped for having nothing to show. */
-function noRenderableDataSkippedClause(count) {
-  return `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`;
+/** The bulk-refresh clause counting notes skipped without renderable activity. */
+function noRenderableActivitySkippedClause(count) {
+  return NO_RENDERABLE_ACTIVITY_SKIPPED(count).cause;
 }
 
 function nothingSelectedText() {
@@ -490,9 +517,9 @@ module.exports = {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noTrackedHoursText,
-  noRenderableDataText,
-  noRenderableDataSkippedClause,
+  noRenderableActivityToBackfillText,
+  noRenderableActivityText,
+  noRenderableActivitySkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,

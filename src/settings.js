@@ -24,6 +24,8 @@ function periodDefaults(overrides = {}) {
     enabled: overrides.enabled !== false,
     sections: {
       total: true,
+      // Tracked days. `daysWorked` is a deliberate stored-key compatibility
+      // exception to the glossary: renaming it would orphan saved settings.
       daysWorked: false,
       average: false,
       focusSessions: false,

@@ -8,7 +8,9 @@ The vocabulary this project uses. One meaning per term; if a word is not here, d
 "worked hours", "logged time" or "spent time".
 
 **Tracked day** — A day with at least one non-zero tracked-hours entry. "Tracked days" counts
-tracked days, not calendar days. Never "days worked".
+tracked days, not calendar days. Never "days worked". (The stored settings key `daysWorked` is a
+deliberate compatibility exception: it names the tracked-days section, is kept so saved settings
+still load, and is never shown.)
 
 **Elapsed day** — A calendar day of a period that is not in the future: the period's start through
 today while the period is in progress, every day once its last day has arrived, and none before it

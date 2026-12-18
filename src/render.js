@@ -7,6 +7,7 @@
 // byte.
 
 const { dayTotalMs } = require('./snapshot.js');
+const { isPlainObject, positiveCount } = require('./backups.js');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -24,8 +25,8 @@ function escapeTitle(title) {
     .replace(/\|/g, '\\|');
 }
 
-function formatHours(ms, decimals) {
-  return `${(ms / MS_PER_HOUR).toFixed(decimals)} h`;
+function formatHours(durationMs, decimals) {
+  return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
 }
 
 function decimalsOf(settings) {
@@ -313,16 +314,14 @@ function parseMarkers(content) {
  * the snapshot predates activity data: unavailable, not zero.
  */
 function periodActivity(activity, periodDays) {
-  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) return null;
+  if (!isPlainObject(activity)) return null;
   let focusSessions = 0;
   let tasksDone = 0;
   for (const day of periodDays) {
     const counts = activity[day];
-    if (!counts || typeof counts !== 'object') continue;
-    const focus = Number(counts.focusSessions);
-    const done = Number(counts.tasksDone);
-    if (Number.isInteger(focus) && focus > 0) focusSessions += focus;
-    if (Number.isInteger(done) && done > 0) tasksDone += done;
+    if (!isPlainObject(counts)) continue;
+    focusSessions += positiveCount(counts.focusSessions);
+    tasksDone += positiveCount(counts.tasksDone);
   }
   return { focusSessions, tasksDone };
 }
@@ -338,9 +337,9 @@ function periodTotals(days, periodDays) {
     const projects = days[day];
     if (!projects || typeof projects !== 'object') continue;
     for (const [title, value] of Object.entries(projects)) {
-      const ms = Number(value);
-      if (!Number.isFinite(ms) || ms <= 0) continue;
-      projectMs.set(title, (projectMs.get(title) || 0) + ms);
+      const entryMs = Number(value);
+      if (!Number.isFinite(entryMs) || entryMs <= 0) continue;
+      projectMs.set(title, (projectMs.get(title) || 0) + entryMs);
     }
     const dayMs = dayTotalMs(projects);
     if (dayMs > 0) {
@@ -358,6 +357,8 @@ function periodTotals(days, periodDays) {
   return { totalMs, trackedDays, projects, trackedByDay };
 }
 
+// `daysWorked` is the tracked-days section: the stored settings key is kept
+// for compatibility with saved settings and never shown (see GLOSSARY.md).
 // A section belongs to exactly one period shape. The settings tab hides
 // inapplicable switches, and this table makes the same promise even when a
 // settings file is edited by hand: a daily note never grows a by-week table.
@@ -395,10 +396,40 @@ function elapsedDays(periodDays, now) {
   return periodDays.filter((day) => day <= today).length;
 }
 
+/** The comparison window as `K / days in the period`, for partial months and quarters. */
+function dayCountSuffix({ windowLength, periodLength }) {
+  return `${windowLength} / ${periodLength}`;
+}
+
+/**
+ * Everything period-specific about the change item, one descriptor per period
+ * that has one: the moment unit stepped back to find the prior period, its
+ * label (from the prior period's first day) and its partial-period suffix.
+ * Daily and yearly have no change item.
+ */
+const CHANGE_PERIODS = {
+  weekly: {
+    unit: 'week',
+    label: () => 'vs last week',
+    suffix: ({ now }) => `As of ${now.format('dddd')}`,
+  },
+  monthly: {
+    unit: 'month',
+    label: (priorStart) => `vs ${priorStart.format('MMM')}`,
+    suffix: dayCountSuffix,
+  },
+  quarterly: {
+    unit: 'quarter',
+    label: (priorStart) => `vs Q${priorStart.quarter()}`,
+    suffix: dayCountSuffix,
+  },
+};
+
 /** The calendar days of the period immediately before this one, in order. */
 function previousPeriodDays(period, periodDays, moment) {
-  const unit = { weekly: 'week', monthly: 'month', quarterly: 'quarter' }[period];
-  if (!unit || !moment || periodDays.length === 0) return [];
+  const descriptor = CHANGE_PERIODS[period];
+  if (!descriptor || !moment || periodDays.length === 0) return [];
+  const { unit } = descriptor;
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
   // Weeks follow the calendar's own week start, so step back by length.
   const start =
@@ -411,17 +442,18 @@ function previousPeriodDays(period, periodDays, moment) {
   return days;
 }
 
+/** Tracked hours (in ms) and tracked days inside one comparison window. */
 function windowStats(days, windowDays) {
-  let ms = 0;
-  let tracked = 0;
+  let trackedMs = 0;
+  let trackedDays = 0;
   for (const day of windowDays) {
     const dayMs = dayTotalMs(days[day]);
     if (dayMs > 0) {
-      ms += dayMs;
-      tracked += 1;
+      trackedMs += dayMs;
+      trackedDays += 1;
     }
   }
-  return { ms, tracked };
+  return { trackedMs, trackedDays };
 }
 
 /**
@@ -431,33 +463,29 @@ function windowStats(days, windowDays) {
  * period's first K days, K being elapsed days capped at the prior length.
  */
 function periodChange({ period, days, periodDays, moment, now }) {
-  if (!now) return null;
+  const descriptor = CHANGE_PERIODS[period];
+  if (!now || !descriptor) return null;
   const prior = previousPeriodDays(period, periodDays, moment);
   const elapsed = elapsedDays(periodDays, now);
   if (prior.length === 0 || elapsed === 0) return null;
 
   const complete = elapsed >= periodDays.length;
-  const k = Math.min(elapsed, prior.length);
-  const currentWindow = complete ? periodDays : periodDays.slice(0, k);
-  const priorWindow = complete ? prior : prior.slice(0, k);
+  // K: the comparison window length for a partial period.
+  const windowLength = Math.min(elapsed, prior.length);
+  const currentWindow = complete ? periodDays : periodDays.slice(0, windowLength);
+  const priorWindow = complete ? prior : prior.slice(0, windowLength);
   const current = windowStats(days, currentWindow);
   const previous = windowStats(days, priorWindow);
-  if (current.tracked === 0 || previous.tracked === 0) return null;
+  if (current.trackedDays === 0 || previous.trackedDays === 0) return null;
 
-  const currentAverage = current.ms / MS_PER_HOUR / currentWindow.length;
-  const priorAverage = previous.ms / MS_PER_HOUR / priorWindow.length;
+  const currentAverage = current.trackedMs / MS_PER_HOUR / currentWindow.length;
+  const priorAverage = previous.trackedMs / MS_PER_HOUR / priorWindow.length;
   if (!Number.isFinite(priorAverage) || priorAverage <= 0) return null;
 
-  const priorStart = moment(prior[0], 'YYYY-MM-DD', true);
-  const label = {
-    weekly: 'vs last week',
-    monthly: `vs ${priorStart.format('MMM')}`,
-    quarterly: `vs Q${priorStart.quarter()}`,
-  }[period];
-  let suffix = '';
-  if (!complete) {
-    suffix = period === 'weekly' ? `As of ${now.format('dddd')}` : `${k} / ${periodDays.length}`;
-  }
+  const label = descriptor.label(moment(prior[0], 'YYYY-MM-DD', true));
+  const suffix = complete
+    ? ''
+    : descriptor.suffix({ now, windowLength, periodLength: periodDays.length });
 
   const delta = currentAverage - priorAverage;
   // Unrounded: formatChange rounds it against the delta it displays.
@@ -493,13 +521,13 @@ function formatChange(change, decimals) {
 }
 
 function dayRangeMs(trackedByDay, start, end) {
-  let ms = 0;
+  let rangeMs = 0;
   const cursor = start.clone();
   while (cursor.isSameOrBefore(end, 'day')) {
-    ms += trackedByDay.get(cursor.format('YYYY-MM-DD')) || 0;
+    rangeMs += trackedByDay.get(cursor.format('YYYY-MM-DD')) || 0;
     cursor.add(1, 'day');
   }
-  return ms;
+  return rangeMs;
 }
 
 /**
@@ -518,9 +546,9 @@ function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
     const weekEnd = cursor.clone().add(6, 'days');
     const start = cursor.isBefore(first, 'day') ? first.clone() : cursor.clone();
     const end = weekEnd.isAfter(last, 'day') ? last.clone() : weekEnd.clone();
-    const ms = dayRangeMs(trackedByDay, start, end);
-    if (ms > 0 || showZeroRows) {
-      rows.push({ label: `${start.format('MMM')} ${start.date()}–${end.date()}`, ms });
+    const weekMs = dayRangeMs(trackedByDay, start, end);
+    if (weekMs > 0 || showZeroRows) {
+      rows.push({ label: `${start.format('MMM')} ${start.date()}–${end.date()}`, ms: weekMs });
     }
     cursor.add(1, 'week');
   }
@@ -532,9 +560,9 @@ function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
 function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   if (!moment || periodDays.length === 0) return [];
   const byMonth = new Map();
-  for (const [day, ms] of trackedByDay) {
+  for (const [day, dayMs] of trackedByDay) {
     const month = day.slice(0, 7);
-    byMonth.set(month, (byMonth.get(month) || 0) + ms);
+    byMonth.set(month, (byMonth.get(month) || 0) + dayMs);
   }
 
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
@@ -543,8 +571,8 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   const rows = [];
 
   while (cursor.isSameOrBefore(last, 'month')) {
-    const ms = byMonth.get(cursor.format('YYYY-MM')) || 0;
-    if (ms > 0 || showZeroRows) rows.push({ label: cursor.format('MMM'), ms });
+    const monthMs = byMonth.get(cursor.format('YYYY-MM')) || 0;
+    if (monthMs > 0 || showZeroRows) rows.push({ label: cursor.format('MMM'), ms: monthMs });
     cursor.add(1, 'month');
   }
 
@@ -601,8 +629,8 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
   }
   const secondary = [];
   if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
-    const n = activity.focusSessions;
-    secondary.push(`**Focus: ${n} session${n === 1 ? '' : 's'}**`);
+    const sessions = activity.focusSessions;
+    secondary.push(`**Focus: ${sessions} session${sessions === 1 ? '' : 's'}**`);
   }
   if (activity && sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0) {
     secondary.push(`**Tasks done: ${activity.tasksDone}**`);
