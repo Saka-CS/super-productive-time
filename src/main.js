@@ -192,7 +192,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     if (!plan || !plan.rows || plan.rows.length === 0) {
       new Notice(
         (plan && plan.notice) ||
-          'Super Productive Time: there are no tracked hours to backfill.',
+          'Super Productive Time: there are no tracked hours or enabled activity to backfill.',
       );
       return;
     }
@@ -474,6 +474,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         paragraph(`Snapshot age: not available (${cause}). ${hint}`);
       }
       paragraph(`Tracked days: ${status.trackedDays}`);
+      paragraph(`Activity days: ${status.activityDays}`);
     }
 
     if (!backups) {

@@ -49,6 +49,7 @@ const {
   renderBlock,
   applyBlock,
   reconcileLatestBlock,
+  hasRenderableActivity,
 } = __require('./render.js');
 const { NOTICE_PREFIX } = __require('./decorate.js');
 const {
@@ -102,8 +103,29 @@ function trackedDays(snapshot) {
   return result.sort();
 }
 
+/** Every day key the snapshot mentions, in its hours or its activity. */
+function candidateDays(snapshot) {
+  const days = new Set();
+  for (const source of [snapshot && snapshot.days, snapshot && snapshot.activity]) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    for (const day of Object.keys(source)) {
+      if (DAY_KEY.test(day)) days.add(day);
+    }
+  }
+  return [...days].sort();
+}
+
 /**
- * Groups tracked days by the period key Calendar Plus would put in the
+ * The days eligible for one period: the same renderable-activity decision a
+ * render makes, asked one day at a time. Tracked-hour days always qualify;
+ * focus-only or tasks-only days qualify only when that period shows them.
+ */
+function eligibleDays(period, days, snapshot, settings) {
+  return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
+}
+
+/**
+ * Groups eligible days by the period key Calendar Plus would put in the
  * filename. Formatting through the same moment instance means the key can
  * never disagree with the note's name.
  */
@@ -145,9 +167,17 @@ async function computePlan(env, { write }) {
     const read = prepared.read;
     plan.snapshot = snapshotModule.snapshotInfo(read);
 
-    const days = trackedDays(read.snapshot);
-    plan.trackedDays = days.length;
-    if (days.length === 0) {
+    const snapshot = read.snapshot;
+    plan.trackedDays = trackedDays(snapshot).length;
+
+    // Section switches are per period, so eligibility is too. A period with
+    // no eligible day gets no row at all.
+    const settings = env.settings();
+    const candidates = candidateDays(snapshot);
+    const eligibleByPeriod = new Map(
+      PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)]),
+    );
+    if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
       plan.summary = summaryFor(plan.totals);
       plan.notice = `${NOTICE_PREFIX}${noTrackedHoursText()}`;
       return plan;
@@ -159,6 +189,9 @@ async function computePlan(env, { write }) {
     );
 
     for (const period of PERIODS) {
+      const days = eligibleByPeriod.get(period);
+      if (days.length === 0) continue;
+
       const status = statusBySeries.get(period);
       const options = cpOptions && cpOptions[period];
       const hasOptions = Boolean(options && typeof options === 'object');
@@ -1460,7 +1493,7 @@ const NO_SNAPSHOT_EXISTING_BLOCK = (key) => ({
 });
 
 const NO_TRACKED_HOURS = {
-  cause: 'there are no tracked hours to backfill',
+  cause: 'there are no tracked hours or enabled activity to backfill',
   hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
 };
 
@@ -2095,7 +2128,11 @@ __define("engine.js", function (module, exports, __require) {
  *                        cached; every call re-reads Calendar Plus, the
  *                        plugin settings and the snapshot. Resolves to
  *                        {snapshotPath, available, generatedAt, sourceBackup,
- *                         ageMs, age, trackedDays, reason, periods}.
+ *                         ageMs, age, trackedDays, activityDays, reason,
+ *                         periods}. `activityDays` counts distinct days with
+ *                        tracked hours, focus sessions or tasks done, and
+ *                        falls back to `trackedDays` for a snapshot without
+ *                        activity data.
  * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
@@ -2150,8 +2187,12 @@ __define("engine.js", function (module, exports, __require) {
  *                        Each row is
  *                        {period, label, configured, reason, reasonText,
  *                         create, modify, skip, createMode, templateConfigured,
- *                         notes} and is present only when that period has
- *                         tracked days. Unconfigured periods carry zero counts
+ *                         notes} and is present only when that period has an
+ *                         eligible day: tracked hours, or a positive focus or
+ *                         tasks-done count whose section is enabled for that
+ *                         period. Notes exist only for keys with an eligible
+ *                         day; `trackedDays` still counts tracked-hour days
+ *                         only. Unconfigured periods carry zero counts
  *                        and a human-readable reason and cannot be selected.
  *                        `summary` is "Creates N notes, modifies M notes".
  * `executeBackfill(selection)`
@@ -2191,6 +2232,7 @@ async function readStatus(env) {
     ageMs: snapshot ? read.ageMs : null,
     age: snapshot ? snapshotModule.formatAge(read.ageMs) : null,
     trackedDays: snapshotModule.trackedDayCount(snapshot),
+    activityDays: snapshotModule.activityDayCount(snapshot),
     reason: snapshot ? null : read.reason || 'no-snapshot',
     periods: periods.periodStatus(env),
   };
@@ -4111,6 +4153,35 @@ function trackedDayCount(snapshot) {
   return count;
 }
 
+/**
+ * How many distinct days carry tracked hours, focus sessions or tasks done.
+ * A snapshot without an `activity` object predates activity data, so the
+ * count falls back to tracked days; no snapshot counts zero.
+ */
+function activityDayCount(snapshot) {
+  const activity = snapshot && snapshot.activity;
+  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
+    return trackedDayCount(snapshot);
+  }
+
+  const days = new Set();
+  const tracked = snapshot.days;
+  if (tracked && typeof tracked === 'object' && !Array.isArray(tracked)) {
+    for (const [day, projects] of Object.entries(tracked)) {
+      if (dayTotalMs(projects) > 0) days.add(day);
+    }
+  }
+  for (const [day, counts] of Object.entries(activity)) {
+    if (!counts || typeof counts !== 'object') continue;
+    const focus = Number(counts.focusSessions);
+    const done = Number(counts.tasksDone);
+    if ((Number.isInteger(focus) && focus > 0) || (Number.isInteger(done) && done > 0)) {
+      days.add(day);
+    }
+  }
+  return days.size;
+}
+
 /** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */function formatAge(ageMs) {
   if (ageMs === null || ageMs === undefined || !Number.isFinite(ageMs)) return 'age unknown';
   if (ageMs < 60 * 1000) return 'just now';
@@ -4136,6 +4207,7 @@ module.exports = {
   dayTotalMs,
   snapshotInfo,
   trackedDayCount,
+  activityDayCount,
   formatAge,
 };
 });
@@ -4335,7 +4407,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     if (!plan || !plan.rows || plan.rows.length === 0) {
       new Notice(
         (plan && plan.notice) ||
-          'Super Productive Time: there are no tracked hours to backfill.',
+          'Super Productive Time: there are no tracked hours or enabled activity to backfill.',
       );
       return;
     }
@@ -4617,6 +4689,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         paragraph(`Snapshot age: not available (${cause}). ${hint}`);
       }
       paragraph(`Tracked days: ${status.trackedDays}`);
+      paragraph(`Activity days: ${status.activityDays}`);
     }
 
     if (!backups) {

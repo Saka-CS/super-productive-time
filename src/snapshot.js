@@ -243,6 +243,35 @@ function trackedDayCount(snapshot) {
   return count;
 }
 
+/**
+ * How many distinct days carry tracked hours, focus sessions or tasks done.
+ * A snapshot without an `activity` object predates activity data, so the
+ * count falls back to tracked days; no snapshot counts zero.
+ */
+function activityDayCount(snapshot) {
+  const activity = snapshot && snapshot.activity;
+  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
+    return trackedDayCount(snapshot);
+  }
+
+  const days = new Set();
+  const tracked = snapshot.days;
+  if (tracked && typeof tracked === 'object' && !Array.isArray(tracked)) {
+    for (const [day, projects] of Object.entries(tracked)) {
+      if (dayTotalMs(projects) > 0) days.add(day);
+    }
+  }
+  for (const [day, counts] of Object.entries(activity)) {
+    if (!counts || typeof counts !== 'object') continue;
+    const focus = Number(counts.focusSessions);
+    const done = Number(counts.tasksDone);
+    if ((Number.isInteger(focus) && focus > 0) || (Number.isInteger(done) && done > 0)) {
+      days.add(day);
+    }
+  }
+  return days.size;
+}
+
 /** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */function formatAge(ageMs) {
   if (ageMs === null || ageMs === undefined || !Number.isFinite(ageMs)) return 'age unknown';
   if (ageMs < 60 * 1000) return 'just now';
@@ -268,5 +297,6 @@ module.exports = {
   dayTotalMs,
   snapshotInfo,
   trackedDayCount,
+  activityDayCount,
   formatAge,
 };

@@ -273,3 +273,51 @@ test('status reports missing Calendar Plus for every period', async () => {
     assert.equal(entry.reason, 'calendar-plus-missing');
   }
 });
+
+test('activity days count the union of tracked, focus and tasks-done days', async () => {
+  const { env } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: {
+      [SNAPSHOT_PATH]: snapshot({
+        activity: {
+          // Overlaps a tracked day: counted once.
+          '2026-12-13': { focusSessions: 2, tasksDone: 1 },
+          // Focus only.
+          '2026-12-15': { focusSessions: 1, tasksDone: 0 },
+          // Tasks done only, on a zero-hour tracked day.
+          '2026-12-20': { focusSessions: 0, tasksDone: 3 },
+          // Nothing positive: not an activity day.
+          '2026-12-16': { focusSessions: 0, tasksDone: 0 },
+        },
+      }),
+    },
+  });
+
+  const status = await createEngine(env).status();
+
+  assert.equal(status.trackedDays, 2);
+  assert.equal(status.activityDays, 4);
+});
+
+test('without an activity object, activity days fall back to tracked days', async () => {
+  const { env } = createEnv({
+    now: NOW,
+    cp: fivePeriodConfig(),
+    backups: null,
+    files: { [SNAPSHOT_PATH]: snapshot() },
+  });
+
+  const status = await createEngine(env).status();
+
+  assert.equal(status.activityDays, 2);
+});
+
+test('with no snapshot, activity days are zero', async () => {
+  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null, files: {} });
+
+  const status = await createEngine(env).status();
+
+  assert.equal(status.activityDays, 0);
+});

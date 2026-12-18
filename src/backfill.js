@@ -21,6 +21,7 @@ const {
   renderBlock,
   applyBlock,
   reconcileLatestBlock,
+  hasRenderableActivity,
 } = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
 const {
@@ -74,8 +75,29 @@ function trackedDays(snapshot) {
   return result.sort();
 }
 
+/** Every day key the snapshot mentions, in its hours or its activity. */
+function candidateDays(snapshot) {
+  const days = new Set();
+  for (const source of [snapshot && snapshot.days, snapshot && snapshot.activity]) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    for (const day of Object.keys(source)) {
+      if (DAY_KEY.test(day)) days.add(day);
+    }
+  }
+  return [...days].sort();
+}
+
 /**
- * Groups tracked days by the period key Calendar Plus would put in the
+ * The days eligible for one period: the same renderable-activity decision a
+ * render makes, asked one day at a time. Tracked-hour days always qualify;
+ * focus-only or tasks-only days qualify only when that period shows them.
+ */
+function eligibleDays(period, days, snapshot, settings) {
+  return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
+}
+
+/**
+ * Groups eligible days by the period key Calendar Plus would put in the
  * filename. Formatting through the same moment instance means the key can
  * never disagree with the note's name.
  */
@@ -117,9 +139,17 @@ async function computePlan(env, { write }) {
     const read = prepared.read;
     plan.snapshot = snapshotModule.snapshotInfo(read);
 
-    const days = trackedDays(read.snapshot);
-    plan.trackedDays = days.length;
-    if (days.length === 0) {
+    const snapshot = read.snapshot;
+    plan.trackedDays = trackedDays(snapshot).length;
+
+    // Section switches are per period, so eligibility is too. A period with
+    // no eligible day gets no row at all.
+    const settings = env.settings();
+    const candidates = candidateDays(snapshot);
+    const eligibleByPeriod = new Map(
+      PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)]),
+    );
+    if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
       plan.summary = summaryFor(plan.totals);
       plan.notice = `${NOTICE_PREFIX}${noTrackedHoursText()}`;
       return plan;
@@ -131,6 +161,9 @@ async function computePlan(env, { write }) {
     );
 
     for (const period of PERIODS) {
+      const days = eligibleByPeriod.get(period);
+      if (days.length === 0) continue;
+
       const status = statusBySeries.get(period);
       const options = cpOptions && cpOptions[period];
       const hasOptions = Boolean(options && typeof options === 'object');

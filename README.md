@@ -202,8 +202,10 @@ The backfill writes history. It never does so silently:
 
 - It opens a dialog stating the exact totals, e.g. `Creates 11 notes, modifies 3 notes`.
   The plan is read-only, so cancelling leaves the vault byte-identical.
-- Each row is a period with a checkbox and its own counts; periods without tracked
-  hours are not offered. A period that cannot be decorated appears disabled with the
+- Each row is a period with a checkbox and its own counts. A note is planned for a
+  period key with tracked hours, or with focus sessions or tasks done when that
+  period's Focus sessions or Tasks done section is enabled; with both sections off a
+  period stays hours-only. Periods with nothing to show are not offered. A period that cannot be decorated appears disabled with the
   cause, its fix and the consequence, e.g. `Daily: no Daily folder is set in
   Calendar Plus. Set the Daily folder in Calendar Plus settings. Nothing will be
   written.`
@@ -223,7 +225,7 @@ The backfill writes history. It never does so silently:
 
 An empty or stopped backfill always says why and what to do next:
 
-- No tracked hours: `Super Productive Time: there are no tracked hours to backfill.
+- Nothing to backfill: `Super Productive Time: there are no tracked hours or enabled activity to backfill.
   Track time in Super Productivity and refresh the snapshot, then try again.`
 - Nothing selected: `Super Productive Time: nothing was selected; no notes were
   written. Select at least one period and try again.`

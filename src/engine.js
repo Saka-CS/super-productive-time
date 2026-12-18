@@ -126,7 +126,11 @@
  *                        cached; every call re-reads Calendar Plus, the
  *                        plugin settings and the snapshot. Resolves to
  *                        {snapshotPath, available, generatedAt, sourceBackup,
- *                         ageMs, age, trackedDays, reason, periods}.
+ *                         ageMs, age, trackedDays, activityDays, reason,
+ *                         periods}. `activityDays` counts distinct days with
+ *                        tracked hours, focus sessions or tasks done, and
+ *                        falls back to `trackedDays` for a snapshot without
+ *                        activity data.
  * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
@@ -181,8 +185,12 @@
  *                        Each row is
  *                        {period, label, configured, reason, reasonText,
  *                         create, modify, skip, createMode, templateConfigured,
- *                         notes} and is present only when that period has
- *                         tracked days. Unconfigured periods carry zero counts
+ *                         notes} and is present only when that period has an
+ *                         eligible day: tracked hours, or a positive focus or
+ *                         tasks-done count whose section is enabled for that
+ *                         period. Notes exist only for keys with an eligible
+ *                         day; `trackedDays` still counts tracked-hour days
+ *                         only. Unconfigured periods carry zero counts
  *                        and a human-readable reason and cannot be selected.
  *                        `summary` is "Creates N notes, modifies M notes".
  * `executeBackfill(selection)`
@@ -222,6 +230,7 @@ async function readStatus(env) {
     ageMs: snapshot ? read.ageMs : null,
     age: snapshot ? snapshotModule.formatAge(read.ageMs) : null,
     trackedDays: snapshotModule.trackedDayCount(snapshot),
+    activityDays: snapshotModule.activityDayCount(snapshot),
     reason: snapshot ? null : read.reason || 'no-snapshot',
     periods: periods.periodStatus(env),
   };

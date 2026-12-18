@@ -306,7 +306,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
   }
 });
 
-test('a plan with no tracked hours says how to create them', async () => {
+test('a plan with no tracked hours or enabled activity says how to create them', async () => {
   const { env } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
@@ -318,7 +318,7 @@ test('a plan with no tracked hours says how to create them', async () => {
 
   assert.equal(
     plan.notice,
-    'Super Productive Time: there are no tracked hours to backfill. ' +
+    'Super Productive Time: there are no tracked hours or enabled activity to backfill. ' +
       'Track time in Super Productivity and refresh the snapshot, then try again.',
   );
 });

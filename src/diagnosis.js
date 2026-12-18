@@ -345,7 +345,7 @@ const NO_SNAPSHOT_EXISTING_BLOCK = (key) => ({
 });
 
 const NO_TRACKED_HOURS = {
-  cause: 'there are no tracked hours to backfill',
+  cause: 'there are no tracked hours or enabled activity to backfill',
   hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
 };
 

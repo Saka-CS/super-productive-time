@@ -1382,6 +1382,28 @@ async function scenarioJ(runRoot) {
     assert.ok(text.includes(`Backups: ${ctx.backupsDir} (detected automatically).`));
   });
 
+  await check('activity days follow tracked days in the status panel', async () => {
+    ctx.write(
+      SNAPSHOT_PATH,
+      JSON.stringify({
+        generatedAt: '2026-12-14T09:00:00+03:00',
+        sourceBackup: '2026-12-14_090000.json',
+        days: {
+          '2026-12-10': { 'Draw A Box': 3600000 },
+          '2026-12-11': { 'Draw A Box': 1800000 },
+        },
+        activity: {
+          '2026-12-11': { focusSessions: 2, tasksDone: 0 },
+          '2026-12-12': { focusSessions: 0, tasksDone: 1 },
+        },
+      }),
+    );
+    const text = await panelText(tab);
+    const tracked = text.indexOf('Tracked days: 2');
+    assert.ok(tracked !== -1, 'the tracked days line is shown');
+    assert.equal(text[tracked + 1], 'Activity days: 3');
+  });
+
   await check('a missing snapshot explains how to create one', async () => {
     ctx.gfs.rmSync(path.join(ctx.vaultRoot, SNAPSHOT_PATH));
     const text = await panelText(tab);
@@ -1391,6 +1413,7 @@ async function scenarioJ(runRoot) {
           'Refresh a periodic note on desktop to create a snapshot.',
       ),
     );
+    assert.equal(text[text.indexOf('Tracked days: 0') + 1], 'Activity days: 0');
   });
 
   await check('an unreadable snapshot explains desktop rebuild versus mobile sync', async () => {
@@ -1917,7 +1940,7 @@ async function scenarioL(runRoot) {
     await waitFor(() => notices.notes().length > 0, 'the no-tracked-hours Notice');
     assert.equal(
       notices.lastNotice(),
-      'Super Productive Time: there are no tracked hours to backfill. ' +
+      'Super Productive Time: there are no tracked hours or enabled activity to backfill. ' +
         'Track time in Super Productivity and refresh the snapshot, then try again.',
     );
   });
