@@ -161,6 +161,35 @@ test('a change that rounds to zero is shown as plus zero, never negative zero', 
   assert.match(content, /^\*\*vs last week: \+0\.00 h\/day \(\+0%\)\*\*$/m);
 });
 
+test('a percent never carries a sign the rounded h/day delta does not show', async () => {
+  // Current 0.248 h/day against prior 0.25 h/day: -0.002 h/day shows as
+  // +0.00, so its -0.8% must not show as -1%.
+  const days = { ...everyDay('2026-12-06', '2026-12-12', 0.25), ...everyDay('2026-12-13', '2026-12-19', 0.248) };
+  const { content } = await render(note.weekly('2026-W51'), {
+    now: '2026-12-20T09:00:00+03:00',
+    settings: withChange('weekly'),
+    days,
+  });
+  assert.match(content, /^\*\*vs last week: \+0\.00 h\/day \(\+0%\)\*\*$/m);
+});
+
+test('a half percent rounds away from zero for drops and gains alike', async () => {
+  // Against prior 2.00 h/day: 1.75 h/day is exactly -12.5%, 2.25 h/day +12.5%.
+  const prior = everyDay('2026-12-06', '2026-12-12', 2);
+  const drop = await render(note.weekly('2026-W51'), {
+    now: '2026-12-20T09:00:00+03:00',
+    settings: withChange('weekly'),
+    days: { ...prior, ...everyDay('2026-12-13', '2026-12-19', 1.75) },
+  });
+  const gain = await render(note.weekly('2026-W51'), {
+    now: '2026-12-20T09:00:00+03:00',
+    settings: withChange('weekly'),
+    days: { ...prior, ...everyDay('2026-12-13', '2026-12-19', 2.25) },
+  });
+  assert.match(drop.content, /^\*\*vs last week: -0\.25 h\/day \(-13%\)\*\*$/m);
+  assert.match(gain.content, /^\*\*vs last week: \+0\.25 h\/day \(\+13%\)\*\*$/m);
+});
+
 test('a partial month compares the same day count from each start and labels it over the month length', async () => {
   // 18 December: Dec 1-18 at 2 h against Nov 1-18 at 1 h; late November ignored.
   const days = {

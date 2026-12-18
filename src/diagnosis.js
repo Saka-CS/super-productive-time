@@ -339,11 +339,6 @@ const NO_SNAPSHOT_DESKTOP = {
     'on mobile.',
 };
 
-const NO_SNAPSHOT_EXISTING_BLOCK = (key) => ({
-  cause: `no hours snapshot is available; left the existing block in ${key} unchanged`,
-  hint: 'Refresh on desktop or wait for sync.',
-});
-
 const NO_TRACKED_HOURS = {
   cause: 'there are no tracked hours or enabled activity to backfill',
   hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
@@ -368,10 +363,6 @@ function noReadableBackupText() {
 
 function noSnapshotDesktopText() {
   return causeHint(NO_SNAPSHOT_DESKTOP);
-}
-
-function noSnapshotExistingBlockText(key) {
-  return causeHint(NO_SNAPSHOT_EXISTING_BLOCK(key));
 }
 
 function noTrackedHoursText() {
@@ -499,7 +490,6 @@ module.exports = {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noSnapshotExistingBlockText,
   noTrackedHoursText,
   noRenderableDataText,
   noRenderableDataSkippedClause,

@@ -248,7 +248,9 @@ It compares average tracked hours per elapsed day with the period before:
 - A partial period compares its first K days with the previous period's first K days,
   where K is its elapsed days capped at the previous period's length.
 - The delta is shown in `h/day` with the configured decimals and a `+` or ASCII `-`
-  sign, followed by the whole-number percentage of the previous average.
+  sign, followed by the whole-number percentage of the previous average. Both round
+  half away from zero, zero is always shown as `+`, and a delta that rounds to zero
+  shows `+0%`, so the two signs never disagree (no `+0.00 h/day (-1%)`).
 - Labels are `vs last week`, `vs <short month>` (e.g. `vs Nov`) and `vs Q<n>`. A
   partial week adds `(As of <weekday>)`; a partial month or quarter adds
   `(K / <days in the period>)`. On 30 March, against a 28-day February, March 1–28 is
@@ -363,9 +365,10 @@ The plugin is enabled on mobile and behaves conservatively:
   the Notice says `Super Productive Time: 2026-12-14 has no tracked hours or enabled
   details; nothing was added.` With a synced snapshot it shows the numbers and the
   Notice says how old the snapshot is (`snapshot 2 days old`).
-- Refreshing an existing block with no snapshot leaves it byte-identical and says
-  `Super Productive Time: no hours snapshot is available; left the existing block in
-  2026-12-14 unchanged. Refresh on desktop or wait for sync.`
+- Refreshing an existing block with no snapshot has nothing to show either, so the note
+  stays byte-identical and the Notice says `Super Productive Time: 2026-12-14 has no
+  tracked hours or enabled details; left the note unchanged.` A bulk refresh counts such
+  notes as skipped, not failed.
 - A note that already contains markers is never rewritten when it is created — this is
   what stops a stale phone from overwriting fresher numbers that arrived by sync.
 - The settings status panel explains the same recovery path: refresh a periodic note on

@@ -11,7 +11,6 @@ const {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noSnapshotExistingBlockText,
   noRenderableDataText,
 } = require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
@@ -158,13 +157,6 @@ async function decorateNote(env, path, action, prepared = null) {
         action === 'create'
           ? `${NOTICE_PREFIX}${noReadableBackupText()}`
           : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
-      return outcome;
-    }
-
-    if (!read.snapshot && markers.state === 'complete' && action === 'refresh') {
-      outcome.status = 'no-data';
-      outcome.reason = read.reason || 'no-snapshot';
-      outcome.notice = `${NOTICE_PREFIX}${noSnapshotExistingBlockText(recognition.key)}`;
       return outcome;
     }
 

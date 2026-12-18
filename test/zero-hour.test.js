@@ -251,6 +251,38 @@ test('mobile with no snapshot writes nothing on create or refresh and gives the 
   assert.equal(readFile(NOTES.weekly), '');
 });
 
+test('mobile with no snapshot leaves an existing block alone with the zero-hour warning, and bulk refresh counts it as skipped', async () => {
+  const withBlock = `# Week\n\n${OLD_NO_TIME_BLOCK}\n\nJournal text.\n`;
+  const { env: e, readFile, writes } = env({
+    desktop: false,
+    backups: null,
+    files: { [NOTES.weekly]: withBlock },
+  });
+  const engine = createEngine(e);
+
+  const refreshed = await engine.refreshNote(NOTES.weekly);
+  assert.equal(refreshed.status, 'skipped');
+  assert.equal(refreshed.reason, 'no-renderable-data');
+  assert.equal(refreshed.changed, false);
+  assert.equal(
+    refreshed.notice,
+    'Super Productive Time: 2026-W51 has no tracked hours or enabled details; left the note unchanged.',
+  );
+
+  const bulk = await engine.refreshAll();
+  assert.equal(bulk.skipped, 1);
+  assert.equal(bulk.failed, 0);
+  assert.equal(bulk.status, 'skipped');
+  assert.equal(
+    bulk.notice,
+    'Super Productive Time: refreshed 0 periodic notes (no hours snapshot available); ' +
+      'skipped 1 note with no tracked hours or enabled details.',
+  );
+
+  assert.deepEqual(writes, []);
+  assert.equal(readFile(NOTES.weekly), withBlock);
+});
+
 test('a bulk refresh counts notes with nothing renderable as skipped, not failed, and leaves them untouched', async () => {
   const markerless = '# Day\n\nJournal text.\n';
   const { env: e, readFile, writesTo } = env({

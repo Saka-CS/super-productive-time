@@ -188,11 +188,11 @@ test('refresh with no snapshot leaves an existing block untouched instead of era
 
   const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
 
-  assert.equal(outcome.status, 'no-data');
+  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.reason, 'no-renderable-data');
   assert.equal(
     outcome.notice,
-    'Super Productive Time: no hours snapshot is available; left the existing block in ' +
-      '2026-W51 unchanged. Refresh on desktop or wait for sync.',
+    'Super Productive Time: 2026-W51 has no tracked hours or enabled details; left the note unchanged.',
   );
   assert.deepEqual(writes, []);
   assert.equal(readFile(WEEKLY_NOTE), content);

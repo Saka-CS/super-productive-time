@@ -787,7 +787,7 @@ async function scenarioE(runRoot) {
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must not write a snapshot');
   });
 
-  await check('a mobile refresh with an existing block and no snapshot says how to get one', async () => {
+  await check('a mobile refresh with an existing block and no snapshot is left unchanged with the zero-hour warning', async () => {
     const dailyPath = ctx.periodPath('daily', '2026-12-14');
     // A block written by an earlier version, before sync brought a snapshot.
     ctx.write(dailyPath, `${START}\n## Tracked hours\n\nNo tracked time.\n${END}\n\n${ctx.read(dailyPath)}`);
@@ -798,8 +798,7 @@ async function scenarioE(runRoot) {
     await waitFor(() => ctx.notes().length > 0, 'the mobile no-snapshot Notice');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: no hours snapshot is available; left the existing block in ' +
-        '2026-12-14 unchanged. Refresh on desktop or wait for sync.',
+      'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; left the note unchanged.',
     );
     assert.equal(ctx.read(dailyPath), before, 'the existing block must survive byte for byte');
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must still write no snapshot');

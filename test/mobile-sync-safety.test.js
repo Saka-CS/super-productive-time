@@ -112,7 +112,7 @@ test('mobile creating a note in each of the five periods with no snapshot writes
   assert.deepEqual(writes, []);
 });
 
-test('mobile refresh with an existing block and no snapshot names it and says how to get one', async () => {
+test('mobile refresh with an existing block and no snapshot leaves the note alone with the no-renderable-data warning', async () => {
   const content = `Intro.\n\n${NO_TIME_BLOCK}\n\nOutro.\n`;
   const { env, readFile, writes } = mobileEnv({
     files: { [PERIOD_NOTES.daily]: content },
@@ -120,12 +120,12 @@ test('mobile refresh with an existing block and no snapshot names it and says ho
 
   const outcome = await createEngine(env).refreshNote(PERIOD_NOTES.daily);
 
-  assert.equal(outcome.status, 'no-data');
+  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.reason, 'no-renderable-data');
   assert.equal(outcome.changed, false);
   assert.equal(
     outcome.notice,
-    'Super Productive Time: no hours snapshot is available; left the existing block in ' +
-      '2026-12-14 unchanged. Refresh on desktop or wait for sync.',
+    'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; left the note unchanged.',
   );
   assert.deepEqual(writes, [], 'nothing may be written without a snapshot');
   assert.equal(readFile(PERIOD_NOTES.daily), content);

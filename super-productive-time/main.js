@@ -901,7 +901,6 @@ const {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noSnapshotExistingBlockText,
   noRenderableDataText,
 } = __require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
@@ -1048,13 +1047,6 @@ async function decorateNote(env, path, action, prepared = null) {
         action === 'create'
           ? `${NOTICE_PREFIX}${noReadableBackupText()}`
           : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
-      return outcome;
-    }
-
-    if (!read.snapshot && markers.state === 'complete' && action === 'refresh') {
-      outcome.status = 'no-data';
-      outcome.reason = read.reason || 'no-snapshot';
-      outcome.notice = `${NOTICE_PREFIX}${noSnapshotExistingBlockText(recognition.key)}`;
       return outcome;
     }
 
@@ -1487,11 +1479,6 @@ const NO_SNAPSHOT_DESKTOP = {
     'on mobile.',
 };
 
-const NO_SNAPSHOT_EXISTING_BLOCK = (key) => ({
-  cause: `no hours snapshot is available; left the existing block in ${key} unchanged`,
-  hint: 'Refresh on desktop or wait for sync.',
-});
-
 const NO_TRACKED_HOURS = {
   cause: 'there are no tracked hours or enabled activity to backfill',
   hint: 'Track time in Super Productivity and refresh the snapshot, then try again.',
@@ -1516,10 +1503,6 @@ function noReadableBackupText() {
 
 function noSnapshotDesktopText() {
   return causeHint(NO_SNAPSHOT_DESKTOP);
-}
-
-function noSnapshotExistingBlockText(key) {
-  return causeHint(NO_SNAPSHOT_EXISTING_BLOCK(key));
 }
 
 function noTrackedHoursText() {
@@ -1647,7 +1630,6 @@ module.exports = {
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
-  noSnapshotExistingBlockText,
   noTrackedHoursText,
   noRenderableDataText,
   noRenderableDataSkippedClause,

@@ -460,19 +460,33 @@ function periodChange({ period, days, periodDays, moment, now }) {
   }
 
   const delta = currentAverage - priorAverage;
-  return { label, delta, percent: Math.round((delta / priorAverage) * 100), suffix };
+  // Unrounded: formatChange rounds it against the delta it displays.
+  return { label, delta, percent: (delta / priorAverage) * 100, suffix };
+}
+
+/** Rounds a magnitude half away from zero, so -12.5 and +12.5 both move outward. */
+function roundHalfAwayFromZero(value, decimals) {
+  const scale = 10 ** decimals;
+  return (Math.sign(value) * Math.round(Math.abs(value) * scale)) / scale;
 }
 
 /** A signed number with an ASCII minus and never a negative zero. */
 function signed(value, decimals) {
-  const magnitude = Math.abs(value).toFixed(decimals);
-  return `${value < 0 && Number(magnitude) !== 0 ? '-' : '+'}${magnitude}`;
+  const rounded = roundHalfAwayFromZero(value, decimals);
+  return `${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(decimals)}`;
 }
 
+/**
+ * The change item. Zero is always `+`. The percent is rounded from the
+ * unrounded delta, but a delta that displays as zero forces `+0%`, so the
+ * delta and the percent can never show opposite signs.
+ */
 function formatChange(change, decimals) {
+  const deltaShowsZero = roundHalfAwayFromZero(change.delta, decimals) === 0;
+  const percent = deltaShowsZero ? 0 : change.percent;
   const parts = [
     `${change.label}: ${signed(change.delta, decimals)} h/day`,
-    `(${signed(change.percent, 0)}%)`,
+    `(${signed(percent, 0)}%)`,
   ];
   if (change.suffix) parts.push(`(${change.suffix})`);
   return `**${parts.join(' ')}**`;
