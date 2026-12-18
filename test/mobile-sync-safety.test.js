@@ -86,7 +86,7 @@ function mobileEnv(extra = {}) {
   });
 }
 
-test('mobile creating a note in each of the five periods writes the markers and says there is no tracked time', async () => {
+test('mobile creating a note in each of the five periods with no snapshot writes nothing and warns', async () => {
   const files = noteFiles();
   const { env, readFile, writes } = createEnv({
     now: NOW,
@@ -102,18 +102,14 @@ test('mobile creating a note in each of the five periods writes the markers and 
   for (const [period, path] of Object.entries(PERIOD_NOTES)) {
     const outcome = await engine.onNoteCreated(path);
 
-    assert.equal(outcome.status, 'written', period);
+    assert.equal(outcome.status, 'skipped', period);
     assert.equal(outcome.period, period);
-    assert.match(outcome.notice, /no hours snapshot available/, period);
-    assert.equal(readFile(path), `${NO_TIME_BLOCK}\n`, period);
-    assert.match(readFile(path), /<!-- sp-hours:start -->/, period);
-    assert.match(readFile(path), /No tracked time\./, period);
+    assert.equal(outcome.reason, 'no-renderable-data', period);
+    assert.match(outcome.notice, /has no tracked hours or enabled details; nothing was added\.$/, period);
+    assert.equal(readFile(path), '', period);
   }
 
-  assert.deepEqual(
-    writes.map((write) => write.path).sort(),
-    Object.values(PERIOD_NOTES).sort(),
-  );
+  assert.deepEqual(writes, []);
 });
 
 test('mobile refresh with an existing block and no snapshot names it and says how to get one', async () => {

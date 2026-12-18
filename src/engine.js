@@ -162,6 +162,8 @@
  * Bulk outcomes extend Outcome with
  *   `refreshed`  notes processed (written or already up to date)
  *   `written`    notes whose bytes changed
+ *   `skipped`    notes left alone because their period has no renderable
+ *                activity (no tracked hours and no enabled detail to show)
  *   `failed`     notes that could not be refreshed
  *   `results`    one `{path,status,reason,changed,failed,notice}` per note
  *

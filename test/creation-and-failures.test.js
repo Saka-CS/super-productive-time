@@ -39,12 +39,6 @@ const ONE_AND_A_HALF_HOURS = `<!-- sp-hours:start -->
 | Draw A Box | 1.50 h | 100% |
 <!-- sp-hours:end -->`;
 
-const NO_TIME_BLOCK = `<!-- sp-hours:start -->
-## Tracked hours
-
-No tracked time.
-<!-- sp-hours:end -->`;
-
 function backupWith(hours, projects = { P1: 'Draw A Box' }) {
   return backup({
     projects,
@@ -131,8 +125,8 @@ test('missing Calendar Plus is explained by a command and never writes on create
   assert.equal(readFile(WEEKLY_NOTE), '# Week 51\n');
 });
 
-test('with no snapshot a new note still gets markers and states there is no tracked time', async () => {
-  const { env, readFile } = createEnv({
+test('with no snapshot a new note is left unchanged with a warning that nothing was added', async () => {
+  const { env, readFile, writes } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
     backups: null,
@@ -141,9 +135,14 @@ test('with no snapshot a new note still gets markers and states there is no trac
 
   const outcome = await createEngine(env).onNoteCreated(WEEKLY_NOTE);
 
-  assert.equal(outcome.status, 'written');
-  assert.match(outcome.notice, /no hours snapshot available/);
-  assert.equal(readFile(WEEKLY_NOTE), `${NO_TIME_BLOCK}\n\n# Week 51\n`);
+  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.reason, 'no-renderable-data');
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: 2026-W51 has no tracked hours or enabled details; nothing was added.',
+  );
+  assert.deepEqual(writes, []);
+  assert.equal(readFile(WEEKLY_NOTE), '# Week 51\n');
 });
 
 test('on desktop, an unreadable backups directory is a no-op with an explanation', async () => {

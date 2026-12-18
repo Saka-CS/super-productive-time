@@ -378,6 +378,23 @@ function noTrackedHoursText() {
   return causeHint(NO_TRACKED_HOURS);
 }
 
+/**
+ * A single-note warning for a period with no renderable activity: no tracked
+ * hours and no enabled focus or tasks-done detail with a positive count.
+ *
+ * @param {string} key the period key, e.g. "2026-W51"
+ * @param {'create'|'refresh'} action
+ */
+function noRenderableDataText(key, action) {
+  const consequence = action === 'create' ? 'nothing was added' : 'left the note unchanged';
+  return `${key} has no tracked hours or enabled details; ${consequence}.`;
+}
+
+/** The bulk-refresh clause counting notes skipped for having nothing to show. */
+function noRenderableDataSkippedClause(count) {
+  return `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`;
+}
+
 function nothingSelectedText() {
   return causeHint(NOTHING_SELECTED);
 }
@@ -484,6 +501,8 @@ module.exports = {
   noSnapshotDesktopText,
   noSnapshotExistingBlockText,
   noTrackedHoursText,
+  noRenderableDataText,
+  noRenderableDataSkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,

@@ -124,8 +124,8 @@ test('refresh replaces only the region between the markers', async () => {
   );
 });
 
-test('a week with no tracked days says so instead of rendering an empty table', async () => {
-  const { env, readFile } = createEnv({
+test('a week with no tracked days and no enabled details leaves the note alone instead of rendering an empty table', async () => {
+  const { env, readFile, writes } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
     files: {
@@ -139,13 +139,10 @@ test('a week with no tracked days says so instead of rendering an empty table', 
 
   const outcome = await engine.refreshNote(WEEKLY_NOTE);
 
-  assert.equal(outcome.status, 'written');
-  assert.equal(
-    readFile(WEEKLY_NOTE),
-    '---\ntags: journal\n---\n' +
-      '<!-- sp-hours:start -->\n## Tracked hours\n\nNo tracked time.\n<!-- sp-hours:end -->\n',
-  );
-  assert.match(outcome.notice, /2 hours old/);
+  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.reason, 'no-renderable-data');
+  assert.deepEqual(writes, []);
+  assert.equal(readFile(WEEKLY_NOTE), '---\ntags: journal\n---\n');
 });
 
 test('numbers use the configured decimals', async () => {

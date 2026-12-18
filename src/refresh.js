@@ -18,6 +18,7 @@ const {
   describeReason,
   noPeriodsReady,
   withConsequence,
+  noRenderableDataSkippedClause,
 } = require('./diagnosis.js');
 
 /** The five period series "all periods for today" covers. */
@@ -38,6 +39,7 @@ function noPeriodOutcome(reason) {
     status: 'skipped',
     refreshed: 0,
     written: 0,
+    skipped: 0,
     failed: 0,
     changed: false,
     snapshot: null,
@@ -117,14 +119,16 @@ async function allPeriodPaths(env, configured) {
   return paths;
 }
 
-function summary({ scope, read, total, results, written, failed }) {
-  const refreshed = total - failed;
+function summary({ scope, read, total, results, written, skipped, failed }) {
+  const refreshed = total - skipped - failed;
   const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : 'no hours snapshot available';
   let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
     refreshed,
     'periodic note',
     'periodic notes',
   )}${scope} (${age})`;
+
+  if (skipped > 0) notice += `; ${noRenderableDataSkippedClause(skipped)}`;
 
   if (failed > 0) {
     const labels = results
@@ -138,13 +142,20 @@ function summary({ scope, read, total, results, written, failed }) {
   }
 
   const status =
-    failed > 0 ? 'error' : written > 0 ? 'written' : total > 0 ? 'unchanged' : 'skipped';
+    failed > 0
+      ? 'error'
+      : written > 0
+        ? 'written'
+        : refreshed > 0
+          ? 'unchanged'
+          : 'skipped';
   const reason = failed > 0 ? 'some-notes-failed' : total > 0 ? null : 'nothing-to-refresh';
 
   return {
     status,
     refreshed,
     written,
+    skipped,
     failed,
     changed: written > 0,
     reason,
@@ -157,13 +168,19 @@ async function refreshPaths(env, paths, scope) {
   const prepared = await prepareSnapshot(env);
   const results = [];
   let written = 0;
+  let skipped = 0;
   let failed = 0;
 
   for (const path of paths) {
     try {
       const outcome = await decorateNote(env, path, 'refresh', prepared);
-      const success = outcome.status === 'written' || outcome.status === 'unchanged';
+      // A period with nothing renderable is skipped, not failed: there was
+      // simply nothing to write.
+      const nothingToShow = outcome.reason === 'no-renderable-data';
+      const success =
+        outcome.status === 'written' || outcome.status === 'unchanged' || nothingToShow;
       if (outcome.status === 'written') written += 1;
+      if (nothingToShow) skipped += 1;
       if (!success) failed += 1;
       results.push({
         path,
@@ -193,6 +210,7 @@ async function refreshPaths(env, paths, scope) {
     total: paths.length,
     results,
     written,
+    skipped,
     failed,
   });
 

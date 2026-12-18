@@ -777,21 +777,20 @@ async function scenarioE(runRoot) {
     assert.equal(ctx.exists(SNAPSHOT_PATH), false);
   });
 
-  await check('a new note gets the markers and an explicit no-time line', async () => {
+  await check('a new note with no snapshot is left unchanged with a nothing-was-added warning', async () => {
     const note = await createPeriodNote(ctx, 'daily', '2026-12-14');
-    assert.equal(
-      parts(note.text).inside,
-      '\n## Tracked hours\n\nNo tracked time.\n',
-    );
+    assert.equal(note.text, note.preDecoration, 'nothing may be added without renderable data');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: added hours block to 2026-12-14 (no hours snapshot available).',
+      'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; nothing was added.',
     );
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must not write a snapshot');
   });
 
   await check('a mobile refresh with an existing block and no snapshot says how to get one', async () => {
     const dailyPath = ctx.periodPath('daily', '2026-12-14');
+    // A block written by an earlier version, before sync brought a snapshot.
+    ctx.write(dailyPath, `${START}\n## Tracked hours\n\nNo tracked time.\n${END}\n\n${ctx.read(dailyPath)}`);
     const before = ctx.read(dailyPath);
     ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(dailyPath);
     ctx.clearNotices();

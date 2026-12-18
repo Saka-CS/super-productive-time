@@ -869,10 +869,12 @@ const {
   noReadableBackupText,
   noSnapshotDesktopText,
   noSnapshotExistingBlockText,
+  noRenderableDataText,
 } = __require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = __require('./snapshot.js');
 const {
   renderBlock,
+  hasRenderableActivity,
   applyBlock,
   parseMarkers,
   detectEol,
@@ -1024,6 +1026,15 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
+    // Nothing renderable (no tracked hours, no enabled detail with a positive
+    // count, or no snapshot at all on mobile): write nothing, not even an old
+    // `No tracked time.` replacement, and say why.
+    if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
+      outcome.reason = 'no-renderable-data';
+      outcome.notice = `${NOTICE_PREFIX}${noRenderableDataText(recognition.key, action)}`;
+      return outcome;
+    }
+
     const insertion = settings.insertion || 'after-frontmatter';
     const block = renderBlock(recognition, read.snapshot, settings, {
       moment: env.moment,
@@ -1482,6 +1493,23 @@ function noTrackedHoursText() {
   return causeHint(NO_TRACKED_HOURS);
 }
 
+/**
+ * A single-note warning for a period with no renderable activity: no tracked
+ * hours and no enabled focus or tasks-done detail with a positive count.
+ *
+ * @param {string} key the period key, e.g. "2026-W51"
+ * @param {'create'|'refresh'} action
+ */
+function noRenderableDataText(key, action) {
+  const consequence = action === 'create' ? 'nothing was added' : 'left the note unchanged';
+  return `${key} has no tracked hours or enabled details; ${consequence}.`;
+}
+
+/** The bulk-refresh clause counting notes skipped for having nothing to show. */
+function noRenderableDataSkippedClause(count) {
+  return `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`;
+}
+
 function nothingSelectedText() {
   return causeHint(NOTHING_SELECTED);
 }
@@ -1588,6 +1616,8 @@ module.exports = {
   noSnapshotDesktopText,
   noSnapshotExistingBlockText,
   noTrackedHoursText,
+  noRenderableDataText,
+  noRenderableDataSkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
@@ -2101,6 +2131,8 @@ __define("engine.js", function (module, exports, __require) {
  * Bulk outcomes extend Outcome with
  *   `refreshed`  notes processed (written or already up to date)
  *   `written`    notes whose bytes changed
+ *   `skipped`    notes left alone because their period has no renderable
+ *                activity (no tracked hours and no enabled detail to show)
  *   `failed`     notes that could not be refreshed
  *   `results`    one `{path,status,reason,changed,failed,notice}` per note
  *
@@ -2667,6 +2699,7 @@ const {
   describeReason,
   noPeriodsReady,
   withConsequence,
+  noRenderableDataSkippedClause,
 } = __require('./diagnosis.js');
 
 /** The five period series "all periods for today" covers. */
@@ -2687,6 +2720,7 @@ function noPeriodOutcome(reason) {
     status: 'skipped',
     refreshed: 0,
     written: 0,
+    skipped: 0,
     failed: 0,
     changed: false,
     snapshot: null,
@@ -2766,14 +2800,16 @@ async function allPeriodPaths(env, configured) {
   return paths;
 }
 
-function summary({ scope, read, total, results, written, failed }) {
-  const refreshed = total - failed;
+function summary({ scope, read, total, results, written, skipped, failed }) {
+  const refreshed = total - skipped - failed;
   const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : 'no hours snapshot available';
   let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
     refreshed,
     'periodic note',
     'periodic notes',
   )}${scope} (${age})`;
+
+  if (skipped > 0) notice += `; ${noRenderableDataSkippedClause(skipped)}`;
 
   if (failed > 0) {
     const labels = results
@@ -2787,13 +2823,20 @@ function summary({ scope, read, total, results, written, failed }) {
   }
 
   const status =
-    failed > 0 ? 'error' : written > 0 ? 'written' : total > 0 ? 'unchanged' : 'skipped';
+    failed > 0
+      ? 'error'
+      : written > 0
+        ? 'written'
+        : refreshed > 0
+          ? 'unchanged'
+          : 'skipped';
   const reason = failed > 0 ? 'some-notes-failed' : total > 0 ? null : 'nothing-to-refresh';
 
   return {
     status,
     refreshed,
     written,
+    skipped,
     failed,
     changed: written > 0,
     reason,
@@ -2806,13 +2849,19 @@ async function refreshPaths(env, paths, scope) {
   const prepared = await prepareSnapshot(env);
   const results = [];
   let written = 0;
+  let skipped = 0;
   let failed = 0;
 
   for (const path of paths) {
     try {
       const outcome = await decorateNote(env, path, 'refresh', prepared);
-      const success = outcome.status === 'written' || outcome.status === 'unchanged';
+      // A period with nothing renderable is skipped, not failed: there was
+      // simply nothing to write.
+      const nothingToShow = outcome.reason === 'no-renderable-data';
+      const success =
+        outcome.status === 'written' || outcome.status === 'unchanged' || nothingToShow;
       if (outcome.status === 'written') written += 1;
+      if (nothingToShow) skipped += 1;
       if (!success) failed += 1;
       results.push({
         path,
@@ -2842,6 +2891,7 @@ async function refreshPaths(env, paths, scope) {
     total: paths.length,
     results,
     written,
+    skipped,
     failed,
   });
 
@@ -3384,11 +3434,6 @@ function renderBody({ period, totals, activity, periodDays, settings, moment, no
   const chunks = [];
   if (heading) chunks.push(`${'#'.repeat(level)} ${heading}`);
 
-  if (totals.totalMs <= 0) {
-    chunks.push('No tracked time.');
-    return chunks.join(`${eol}${eol}`);
-  }
-
   const decimals = decimalsOf(settings);
   const primary = [];
   if (sectionEnabled(period, sections, 'total')) {
@@ -3419,6 +3464,9 @@ function renderBody({ period, totals, activity, periodDays, settings, moment, no
     .filter((line) => line.length > 0)
     .map((line) => line.join(STAT_SEPARATOR));
   if (stats.length > 0) chunks.push(stats.join(eol));
+  // Project, week and month tables describe tracked hours; a zero-hour period
+  // rendered for its activity details has none to show.
+  if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
   }
@@ -3432,6 +3480,32 @@ function renderBody({ period, totals, activity, periodDays, settings, moment, no
   }
 
   return chunks.join(`${eol}${eol}`);
+}
+
+/**
+ * Renderable activity: the one decision whether a period has anything to show.
+ *
+ * True when the period has positive tracked hours, or when the snapshot carries
+ * activity data and an enabled, applicable focus-sessions or tasks-done section
+ * has a positive count over `periodDays`. Rendering, note decoration, bulk
+ * refresh and backfill all ask this, so a period is never written by one
+ * surface and skipped by another. `periodDays` may be a single day.
+ *
+ * @param {string} period daily|weekly|monthly|quarterly|yearly
+ * @param {string[]} periodDays local `YYYY-MM-DD` days of the period
+ * @param {object|null} snapshot
+ * @param {object} settings
+ */
+function hasRenderableActivity(period, periodDays, snapshot, settings) {
+  const totals = periodTotals((snapshot && snapshot.days) || {}, periodDays);
+  if (totals.totalMs > 0) return true;
+  const activity = periodActivity(snapshot && snapshot.activity, periodDays);
+  if (!activity) return false;
+  const sections = (((settings || {}).periods || {})[period] || {}).sections || {};
+  return (
+    (sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) ||
+    (sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0)
+  );
 }
 
 /** The canonical marker-delimited block for a recognition + snapshot. */
@@ -3560,6 +3634,7 @@ module.exports = {
   APPLICABLE_SECTIONS,
   applicableSections,
   periodTotals,
+  hasRenderableActivity,
   renderBlock,
   insertBlock,
   applyBlock,

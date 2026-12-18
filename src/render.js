@@ -491,11 +491,6 @@ function renderBody({ period, totals, activity, periodDays, settings, moment, no
   const chunks = [];
   if (heading) chunks.push(`${'#'.repeat(level)} ${heading}`);
 
-  if (totals.totalMs <= 0) {
-    chunks.push('No tracked time.');
-    return chunks.join(`${eol}${eol}`);
-  }
-
   const decimals = decimalsOf(settings);
   const primary = [];
   if (sectionEnabled(period, sections, 'total')) {
@@ -526,6 +521,9 @@ function renderBody({ period, totals, activity, periodDays, settings, moment, no
     .filter((line) => line.length > 0)
     .map((line) => line.join(STAT_SEPARATOR));
   if (stats.length > 0) chunks.push(stats.join(eol));
+  // Project, week and month tables describe tracked hours; a zero-hour period
+  // rendered for its activity details has none to show.
+  if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
   }
@@ -539,6 +537,32 @@ function renderBody({ period, totals, activity, periodDays, settings, moment, no
   }
 
   return chunks.join(`${eol}${eol}`);
+}
+
+/**
+ * Renderable activity: the one decision whether a period has anything to show.
+ *
+ * True when the period has positive tracked hours, or when the snapshot carries
+ * activity data and an enabled, applicable focus-sessions or tasks-done section
+ * has a positive count over `periodDays`. Rendering, note decoration, bulk
+ * refresh and backfill all ask this, so a period is never written by one
+ * surface and skipped by another. `periodDays` may be a single day.
+ *
+ * @param {string} period daily|weekly|monthly|quarterly|yearly
+ * @param {string[]} periodDays local `YYYY-MM-DD` days of the period
+ * @param {object|null} snapshot
+ * @param {object} settings
+ */
+function hasRenderableActivity(period, periodDays, snapshot, settings) {
+  const totals = periodTotals((snapshot && snapshot.days) || {}, periodDays);
+  if (totals.totalMs > 0) return true;
+  const activity = periodActivity(snapshot && snapshot.activity, periodDays);
+  if (!activity) return false;
+  const sections = (((settings || {}).periods || {})[period] || {}).sections || {};
+  return (
+    (sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) ||
+    (sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0)
+  );
 }
 
 /** The canonical marker-delimited block for a recognition + snapshot. */
@@ -667,6 +691,7 @@ module.exports = {
   APPLICABLE_SECTIONS,
   applicableSections,
   periodTotals,
+  hasRenderableActivity,
   renderBlock,
   insertBlock,
   applyBlock,

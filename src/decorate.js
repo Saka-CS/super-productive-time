@@ -12,10 +12,12 @@ const {
   noReadableBackupText,
   noSnapshotDesktopText,
   noSnapshotExistingBlockText,
+  noRenderableDataText,
 } = require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
 const {
   renderBlock,
+  hasRenderableActivity,
   applyBlock,
   parseMarkers,
   detectEol,
@@ -167,6 +169,15 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const settings = env.settings();
+    // Nothing renderable (no tracked hours, no enabled detail with a positive
+    // count, or no snapshot at all on mobile): write nothing, not even an old
+    // `No tracked time.` replacement, and say why.
+    if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
+      outcome.reason = 'no-renderable-data';
+      outcome.notice = `${NOTICE_PREFIX}${noRenderableDataText(recognition.key, action)}`;
+      return outcome;
+    }
+
     const insertion = settings.insertion || 'after-frontmatter';
     const block = renderBlock(recognition, read.snapshot, settings, {
       moment: env.moment,
