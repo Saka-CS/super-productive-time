@@ -50,6 +50,8 @@ const SECTION_LABELS = {
   // The stored key stays `daysWorked`; only the visible label changed.
   daysWorked: 'Tracked days',
   average: 'Average',
+  focusSessions: 'Focus sessions',
+  tasksDone: 'Tasks done',
   byProject: 'By project',
   byWeek: 'By week',
   byMonth: 'By month',

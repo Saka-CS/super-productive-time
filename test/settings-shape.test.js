@@ -192,6 +192,8 @@ test('every applicable section can be switched off independently', async () => {
     total: /\*\*Total:/,
     daysWorked: /Tracked days:/,
     average: /Average:/,
+    focusSessions: /Focus:/,
+    tasksDone: /Tasks done:/,
     byProject: /\| Project \|/,
     byWeek: /\| Week \|/,
     byMonth: /\| Month \|/,
@@ -238,7 +240,7 @@ test('daily notes never offer tracked days, even when a settings file asks for i
   });
   const engine = createEngine(env);
 
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'byProject']);
 
   await engine.refreshNote(PERIOD_NOTES.daily);
 
@@ -250,12 +252,21 @@ test('sections belonging to another period are never offered and never render', 
     createEnv({ now: NOW, cp: fivePeriodConfig({ withQuarterly: true }) }).env,
   );
 
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'byProject']);
-  assert.deepEqual(engine.applicableSections('weekly'), ['total', 'daysWorked', 'average', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'byProject']);
+  assert.deepEqual(engine.applicableSections('weekly'), [
+    'total',
+    'daysWorked',
+    'average',
+    'focusSessions',
+    'tasksDone',
+    'byProject',
+  ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
     'total',
     'daysWorked',
     'average',
+    'focusSessions',
+    'tasksDone',
     'byProject',
     'byWeek',
   ]);
@@ -263,6 +274,8 @@ test('sections belonging to another period are never offered and never render', 
     'total',
     'daysWorked',
     'average',
+    'focusSessions',
+    'tasksDone',
     'byProject',
     'byMonth',
   ]);
@@ -270,6 +283,8 @@ test('sections belonging to another period are never offered and never render', 
     'total',
     'daysWorked',
     'average',
+    'focusSessions',
+    'tasksDone',
     'byProject',
     'byMonth',
   ]);
@@ -352,6 +367,8 @@ test('partial and legacy settings files merge over the defaults', () => {
     total: true,
     daysWorked: true,
     average: false,
+    focusSessions: false,
+    tasksDone: false,
     byProject: false,
     byWeek: false,
     byMonth: false,

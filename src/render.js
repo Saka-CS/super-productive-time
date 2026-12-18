@@ -308,6 +308,25 @@ function parseMarkers(content) {
   return done('none');
 }
 
+/**
+ * Focus sessions and tasks done summed over the period's days, or null when
+ * the snapshot predates activity data: unavailable, not zero.
+ */
+function periodActivity(activity, periodDays) {
+  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) return null;
+  let focusSessions = 0;
+  let tasksDone = 0;
+  for (const day of periodDays) {
+    const counts = activity[day];
+    if (!counts || typeof counts !== 'object') continue;
+    const focus = Number(counts.focusSessions);
+    const done = Number(counts.tasksDone);
+    if (Number.isInteger(focus) && focus > 0) focusSessions += focus;
+    if (Number.isInteger(done) && done > 0) tasksDone += done;
+  }
+  return { focusSessions, tasksDone };
+}
+
 /** Totals for one period, taken only from snapshot days inside the period. */
 function periodTotals(days, periodDays) {
   const projectMs = new Map();
@@ -343,11 +362,11 @@ function periodTotals(days, periodDays) {
 // inapplicable switches, and this table makes the same promise even when a
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
-  daily: ['total', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'byProject', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'average', 'byProject', 'byMonth'],
+  daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
+  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject'],
+  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byWeek'],
+  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
+  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -355,11 +374,13 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
+const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'byWeek', 'byMonth'];
+
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
   const value = sections[name];
   // Strict opt-in: a missing or older stored preference never switches these on.
-  if (['daysWorked', 'average', 'byWeek', 'byMonth'].includes(name)) {
+  if (STRICT_OPT_IN.includes(name)) {
     return value === true;
   }
   return value !== false;
@@ -460,7 +481,7 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, periodDays, settings, moment, now, eol = '\n' }) {
+function renderBody({ period, totals, activity, periodDays, settings, moment, now, eol = '\n' }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -486,7 +507,25 @@ function renderBody({ period, totals, periodDays, settings, moment, now, eol = '
   if (sectionEnabled(period, sections, 'average') && totals.trackedDays > 0) {
     primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
   }
-  if (primary.length > 0) chunks.push(primary.join(STAT_SEPARATOR));
+  const secondary = [];
+  if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
+    const n = activity.focusSessions;
+    secondary.push(`**Focus: ${n} session${n === 1 ? '' : 's'}**`);
+  }
+  if (activity && sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0) {
+    secondary.push(`**Tasks done: ${activity.tasksDone}**`);
+  }
+
+  // Daily is a single-day view: its stats share one line. Longer periods put
+  // activity details on a second, adjacent line.
+  const statLines =
+    period === 'daily'
+      ? [[...primary, ...secondary]]
+      : [primary, secondary];
+  const stats = statLines
+    .filter((line) => line.length > 0)
+    .map((line) => line.join(STAT_SEPARATOR));
+  if (stats.length > 0) chunks.push(stats.join(eol));
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
   }
@@ -512,6 +551,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
   const body = renderBody({
     period: recognition.period,
     totals,
+    activity: periodActivity(snapshot && snapshot.activity, recognition.days),
     periodDays: recognition.days,
     settings,
     moment: context.moment,

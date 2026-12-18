@@ -6,7 +6,7 @@
 // backup before a render; mobile never builds it and uses whatever sync
 // delivered. A failed build never deletes or rewrites an existing snapshot.
 
-const { aggregate, readNewestReadable } = require('./backups.js');
+const { aggregate, aggregateActivity, readNewestReadable } = require('./backups.js');
 const { discoveryOf, backupsStatus } = require('./discover.js');
 
 const SNAPSHOT_FOLDER = 'super-productive-time';
@@ -96,6 +96,7 @@ async function buildWith(env, capability, { write }) {
     generatedAt: env.now().format('YYYY-MM-DDTHH:mm:ssZ'),
     sourceBackup: readable.name,
     days: aggregate(readable.backup),
+    activity: aggregateActivity(readable.backup, env.moment),
   };
 
   if (write === false) {

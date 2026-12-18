@@ -15,6 +15,8 @@ const BACKUP_FILE = /\.json$/i;
 
 const INBOX_TITLE = 'Inbox';
 
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * Any JSON file in the backups directory is a candidate backup. The spec reads
  * the newest `*.json`, and a filename says nothing reliable about its age.
@@ -160,6 +162,62 @@ function aggregate(backup) {
   return sorted;
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Focus sessions per metric day: the length of each day's array. */
+function focusSessionsByDay(backup) {
+  const counts = {};
+  const metric = backup.metric;
+  const entities = isPlainObject(metric) && isPlainObject(metric.entities) ? metric.entities : {};
+  for (const [key, entry] of Object.entries(entities)) {
+    if (!isPlainObject(entry) || !Array.isArray(entry.focusSessions)) continue;
+    const day = typeof entry.id === 'string' ? entry.id : key;
+    if (!DAY_KEY.test(day)) continue;
+    counts[day] = (counts[day] || 0) + entry.focusSessions.length;
+  }
+  return counts;
+}
+
+/**
+ * Completed task records per local day of `doneOn`. Each deduplicated record
+ * counts once, parents and subtasks alike; won't-do records (whose `wontDoOn`
+ * equals `doneOn`) are not completions.
+ */
+function tasksDoneByDay(backup, moment) {
+  const counts = {};
+  for (const task of collectTasks(backup)) {
+    if (task.isDone !== true) continue;
+    const doneOn = task.doneOn;
+    if (typeof doneOn !== 'number' || !Number.isFinite(doneOn)) continue;
+    if (task.wontDoOn === doneOn) continue;
+    const local = moment(doneOn);
+    if (!local.isValid()) continue;
+    const day = local.format('YYYY-MM-DD');
+    counts[day] = (counts[day] || 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * Aggregates a parsed backup into
+ * `{ "YYYY-MM-DD": { focusSessions: n, tasksDone: n } }`, keeping only days
+ * where either count is positive. Local days come from the injected moment.
+ */
+function aggregateActivity(backup, moment) {
+  const focus = focusSessionsByDay(backup);
+  const done = tasksDoneByDay(backup, moment);
+
+  const activity = {};
+  for (const day of [...new Set([...Object.keys(focus), ...Object.keys(done)])].sort()) {
+    const focusSessions = focus[day] || 0;
+    const tasksDone = done[day] || 0;
+    if (focusSessions > 0 || tasksDone > 0) activity[day] = { focusSessions, tasksDone };
+  }
+  return activity;
+}
+
 module.exports = {
   BACKUP_FILE,
   INBOX_TITLE,
@@ -169,4 +227,5 @@ module.exports = {
   readNewestReadable,
   collectTasks,
   aggregate,
+  aggregateActivity,
 };
