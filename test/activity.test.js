@@ -330,16 +330,17 @@ test('focus sessions and tasks done are offered for every period, in settings or
   const engine = createEngine(createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) }).env);
   assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'byProject']);
   assert.deepEqual(engine.applicableSections('weekly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject',
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byWeek',
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek',
   ]);
-  for (const period of ['quarterly', 'yearly']) {
-    assert.deepEqual(engine.applicableSections(period), [
-      'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth',
-    ], period);
-  }
+  assert.deepEqual(engine.applicableSections('quarterly'), [
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth',
+  ]);
+  assert.deepEqual(engine.applicableSections('yearly'), [
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth',
+  ]);
 });
 
 test('a rebuilt snapshot feeds the same counts into the note', async () => {
