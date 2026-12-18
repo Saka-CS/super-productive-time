@@ -60,12 +60,17 @@ function env({ settings, files, ...rest } = {}) {
 }
 
 test('a zero-hour week with focus sessions renders Total 0.00 h, Tracked days 0 / elapsed and the focus line', async () => {
-  const settings = withSections(['weekly'], ['average', 'focusSessions', 'tasksDone']);
+  const settings = withSections(['weekly'], ['average', 'focusSessions', 'tasksDone', 'change']);
   const { env: e, readFile } = env({
     settings,
     files: {
       [NOTES.weekly]: '',
-      [SNAPSHOT_PATH]: storedSnapshot({ activity: { '2026-12-13': { focusSessions: 3, tasksDone: 0 } } }),
+      // The previous week's matching Sunday has hours, so only the zero-hour
+      // current window can suppress the change item.
+      [SNAPSHOT_PATH]: storedSnapshot({
+        days: { '2026-12-06': { 'Draw A Box': 2 * HOUR } },
+        activity: { '2026-12-13': { focusSessions: 3, tasksDone: 0 } },
+      }),
     },
   });
 
