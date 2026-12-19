@@ -64,6 +64,7 @@ const SECTION_LABELS = {
   byProject: 'By project',
   byWeek: 'By week',
   byMonth: 'By month',
+  byWeekday: 'By weekday',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {

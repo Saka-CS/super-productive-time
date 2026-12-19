@@ -3454,9 +3454,9 @@ function periodTotals(days, periodDays) {
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
   weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
+  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek', 'byWeekday'],
+  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth', 'byWeekday'],
+  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth', 'byWeekday'],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -3464,7 +3464,9 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth'];
+const STRICT_OPT_IN = [
+  'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth', 'byWeekday',
+];
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -3691,11 +3693,44 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   return rows;
 }
 
-function rowTable(labelHeading, rows, settings, eol = '\n') {
-  const header = `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
-  const body = rows.map(
-    (row) => `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`,
-  );
+/**
+ * Total tracked hours per weekday in work-week order, starting on the calendar
+ * convention's week start and labelled with the locale's short weekday names.
+ * Totals, not averages per occurrence. Empty weekdays only with zero rows on.
+ */
+function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
+  if (!moment || periodDays.length === 0) return [];
+  const byWeekday = new Map();
+  for (const [day, dayMs] of trackedByDay) {
+    const weekday = moment(day, 'YYYY-MM-DD', true).day();
+    byWeekday.set(weekday, (byWeekday.get(weekday) || 0) + dayMs);
+  }
+
+  const cursor = moment(periodDays[0], 'YYYY-MM-DD', true).startOf('week');
+  const rows = [];
+  for (let offset = 0; offset < 7; offset += 1) {
+    const weekdayMs = byWeekday.get(cursor.day()) || 0;
+    if (weekdayMs > 0 || showZeroRows) rows.push({ label: cursor.format('ddd'), ms: weekdayMs });
+    cursor.add(1, 'day');
+  }
+  return rows;
+}
+
+/** A share of the period total, rounded to a whole percent, as in the by-project table. */
+function sharePercent(ms, totalMs) {
+  return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
+}
+
+/** A label/hours table; with `totalMs`, a share column follows `showShare`. */
+function rowTable(labelHeading, rows, settings, eol = '\n', totalMs = null) {
+  const showShare = totalMs !== null && settings.showShare !== false;
+  const header = showShare
+    ? `| ${labelHeading} | Hours | Share |${eol}| :--- | ---: | ---: |`
+    : `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
+  const body = rows.map((row) => {
+    const cells = `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`;
+    return showShare ? `${cells} ${sharePercent(row.ms, totalMs)}% |` : cells;
+  });
   return [header, ...body].join(eol);
 }
 
@@ -3708,8 +3743,7 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
     if (showShare) {
-      const share = totalMs > 0 ? Math.round((entry.ms / totalMs) * 100) : 0;
-      cells.push(` ${share}% |`);
+      cells.push(` ${sharePercent(entry.ms, totalMs)}% |`);
     }
     return cells.join('');
   });
@@ -3774,6 +3808,10 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
   if (sectionEnabled(period, sections, 'byMonth')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(rowTable('Month', rows, settings, eol));
+  }
+  if (sectionEnabled(period, sections, 'byWeekday')) {
+    const rows = weekdayRows(moment, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) chunks.push(rowTable('Weekday', rows, settings, eol, totals.totalMs));
   }
 
   return chunks.join(`${eol}${eol}`);
@@ -3983,6 +4021,7 @@ function periodDefaults(overrides = {}) {
       byProject: true,
       byWeek: false,
       byMonth: false,
+      byWeekday: false,
       ...(overrides.sections || {}),
     },
   };
@@ -4441,6 +4480,7 @@ const SECTION_LABELS = {
   byProject: 'By project',
   byWeek: 'By week',
   byMonth: 'By month',
+  byWeekday: 'By weekday',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {

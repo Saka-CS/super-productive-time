@@ -155,8 +155,8 @@ command that creates notes and folders.
 - **Heading level** — 1 to 6.
 - **Decimal places** — 0, 1 or 2. Hours are shown as `3.50 h`.
 - **Show share column** — adds a whole-percentage column to the per-project table.
-- **Show zero-value rows** — includes weeks and months with no tracked hours in the
-  monthly, quarterly and yearly breakdowns.
+- **Show zero-value rows** — includes weeks, months and weekdays with no tracked hours
+  in the monthly, quarterly and yearly breakdowns.
 - **Insertion point** — **After frontmatter** (default) or **End of note**. Only affects
   where a *new* block is inserted; a block that already exists is rewritten where it is.
 
@@ -165,16 +165,16 @@ command that creates notes and folders.
 For each of the five periods there is a **Tracked hours block** master switch and the
 section toggles that period's shape can carry:
 
-| Period | Total | Tracked days | Average | Focus sessions | Tasks done | Change | By project | By week | By month |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Daily notes | on | — | — | off | off | — | on | — | — |
-| Weekly notes | on | on | off | off | off | off | on | — | — |
-| Monthly notes | on | on | off | off | off | off | on | on | — |
-| Quarterly notes | on | on | off | off | off | off | on | — | on |
-| Yearly notes | on | on | off | off | off | — | on | — | on |
+| Period | Total | Tracked days | Average | Focus sessions | Tasks done | Change | By project | By week | By month | By weekday |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Daily notes | on | — | — | off | off | — | on | — | — | — |
+| Weekly notes | on | on | off | off | off | off | on | — | — | — |
+| Monthly notes | on | on | off | off | off | off | on | on | — | off |
+| Quarterly notes | on | on | off | off | off | off | on | — | on | off |
+| Yearly notes | on | on | off | off | off | — | on | — | on | off |
 
 `on` and `off` are the defaults; `—` means the period cannot carry that section.
-**Average**, **Focus sessions**, **Tasks done** and **Change** start off for every
+**Average**, **Focus sessions**, **Tasks done**, **Change** and **By weekday** start off for every
 period, so installing an update never rewrites a note by itself, and a missing or
 older stored preference never switches one on. **Tracked days** was labelled "Days
 worked" in earlier versions; the stored preference is unchanged, so an existing choice
@@ -197,6 +197,11 @@ The defaults reproduce these shapes, in this order:
 - **Quarterly** and **yearly** — total and tracked days, the per-project table, then a
   short-month table that omits months without tracked hours unless zero-value rows are
   enabled.
+- **By weekday** (opt-in, monthly, quarterly and yearly) — after the week or month
+  table, each weekday's total tracked hours in the period, with a share column when
+  shares are shown. Rows start on the calendar's week start and use the locale's short
+  weekday names. Values are totals, not averages, so a month with five Fridays weighs
+  Friday more. Left out of periods with no tracked hours.
 
 Hours come from leaf tasks only (a parent's recorded time is the sum of its children),
 are attributed to their project, and work with no project falls back to `Inbox`.

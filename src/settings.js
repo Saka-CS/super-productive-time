@@ -34,6 +34,7 @@ function periodDefaults(overrides = {}) {
       byProject: true,
       byWeek: false,
       byMonth: false,
+      byWeekday: false,
       ...(overrides.sections || {}),
     },
   };
