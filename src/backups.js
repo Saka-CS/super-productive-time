@@ -18,6 +18,30 @@ const INBOX_TITLE = 'Inbox';
 /** A snapshot and backup day key: a local `YYYY-MM-DD` date. */
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
+// Day keys, month keys and the snapshot timestamp are always written in Western
+// digits, whatever locale the calendar runs in (ADR-0006). Each formatter clones
+// the moment and switches only the clone to `en`, at format time: the caller's
+// moment keeps its locale and week convention, and any week arithmetic must
+// already have happened in the active locale.
+function formatInEn(date, pattern) {
+  return date.clone().locale('en').format(pattern);
+}
+
+/** A moment's day key: `YYYY-MM-DD` in Western digits. */
+function formatDayKey(date) {
+  return formatInEn(date, 'YYYY-MM-DD');
+}
+
+/** A moment's month key: `YYYY-MM` in Western digits. */
+function formatMonthKey(date) {
+  return formatInEn(date, 'YYYY-MM');
+}
+
+/** A moment as the snapshot's `generatedAt`: `YYYY-MM-DDTHH:mm:ssZ` in Western digits. */
+function formatSnapshotTimestamp(date) {
+  return formatInEn(date, 'YYYY-MM-DDTHH:mm:ssZ');
+}
+
 /** A non-null, non-array object: the shape every snapshot and store map must have. */
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -230,6 +254,9 @@ module.exports = {
   BACKUP_FILE,
   INBOX_TITLE,
   DAY_KEY,
+  formatDayKey,
+  formatMonthKey,
+  formatSnapshotTimestamp,
   isPlainObject,
   positiveCount,
   isBackupFile,
