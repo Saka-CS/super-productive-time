@@ -3480,9 +3480,17 @@ function periodTotals(days, periodDays) {
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject'],
   weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject', 'byMonth'],
+  monthly: [
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject', 'byWeek',
+    'byWeekday',
+  ],
+  quarterly: [
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject', 'byMonth',
+    'byWeekday',
+  ],
+  yearly: [
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject', 'byMonth', 'byWeekday',
+  ],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -3490,7 +3498,9 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byWeek', 'byMonth'];
+const STRICT_OPT_IN = [
+  'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byWeek', 'byMonth', 'byWeekday',
+];
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -3517,24 +3527,31 @@ function dayCountSuffix({ windowLength, periodLength }) {
 }
 
 /**
- * Everything period-specific about the change item, one descriptor per period
- * that has one: the moment unit stepped back to find the prior period, its
- * label (from the prior period's first day) and its partial-period suffix.
- * Daily and yearly have no change item.
+ * The moment unit stepped back to find the previous period, for every period
+ * that can be compared with the one before it. Daily notes have none.
+ */
+const COMPARISON_UNITS = {
+  weekly: 'week',
+  monthly: 'month',
+  quarterly: 'quarter',
+  yearly: 'year',
+};
+
+/**
+ * Everything period-specific about the change item's wording, one descriptor
+ * per period that has one: its label (from the prior period's first day) and
+ * its partial-period suffix. Daily and yearly have no change item.
  */
 const CHANGE_PERIODS = {
   weekly: {
-    unit: 'week',
     label: () => 'vs last week',
     suffix: ({ now }) => `As of ${now.format('dddd')}`,
   },
   monthly: {
-    unit: 'month',
     label: (priorStart) => `vs ${priorStart.format('MMM')}`,
     suffix: dayCountSuffix,
   },
   quarterly: {
-    unit: 'quarter',
     label: (priorStart) => `vs Q${priorStart.quarter()}`,
     suffix: dayCountSuffix,
   },
@@ -3542,9 +3559,8 @@ const CHANGE_PERIODS = {
 
 /** The calendar days of the period immediately before this one, in order. */
 function previousPeriodDays(period, periodDays, moment) {
-  const descriptor = CHANGE_PERIODS[period];
-  if (!descriptor || !moment || periodDays.length === 0) return [];
-  const { unit } = descriptor;
+  const unit = COMPARISON_UNITS[period];
+  if (!unit || !moment || periodDays.length === 0) return [];
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
   // Weeks follow the calendar's own week start, so step back by length.
   const start =
@@ -3555,6 +3571,31 @@ function previousPeriodDays(period, periodDays, moment) {
     days.push(formatDayKey(cursor));
   }
   return days;
+}
+
+/**
+ * The matching windows for comparing a period with the one before it, or null
+ * when there is no honest comparison (no elapsed days, no previous period).
+ * A completed period compares in full with the full previous period; a
+ * partial one compares its first K elapsed days with the previous period's
+ * first K days, K capped at the previous period's length.
+ */
+function comparisonWindows({ period, periodDays, moment, now }) {
+  if (!now) return null;
+  const prior = previousPeriodDays(period, periodDays, moment);
+  const elapsed = elapsedDays(periodDays, now);
+  if (prior.length === 0 || elapsed === 0) return null;
+
+  const complete = elapsed >= periodDays.length;
+  // K: the comparison window length for a partial period.
+  const windowLength = Math.min(elapsed, prior.length);
+  return {
+    complete,
+    windowLength,
+    current: complete ? periodDays : periodDays.slice(0, windowLength),
+    previous: complete ? prior : prior.slice(0, windowLength),
+    previousStart: prior[0],
+  };
 }
 
 /** Tracked hours (in ms) and tracked days inside one comparison window. */
@@ -3573,34 +3614,26 @@ function windowStats(days, windowDays) {
 
 /**
  * Average tracked hours per elapsed day against the matching prior window,
- * or null when there is nothing honest to compare. A completed period
- * compares in full; a partial one compares its first K days with the prior
- * period's first K days, K being elapsed days capped at the prior length.
+ * or null when there is nothing honest to compare.
  */
 function periodChange({ period, days, periodDays, moment, now }) {
   const descriptor = CHANGE_PERIODS[period];
-  if (!now || !descriptor) return null;
-  const prior = previousPeriodDays(period, periodDays, moment);
-  const elapsed = elapsedDays(periodDays, now);
-  if (prior.length === 0 || elapsed === 0) return null;
+  if (!descriptor) return null;
+  const windows = comparisonWindows({ period, periodDays, moment, now });
+  if (!windows) return null;
 
-  const complete = elapsed >= periodDays.length;
-  // K: the comparison window length for a partial period.
-  const windowLength = Math.min(elapsed, prior.length);
-  const currentWindow = complete ? periodDays : periodDays.slice(0, windowLength);
-  const priorWindow = complete ? prior : prior.slice(0, windowLength);
-  const current = windowStats(days, currentWindow);
-  const previous = windowStats(days, priorWindow);
+  const current = windowStats(days, windows.current);
+  const previous = windowStats(days, windows.previous);
   if (current.trackedDays === 0 || previous.trackedDays === 0) return null;
 
-  const currentAverage = current.trackedMs / MS_PER_HOUR / currentWindow.length;
-  const priorAverage = previous.trackedMs / MS_PER_HOUR / priorWindow.length;
+  const currentAverage = current.trackedMs / MS_PER_HOUR / windows.current.length;
+  const priorAverage = previous.trackedMs / MS_PER_HOUR / windows.previous.length;
   if (!Number.isFinite(priorAverage) || priorAverage <= 0) return null;
 
-  const label = descriptor.label(moment(prior[0], 'YYYY-MM-DD', true));
-  const suffix = complete
+  const label = descriptor.label(moment(windows.previousStart, 'YYYY-MM-DD', true));
+  const suffix = windows.complete
     ? ''
-    : descriptor.suffix({ now, windowLength, periodLength: periodDays.length });
+    : descriptor.suffix({ now, windowLength: windows.windowLength, periodLength: periodDays.length });
 
   const delta = currentAverage - priorAverage;
   // Unrounded: formatChange rounds it against the delta it displays.
@@ -3694,11 +3727,44 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   return rows;
 }
 
-function rowTable(labelHeading, rows, settings, eol = '\n') {
-  const header = `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
-  const body = rows.map(
-    (row) => `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`,
-  );
+/**
+ * Total tracked hours per weekday in work-week order, starting on the calendar
+ * convention's week start and labelled with the locale's short weekday names.
+ * Totals, not averages per occurrence. Empty weekdays only with zero rows on.
+ */
+function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
+  if (!moment || periodDays.length === 0) return [];
+  const byWeekday = new Map();
+  for (const [day, dayMs] of trackedByDay) {
+    const weekday = moment(day, 'YYYY-MM-DD', true).day();
+    byWeekday.set(weekday, (byWeekday.get(weekday) || 0) + dayMs);
+  }
+
+  const cursor = moment(periodDays[0], 'YYYY-MM-DD', true).startOf('week');
+  const rows = [];
+  for (let offset = 0; offset < 7; offset += 1) {
+    const weekdayMs = byWeekday.get(cursor.day()) || 0;
+    if (weekdayMs > 0 || showZeroRows) rows.push({ label: cursor.format('ddd'), ms: weekdayMs });
+    cursor.add(1, 'day');
+  }
+  return rows;
+}
+
+/** A share of the period total, rounded to a whole percent, as in the by-project table. */
+function sharePercent(ms, totalMs) {
+  return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
+}
+
+/** A label/hours table; with `totalMs`, a share column follows `showShare`. */
+function rowTable(labelHeading, rows, settings, eol = '\n', totalMs = null) {
+  const showShare = totalMs !== null && settings.showShare !== false;
+  const header = showShare
+    ? `| ${labelHeading} | Hours | Share |${eol}| :--- | ---: | ---: |`
+    : `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
+  const body = rows.map((row) => {
+    const cells = `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`;
+    return showShare ? `${cells} ${sharePercent(row.ms, totalMs)}% |` : cells;
+  });
   return [header, ...body].join(eol);
 }
 
@@ -3711,8 +3777,7 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
     if (showShare) {
-      const share = totalMs > 0 ? Math.round((entry.ms / totalMs) * 100) : 0;
-      cells.push(` ${share}% |`);
+      cells.push(` ${sharePercent(entry.ms, totalMs)}% |`);
     }
     return cells.join('');
   });
@@ -3782,6 +3847,10 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
   if (sectionEnabled(period, sections, 'byMonth')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(rowTable('Month', rows, settings, eol));
+  }
+  if (sectionEnabled(period, sections, 'byWeekday')) {
+    const rows = weekdayRows(moment, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) chunks.push(rowTable('Weekday', rows, settings, eol, totals.totalMs));
   }
 
   return chunks.join(`${eol}${eol}`);
@@ -3993,6 +4062,7 @@ function periodDefaults(overrides = {}) {
       byProject: true,
       byWeek: false,
       byMonth: false,
+      byWeekday: false,
       ...(overrides.sections || {}),
     },
   };
@@ -4452,6 +4522,7 @@ const SECTION_LABELS = {
   byProject: 'By project',
   byWeek: 'By week',
   byMonth: 'By month',
+  byWeekday: 'By weekday',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {

@@ -199,6 +199,7 @@ test('every applicable section can be switched off independently', async () => {
     byProject: /\| Project \|/,
     byWeek: /\| Week \|/,
     byMonth: /\| Month \|/,
+    byWeekday: /\| Weekday \|/,
   };
 
   for (const [period, note] of Object.entries(PERIOD_NOTES)) {
@@ -277,6 +278,7 @@ test('sections belonging to another period are never offered and never render', 
     'change',
     'byProject',
     'byWeek',
+    'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
     'total',
@@ -288,6 +290,7 @@ test('sections belonging to another period are never offered and never render', 
     'change',
     'byProject',
     'byMonth',
+    'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
     'total',
@@ -298,6 +301,7 @@ test('sections belonging to another period are never offered and never render', 
     'tasksCreated',
     'byProject',
     'byMonth',
+    'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('hourly'), []);
 
@@ -385,6 +389,7 @@ test('partial and legacy settings files merge over the defaults', () => {
     byProject: false,
     byWeek: false,
     byMonth: false,
+    byWeekday: false,
   });
   assert.equal(merged.periods.monthly.enabled, false);
   assert.deepEqual(merged.periods.monthly.sections, defaults.periods.monthly.sections);
