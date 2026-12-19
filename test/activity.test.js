@@ -329,16 +329,20 @@ test('focus sessions and tasks done are offered for every period, in settings or
   const engine = createEngine(createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) }).env);
   assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'byProject']);
   assert.deepEqual(engine.applicableSections('weekly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject',
+    'shareShift',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift', 'byWeek',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject',
+    'shareShift', 'byWeek', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift', 'byMonth',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject',
+    'shareShift', 'byMonth', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'shareShift', 'byMonth',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'byProject',
+    'shareShift', 'byMonth', 'byWeekday',
   ]);
 });
 

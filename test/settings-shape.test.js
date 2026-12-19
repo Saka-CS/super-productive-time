@@ -192,6 +192,7 @@ test('every applicable section can be switched off independently', async () => {
     total: /\*\*Total:/,
     daysWorked: /Tracked days:/,
     average: /Average:/,
+    weekendShare: /Weekend:/,
     focusSessions: /Focus:/,
     tasksDone: /Tasks done:/,
     change: /\*\*vs /,
@@ -199,6 +200,7 @@ test('every applicable section can be switched off independently', async () => {
     shareShift: /Δ share/,
     byWeek: /\| Week \|/,
     byMonth: /\| Month \|/,
+    byWeekday: /\| Weekday \|/,
   };
 
   for (const [period, note] of Object.entries(PERIOD_NOTES)) {
@@ -261,6 +263,7 @@ test('sections belonging to another period are never offered and never render', 
     'total',
     'daysWorked',
     'average',
+    'weekendShare',
     'focusSessions',
     'tasksDone',
     'change',
@@ -271,33 +274,39 @@ test('sections belonging to another period are never offered and never render', 
     'total',
     'daysWorked',
     'average',
+    'weekendShare',
     'focusSessions',
     'tasksDone',
     'change',
     'byProject',
     'shareShift',
     'byWeek',
+    'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
     'total',
     'daysWorked',
     'average',
+    'weekendShare',
     'focusSessions',
     'tasksDone',
     'change',
     'byProject',
     'shareShift',
     'byMonth',
+    'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
     'total',
     'daysWorked',
     'average',
+    'weekendShare',
     'focusSessions',
     'tasksDone',
     'byProject',
     'shareShift',
     'byMonth',
+    'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('hourly'), []);
 
@@ -378,6 +387,7 @@ test('partial and legacy settings files merge over the defaults', () => {
     total: true,
     daysWorked: true,
     average: false,
+    weekendShare: false,
     focusSessions: false,
     tasksDone: false,
     change: false,
@@ -385,6 +395,7 @@ test('partial and legacy settings files merge over the defaults', () => {
     shareShift: false,
     byWeek: false,
     byMonth: false,
+    byWeekday: false,
   });
   assert.equal(merged.periods.monthly.enabled, false);
   assert.deepEqual(merged.periods.monthly.sections, defaults.periods.monthly.sections);

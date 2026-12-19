@@ -446,9 +446,10 @@ function contentForCreate({
   format,
   moment,
   now,
+  calendarPlus,
 }) {
   if (mode !== 'template') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
     return `${block}\n`;
   }
 
@@ -461,12 +462,12 @@ function contentForCreate({
     now,
   );
   if (resolved.trim() === '') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
     return `${block}\n`;
   }
 
   const eol = detectEol(templateContents);
-  const block = renderBlock(recognition, snapshot, settings, { moment, now, eol });
+  const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -578,6 +579,7 @@ async function executeBackfill(env, selection) {
               format: options.format,
               moment: env.moment,
               now,
+              calendarPlus: cpOptions,
             });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
@@ -604,6 +606,7 @@ async function executeBackfill(env, selection) {
           const block = renderBlock(recognition, snapshot, settings, {
             moment: env.moment,
             now: env.now(),
+            calendarPlus: cpOptions,
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
@@ -626,6 +629,7 @@ async function executeBackfill(env, selection) {
                 renderBlock(recognition, snapshot, settings, {
                   moment: env.moment,
                   now: env.now(),
+                  calendarPlus: cpOptions,
                   eol: detectEol(latestContent),
                 }),
             });
@@ -1126,6 +1130,7 @@ async function decorateNote(env, path, action, prepared = null) {
     const block = renderBlock(recognition, read.snapshot, settings, {
       moment: env.moment,
       now: env.now(),
+      calendarPlus: env.calendarPlus(),
       eol: detectEol(content),
     });
     // The outer read decides whether a write is needed at all; a current note
@@ -1153,6 +1158,7 @@ async function decorateNote(env, path, action, prepared = null) {
           renderBlock(recognition, read.snapshot, settings, {
             moment: env.moment,
             now: env.now(),
+            calendarPlus: env.calendarPlus(),
             eol: detectEol(latestContent),
           }),
       });
@@ -3453,10 +3459,22 @@ function periodTotals(days, periodDays) {
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'shareShift', 'byMonth'],
+  weekly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change',
+    'byProject', 'shareShift',
+  ],
+  monthly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change',
+    'byProject', 'shareShift', 'byWeek', 'byWeekday',
+  ],
+  quarterly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change',
+    'byProject', 'shareShift', 'byMonth', 'byWeekday',
+  ],
+  yearly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone',
+    'byProject', 'shareShift', 'byMonth', 'byWeekday',
+  ],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -3464,7 +3482,10 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'shareShift', 'byWeek', 'byMonth'];
+const STRICT_OPT_IN = [
+  'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'shareShift',
+  'byWeek', 'byMonth', 'byWeekday',
+];
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -3604,11 +3625,6 @@ function periodChange({ period, days, periodDays, moment, now }) {
   return { label, delta, percent: (delta / priorAverage) * 100, suffix };
 }
 
-/** A project share as the by-project table displays it: a rounded whole percent. */
-function displayedShare(ms, totalMs) {
-  return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
-}
-
 /**
  * Each project's share shift against the previous period, keyed by title, or
  * null when the column is left out: no honest matching windows, or either
@@ -3630,8 +3646,8 @@ function periodShareShift({ period, days, periodDays, moment, now }) {
     shiftOf(title) {
       if (!previousMs.has(title)) return null;
       return (
-        displayedShare(currentMs.get(title) || 0, current.totalMs) -
-        displayedShare(previousMs.get(title), previous.totalMs)
+        sharePercent(currentMs.get(title) || 0, current.totalMs) -
+        sharePercent(previousMs.get(title), previous.totalMs)
       );
     },
   };
@@ -3670,6 +3686,43 @@ function formatChange(change, decimals) {
   ];
   if (change.suffix) parts.push(`(${change.suffix})`);
   return `**${parts.join(' ')}**`;
+}
+
+// Calendar Plus's own default when `weekendDays` is missing or malformed.
+const DEFAULT_WEEKEND_DAYS = [0, 6];
+
+/**
+ * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday), read
+ * from the live Calendar Plus options (ADR-0001). A missing or malformed value
+ * means Calendar Plus's default. `shadeWeekendColumns` is a display preference
+ * and is ignored.
+ */
+function weekendDaysOf(cpOptions) {
+  const value = isPlainObject(cpOptions) ? cpOptions.weekendDays : undefined;
+  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
+  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
+    return DEFAULT_WEEKEND_DAYS.slice();
+  }
+  return [...new Set(value)];
+}
+
+/** The weekday (0 = Sunday) of a `YYYY-MM-DD` day key, independent of locale and week start. */
+function weekdayOf(dayKey) {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/**
+ * Tracked hours (in ms) on weekend days, or null when the weekend is empty or
+ * covers the whole week: a 0% or 100% line would say nothing.
+ */
+function weekendMs(trackedByDay, weekendDays) {
+  if (weekendDays.length === 0 || weekendDays.length >= 7) return null;
+  let total = 0;
+  for (const [day, dayMs] of trackedByDay) {
+    if (weekendDays.includes(weekdayOf(day))) total += dayMs;
+  }
+  return total;
 }
 
 function dayRangeMs(trackedByDay, start, end) {
@@ -3731,11 +3784,44 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   return rows;
 }
 
-function rowTable(labelHeading, rows, settings, eol = '\n') {
-  const header = `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
-  const body = rows.map(
-    (row) => `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`,
-  );
+/**
+ * Total tracked hours per weekday in work-week order, starting on the calendar
+ * convention's week start and labelled with the locale's short weekday names.
+ * Totals, not averages per occurrence. Empty weekdays only with zero rows on.
+ */
+function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
+  if (!moment || periodDays.length === 0) return [];
+  const byWeekday = new Map();
+  for (const [day, dayMs] of trackedByDay) {
+    const weekday = moment(day, 'YYYY-MM-DD', true).day();
+    byWeekday.set(weekday, (byWeekday.get(weekday) || 0) + dayMs);
+  }
+
+  const cursor = moment(periodDays[0], 'YYYY-MM-DD', true).startOf('week');
+  const rows = [];
+  for (let offset = 0; offset < 7; offset += 1) {
+    const weekdayMs = byWeekday.get(cursor.day()) || 0;
+    if (weekdayMs > 0 || showZeroRows) rows.push({ label: cursor.format('ddd'), ms: weekdayMs });
+    cursor.add(1, 'day');
+  }
+  return rows;
+}
+
+/** A share of the period total, rounded to a whole percent, as in the by-project table. */
+function sharePercent(ms, totalMs) {
+  return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
+}
+
+/** A label/hours table; with `totalMs`, a share column follows `showShare`. */
+function rowTable(labelHeading, rows, settings, eol = '\n', totalMs = null) {
+  const showShare = totalMs !== null && settings.showShare !== false;
+  const header = showShare
+    ? `| ${labelHeading} | Hours | Share |${eol}| :--- | ---: | ---: |`
+    : `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
+  const body = rows.map((row) => {
+    const cells = `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`;
+    return showShare ? `${cells} ${sharePercent(row.ms, totalMs)}% |` : cells;
+  });
   return [header, ...body].join(eol);
 }
 
@@ -3749,7 +3835,7 @@ function projectTable(projects, totalMs, settings, shareShift, eol = '\n') {
 
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
-    if (showShare) cells.push(` ${displayedShare(entry.ms, totalMs)}% |`);
+    if (showShare) cells.push(` ${sharePercent(entry.ms, totalMs)}% |`);
     if (showShift) cells.push(` ${formatShareShift(shareShift.shiftOf(entry.title))} |`);
     return cells.join('');
   });
@@ -3758,7 +3844,19 @@ function projectTable(projects, totalMs, settings, shareShift, eol = '\n') {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, activity, change, shareShift, periodDays, settings, moment, now, eol = '\n' }) {
+function renderBody({
+  period,
+  totals,
+  activity,
+  change,
+  shareShift,
+  weekendDays,
+  periodDays,
+  settings,
+  moment,
+  now,
+  eol = '\n',
+}) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -3778,6 +3876,12 @@ function renderBody({ period, totals, activity, change, shareShift, periodDays, 
   }
   if (sectionEnabled(period, sections, 'average') && totals.trackedDays > 0) {
     primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
+  }
+  if (sectionEnabled(period, sections, 'weekendShare') && totals.totalMs > 0) {
+    const ms = weekendMs(totals.trackedByDay, weekendDays);
+    if (ms !== null) {
+      primary.push(`**Weekend: ${formatHours(ms, decimals)} (${sharePercent(ms, totals.totalMs)}%)**`);
+    }
   }
   const secondary = [];
   if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
@@ -3816,6 +3920,10 @@ function renderBody({ period, totals, activity, change, shareShift, periodDays, 
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(rowTable('Month', rows, settings, eol));
   }
+  if (sectionEnabled(period, sections, 'byWeekday')) {
+    const rows = weekdayRows(moment, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) chunks.push(rowTable('Weekday', rows, settings, eol, totals.totalMs));
+  }
 
   return chunks.join(`${eol}${eol}`);
 }
@@ -3846,7 +3954,12 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
   );
 }
 
-/** The canonical marker-delimited block for a recognition + snapshot. */
+/**
+ * The canonical marker-delimited block for a recognition + snapshot.
+ *
+ * `context.calendarPlus` is the live Calendar Plus options, read by the caller
+ * on every operation; the weekend comes from it and is never cached.
+ */
 function renderBlock(recognition, snapshot, settings, context = {}) {
   const eol = context.eol || '\n';
   const totals = periodTotals(
@@ -3871,6 +3984,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       moment: context.moment,
       now: context.now,
     }),
+    weekendDays: weekendDaysOf(context.calendarPlus),
     periodDays: recognition.days,
     settings,
     moment: context.moment,
@@ -4025,6 +4139,7 @@ function periodDefaults(overrides = {}) {
       // exception to the glossary: renaming it would orphan saved settings.
       daysWorked: false,
       average: false,
+      weekendShare: false,
       focusSessions: false,
       tasksDone: false,
       change: false,
@@ -4032,6 +4147,7 @@ function periodDefaults(overrides = {}) {
       shareShift: false,
       byWeek: false,
       byMonth: false,
+      byWeekday: false,
       ...(overrides.sections || {}),
     },
   };
@@ -4484,6 +4600,7 @@ const SECTION_LABELS = {
   // The stored key stays `daysWorked`; only the visible label changed.
   daysWorked: 'Tracked days',
   average: 'Average',
+  weekendShare: 'Weekend share',
   focusSessions: 'Focus sessions',
   tasksDone: 'Tasks done',
   change: 'Change',
@@ -4491,6 +4608,7 @@ const SECTION_LABELS = {
   shareShift: 'Share shift',
   byWeek: 'By week',
   byMonth: 'By month',
+  byWeekday: 'By weekday',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {

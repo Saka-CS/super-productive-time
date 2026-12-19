@@ -155,8 +155,8 @@ command that creates notes and folders.
 - **Heading level** — 1 to 6.
 - **Decimal places** — 0, 1 or 2. Hours are shown as `3.50 h`.
 - **Show share column** — adds a whole-percentage column to the per-project table.
-- **Show zero-value rows** — includes weeks and months with no tracked hours in the
-  monthly, quarterly and yearly breakdowns.
+- **Show zero-value rows** — includes weeks, months and weekdays with no tracked hours
+  in the monthly, quarterly and yearly breakdowns.
 - **Insertion point** — **After frontmatter** (default) or **End of note**. Only affects
   where a *new* block is inserted; a block that already exists is rewritten where it is.
 
@@ -165,16 +165,16 @@ command that creates notes and folders.
 For each of the five periods there is a **Tracked hours block** master switch and the
 section toggles that period's shape can carry:
 
-| Period | Total | Tracked days | Average | Focus sessions | Tasks done | Change | By project | Share shift | By week | By month |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Daily notes | on | — | — | off | off | — | on | — | — | — |
-| Weekly notes | on | on | off | off | off | off | on | off | — | — |
-| Monthly notes | on | on | off | off | off | off | on | off | on | — |
-| Quarterly notes | on | on | off | off | off | off | on | off | — | on |
-| Yearly notes | on | on | off | off | off | — | on | off | — | on |
+| Period | Total | Tracked days | Average | Weekend share | Focus sessions | Tasks done | Change | By project | Share shift | By week | By month | By weekday |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Daily notes | on | — | — | — | off | off | — | on | — | — | — | — |
+| Weekly notes | on | on | off | off | off | off | off | on | off | — | — | — |
+| Monthly notes | on | on | off | off | off | off | off | on | off | on | — | off |
+| Quarterly notes | on | on | off | off | off | off | off | on | off | — | on | off |
+| Yearly notes | on | on | off | off | off | off | — | on | off | — | on | off |
 
 `on` and `off` are the defaults; `—` means the period cannot carry that section.
-**Average**, **Focus sessions**, **Tasks done**, **Change** and **Share shift** start off for every
+**Average**, **Weekend share**, **Focus sessions**, **Tasks done**, **Change**, **Share shift** and **By weekday** start off for every
 period, so installing an update never rewrites a note by itself, and a missing or
 older stored preference never switches one on. **Tracked days** was labelled "Days
 worked" in earlier versions; the stored preference is unchanged, so an existing choice
@@ -197,6 +197,11 @@ The defaults reproduce these shapes, in this order:
 - **Quarterly** and **yearly** — total and tracked days, the per-project table, then a
   short-month table that omits months without tracked hours unless zero-value rows are
   enabled.
+- **By weekday** (opt-in, monthly, quarterly and yearly) — after the week or month
+  table, each weekday's total tracked hours in the period, with a share column when
+  shares are shown. Rows start on the calendar's week start and use the locale's short
+  weekday names. Values are totals, not averages, so a month with five Fridays weighs
+  Friday more. Left out of periods with no tracked hours.
 
 Hours come from leaf tasks only (a parent's recorded time is the sum of its children),
 are attributed to their project, and work with no project falls back to `Inbox`.
@@ -213,7 +218,7 @@ not introduce a second one.
 The stats sit on at most two adjacent bold lines above the tables, each item bold and
 separated by ` - ` (space, hyphen, space):
 
-- weekly and longer: a primary line `Total`, `Tracked days`, `Average`, and a secondary
+- weekly and longer: a primary line `Total`, `Tracked days`, `Average`, `Weekend`, and a secondary
   line `Focus`, `Tasks done`, `vs <previous period>`;
 - daily: everything enabled on one line, e.g.
   `**Total: 2.50 h** - **Focus: 4 sessions** - **Tasks done: 3**`.
@@ -222,7 +227,7 @@ Only enabled items appear, and a line with no items is not written. With every s
 on, a partial week reads:
 
 ```
-**Total: 8.00 h** - **Tracked days: 3 / 2** - **Average: 2.67 h**
+**Total: 8.00 h** - **Tracked days: 3 / 2** - **Average: 2.67 h** - **Weekend: 2.00 h (25%)**
 **Focus: 3 sessions** - **Tasks done: 2** - **vs last week: +1.50 h/day (+150%) (As of Monday)**
 ```
 
@@ -233,6 +238,12 @@ on, a partial week reads:
   future can make the first number larger than the second.
 - **Average** — total hours divided by tracked days, so `Average × tracked days`
   matches the total. It is omitted when there are no tracked days.
+- **Weekend** — `Weekend: <hours> h (<share>%)`: tracked hours on weekend days and their
+  whole-percent share of the total, rounded like project shares. The weekend is whatever
+  Calendar Plus marks as weekend days (its `weekendDays` option, Saturday and Sunday
+  unless changed), read live on every render and never copied into this plugin's
+  settings; Calendar Plus's weekend shading does not affect it. The line is omitted when
+  the total is zero, or when Calendar Plus marks no days or all seven as weekend.
 - **Focus** — completed focus sessions in the period, `1 session` or `N sessions`.
 - **Tasks done** — completed task records in the period. Each record counts once on the
   local day it was completed, parents and sub-tasks alike; a task stored both in the

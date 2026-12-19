@@ -58,6 +58,7 @@ const SECTION_LABELS = {
   // The stored key stays `daysWorked`; only the visible label changed.
   daysWorked: 'Tracked days',
   average: 'Average',
+  weekendShare: 'Weekend share',
   focusSessions: 'Focus sessions',
   tasksDone: 'Tasks done',
   change: 'Change',
@@ -65,6 +66,7 @@ const SECTION_LABELS = {
   shareShift: 'Share shift',
   byWeek: 'By week',
   byMonth: 'By month',
+  byWeekday: 'By weekday',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
