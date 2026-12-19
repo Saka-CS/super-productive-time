@@ -87,6 +87,29 @@ function emptyTotals() {
   return { create: 0, modify: 0, skip: 0 };
 }
 
+/**
+ * The summary line for a selection: "Creates N notes, modifies M notes"
+ * totalled over the selected rows only. `selected` is any iterable of period
+ * names; unconfigured rows never count because they can never be written.
+ * `plan.summary` is this for the default selection, so the modal's opening
+ * text and its live text come from the same function.
+ */
+function selectionSummary(plan, selected) {
+  const chosen = new Set(selected);
+  const totals = emptyTotals();
+  for (const row of (plan && plan.rows) || []) {
+    if (!row.configured || !chosen.has(row.period)) continue;
+    totals.create += row.create;
+    totals.modify += row.modify;
+  }
+  return summaryFor(totals);
+}
+
+/** The rows the modal selects when it opens: every configured row. */
+function defaultSelection(plan) {
+  return plan.rows.filter((row) => row.configured).map((row) => row.period);
+}
+
 /** The snapshot's tracked days, chronological. Zero days never count. */
 function trackedDays(snapshot) {
   const days = snapshot && snapshot.days;
@@ -286,7 +309,7 @@ async function computePlan(env, { write }) {
       }),
       emptyTotals(),
     );
-    plan.summary = summaryFor(plan.totals);
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
     return plan;
   } catch {
     plan.rows = [];
@@ -649,6 +672,7 @@ async function executeBackfill(env, selection) {
 module.exports = {
   planBackfill,
   executeBackfill,
+  selectionSummary,
 };
 });
 
@@ -2260,7 +2284,15 @@ __define("engine.js", function (module, exports, __require) {
  *                         day; `trackedDays` still counts tracked-hour days
  *                         only. Unconfigured periods carry zero counts
  *                        and a human-readable reason and cannot be selected.
- *                        `summary` is "Creates N notes, modifies M notes".
+ *                        `summary` is "Creates N notes, modifies M notes"
+ *                        for the default selection (every configured row);
+ *                        it equals `selectionSummary(plan, periods)` for
+ *                        those periods.
+ * `selectionSummary(plan, periods)`
+ *                        module-level and pure: the summary line totalled
+ *                        over the selected periods only, so the modal can
+ *                        follow its toggles live. No rows gives
+ *                        "Creates 0 notes, modifies 0 notes".
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
  *                        array of {period, createMode} where createMode is
@@ -2366,6 +2398,7 @@ function createEngine(env) {
 
 module.exports = {
   createEngine,
+  selectionSummary: backfillModule.selectionSummary,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
@@ -4339,6 +4372,7 @@ const {
 const {
   createEngine,
   mergeSettings,
+  selectionSummary,
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
 } = __require('./engine.js');
@@ -5002,7 +5036,9 @@ class BackfillModal extends Modal {
     const { contentEl, titleEl } = this;
     titleEl.setText('Backfill tracked hours');
 
-    contentEl.createEl('p', { text: this.plan.summary });
+    const summary = contentEl.createEl('p', { text: this.plan.summary });
+    const refreshSummary = () =>
+      summary.setText(selectionSummary(this.plan, this.selectedPeriods()));
 
     for (const row of this.plan.rows) {
       const state = {
@@ -5020,6 +5056,7 @@ class BackfillModal extends Modal {
             .setDisabled(!row.configured)
             .onChange((value) => {
               state.checked = value;
+              refreshSummary();
             }),
         );
 
@@ -5042,16 +5079,10 @@ class BackfillModal extends Modal {
           .setButtonText('Backfill')
           .setCta()
           .onClick(() => {
-            const selection = [];
-            for (const row of this.plan.rows) {
-              if (!row.configured) continue;
-              const state = this.rows.get(row.period);
-              if (!state || !state.checked) continue;
-              selection.push({
-                period: row.period,
-                createMode: state.createMode,
-              });
-            }
+            const selection = this.selectedPeriods().map((period) => ({
+              period,
+              createMode: this.rows.get(period).createMode,
+            }));
             this.close();
             this.onConfirm(selection);
           }),
@@ -5059,6 +5090,13 @@ class BackfillModal extends Modal {
       .addButton((button) =>
         button.setButtonText('Cancel').onClick(() => this.close()),
       );
+  }
+
+  /** The configured rows whose toggle is on, in plan order. */
+  selectedPeriods() {
+    return this.plan.rows
+      .filter((row) => row.configured && (this.rows.get(row.period) || {}).checked)
+      .map((row) => row.period);
   }
 
   rowText(row) {

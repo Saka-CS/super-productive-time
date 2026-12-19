@@ -59,6 +59,29 @@ function emptyTotals() {
   return { create: 0, modify: 0, skip: 0 };
 }
 
+/**
+ * The summary line for a selection: "Creates N notes, modifies M notes"
+ * totalled over the selected rows only. `selected` is any iterable of period
+ * names; unconfigured rows never count because they can never be written.
+ * `plan.summary` is this for the default selection, so the modal's opening
+ * text and its live text come from the same function.
+ */
+function selectionSummary(plan, selected) {
+  const chosen = new Set(selected);
+  const totals = emptyTotals();
+  for (const row of (plan && plan.rows) || []) {
+    if (!row.configured || !chosen.has(row.period)) continue;
+    totals.create += row.create;
+    totals.modify += row.modify;
+  }
+  return summaryFor(totals);
+}
+
+/** The rows the modal selects when it opens: every configured row. */
+function defaultSelection(plan) {
+  return plan.rows.filter((row) => row.configured).map((row) => row.period);
+}
+
 /** The snapshot's tracked days, chronological. Zero days never count. */
 function trackedDays(snapshot) {
   const days = snapshot && snapshot.days;
@@ -258,7 +281,7 @@ async function computePlan(env, { write }) {
       }),
       emptyTotals(),
     );
-    plan.summary = summaryFor(plan.totals);
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
     return plan;
   } catch {
     plan.rows = [];
@@ -621,4 +644,5 @@ async function executeBackfill(env, selection) {
 module.exports = {
   planBackfill,
   executeBackfill,
+  selectionSummary,
 };

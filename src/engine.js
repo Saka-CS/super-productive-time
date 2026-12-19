@@ -203,7 +203,15 @@
  *                         day; `trackedDays` still counts tracked-hour days
  *                         only. Unconfigured periods carry zero counts
  *                        and a human-readable reason and cannot be selected.
- *                        `summary` is "Creates N notes, modifies M notes".
+ *                        `summary` is "Creates N notes, modifies M notes"
+ *                        for the default selection (every configured row);
+ *                        it equals `selectionSummary(plan, periods)` for
+ *                        those periods.
+ * `selectionSummary(plan, periods)`
+ *                        module-level and pure: the summary line totalled
+ *                        over the selected periods only, so the modal can
+ *                        follow its toggles live. No rows gives
+ *                        "Creates 0 notes, modifies 0 notes".
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
  *                        array of {period, createMode} where createMode is
@@ -309,6 +317,7 @@ function createEngine(env) {
 
 module.exports = {
   createEngine,
+  selectionSummary: backfillModule.selectionSummary,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,

@@ -619,12 +619,37 @@ async function scenarioC(runRoot) {
     assert.equal(weeklyRow.desc, 'Creates 2 notes, modifies 0 notes, skips 1 note');
   });
 
+  await check('the summary follows the toggles, down to zero with every row off', async () => {
+    const summary = modal.contentEl.children[0];
+    const labels = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'];
+    const off = [
+      'Creates 6 notes, modifies 2 notes',
+      'Creates 4 notes, modifies 2 notes',
+      'Creates 3 notes, modifies 1 note',
+      'Creates 1 note, modifies 1 note',
+      'Creates 0 notes, modifies 0 notes',
+    ];
+    for (const [index, label] of labels.entries()) {
+      await toggleOf(settingNamed(modal.contentEl, label)).change(false);
+      assert.equal(summary.text, off[index], `after switching ${label} off`);
+    }
+
+    const footer = modal.contentEl.settings[modal.contentEl.settings.length - 1];
+    assert.notEqual(buttonOf(footer, 'Backfill').disabled, true, 'Backfill stays enabled');
+
+    for (const label of labels) {
+      await toggleOf(settingNamed(modal.contentEl, label)).change(true);
+    }
+    assert.equal(summary.text, 'Creates 11 notes, modifies 3 notes', 'every row back on');
+  });
+
   await check('confirming a subset writes exactly the promised counts', async () => {
     // Keep only daily and monthly, as a person unchecking the other rows would.
     for (const label of ['Weekly', 'Quarterly', 'Yearly']) {
       const row = settingNamed(modal.contentEl, label);
       await toggleOf(row).change(false);
     }
+    assert.equal(modal.contentEl.children[0].text, 'Creates 6 notes, modifies 2 notes');
 
     const footer = modal.contentEl.settings[modal.contentEl.settings.length - 1];
     ctx.clearNotices();

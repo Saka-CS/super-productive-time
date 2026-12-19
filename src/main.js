@@ -23,6 +23,7 @@ const {
 const {
   createEngine,
   mergeSettings,
+  selectionSummary,
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
 } = require('./engine.js');
@@ -686,7 +687,9 @@ class BackfillModal extends Modal {
     const { contentEl, titleEl } = this;
     titleEl.setText('Backfill tracked hours');
 
-    contentEl.createEl('p', { text: this.plan.summary });
+    const summary = contentEl.createEl('p', { text: this.plan.summary });
+    const refreshSummary = () =>
+      summary.setText(selectionSummary(this.plan, this.selectedPeriods()));
 
     for (const row of this.plan.rows) {
       const state = {
@@ -704,6 +707,7 @@ class BackfillModal extends Modal {
             .setDisabled(!row.configured)
             .onChange((value) => {
               state.checked = value;
+              refreshSummary();
             }),
         );
 
@@ -726,16 +730,10 @@ class BackfillModal extends Modal {
           .setButtonText('Backfill')
           .setCta()
           .onClick(() => {
-            const selection = [];
-            for (const row of this.plan.rows) {
-              if (!row.configured) continue;
-              const state = this.rows.get(row.period);
-              if (!state || !state.checked) continue;
-              selection.push({
-                period: row.period,
-                createMode: state.createMode,
-              });
-            }
+            const selection = this.selectedPeriods().map((period) => ({
+              period,
+              createMode: this.rows.get(period).createMode,
+            }));
             this.close();
             this.onConfirm(selection);
           }),
@@ -743,6 +741,13 @@ class BackfillModal extends Modal {
       .addButton((button) =>
         button.setButtonText('Cancel').onClick(() => this.close()),
       );
+  }
+
+  /** The configured rows whose toggle is on, in plan order. */
+  selectedPeriods() {
+    return this.plan.rows
+      .filter((row) => row.configured && (this.rows.get(row.period) || {}).checked)
+      .map((row) => row.period);
   }
 
   rowText(row) {
