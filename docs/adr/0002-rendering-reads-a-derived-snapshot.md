@@ -1,6 +1,6 @@
 # 0002 — Rendering reads a derived snapshot, not Super Productivity's backups
 
-Status: accepted, amended by ADR-0005
+Status: accepted, amended by ADR-0005 and ADR-0007
 Date: 2026-12-14
 
 > **Amended by [ADR-0005](0005-activity-counts-are-an-additive-snapshot-sibling.md):** the
@@ -8,6 +8,10 @@ Date: 2026-12-14
 > counts, and the renderer now receives day/project totals **and** those per-day activity counts.
 > The "day/project totals and nothing else" wording below is superseded. Everything else in this
 > record still holds.
+
+> **Amended by [ADR-0007](0007-snapshot-lives-in-the-plugin-folder.md):** the snapshot no longer
+> lives at the vault path `super-productive-time/snapshot.json`. It is a separate `snapshot.json`
+> in the plugin's own folder (`manifest.dir`), never inside `data.json`.
 
 ## Context
 
