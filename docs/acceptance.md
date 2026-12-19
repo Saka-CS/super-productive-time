@@ -1,9 +1,10 @@
-# Acceptance record — 2026-12-18
+# Acceptance record — 2026-12-19
 
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 117/117 checks (activity values added 23 checks in scenario M)
+- **Result:** PASS — 124/124 checks (run on the spec #42 branch: tasks created in the snapshot,
+  and the Weekend share, Share shift and By weekday labels in the settings tab)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
@@ -171,6 +172,10 @@ completed task records with no tracked time. That gives 10 tracked days and this
 | 2026-12-13 | 2 | 0 | focus on a tracked day |
 | 2026-12-14 | 1 | 2 | both, on a tracked day |
 
+Every fixture task record shares one creation instant, so the snapshot also carries a created-only
+day, 2026-09-21, with 19 tasks created and no focus sessions or tasks done; the four days above
+have 0 tasks created. Tasks created is never an activity day on its own.
+
 The two tasks done on 14 December are a task finished at 01:30 Riyadh time (still the 13th in UTC,
 so only local-day conversion puts it on the 14th) and a task stored in both `archiveYoung` and the
 active store (counted once). A won't-do record on the same day (`wontDoOn === doneOn`) is excluded.
@@ -182,11 +187,13 @@ Checks, with every new section switched on for every period (plus `change` on ye
 `daysWorked` on daily, which the renderer must ignore):
 
 - **Snapshot** — keys in order `generatedAt`, `sourceBackup`, `days`, `activity`; `activity`
-  serialised last with sorted days and `focusSessions`, `tasksDone` key order, compared as text;
+  serialised last with sorted days and `focusSessions`, `tasksDone`, `tasksCreated` key order,
+  compared as text;
   the `days` map still holds only project milliseconds.
 - **Defaults** — with default settings the daily note is the same block as scenario A, and every
-  new section reads `false`. The settings tab offers `Tracked days`, `Average`, `Focus sessions`,
-  `Tasks done` and `Change`, and no longer shows `Days worked`.
+  new section reads `false`. The settings tab offers `Tracked days`, `Average`, `Weekend share`,
+  `Focus sessions`, `Tasks done`, `Tasks created`, `Change`, `Share shift` and `By weekday`, and no
+  longer shows `Days worked`.
 - **Rendered blocks** (exact bytes, worked out in `expected.js`):
 
   | Note | Primary line | Secondary line |
