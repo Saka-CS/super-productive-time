@@ -1,0 +1,246 @@
+'use strict';
+
+// Periodic notes named in native digits (ADR-0006). Calendar Plus names notes
+// with the shared moment in the active locale, so under `ar`, `fa` and `hi` a
+// weekly note is `٢٠٢٦-W٥١`. The snapshot's day keys are Western digits on
+// every device, so every day key period recognition and rendering compute must
+// be too. Each scenario renders the same note under `en` first and expects the
+// native-digit run to match it.
+//
+// Driven only through the engine's public operations. Every clock carries an
+// explicit offset and the host timezone is pinned to match.
+
+process.env.TZ = 'Etc/GMT-3';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const moment = require('moment');
+
+const { createEngine, createDefaultSettings } = require('../src/engine.js');
+const { createEnv, fivePeriodConfig, underEachNativeDigitLocale } = require('./helpers.js');
+
+const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
+const FOLDER = '99 - Meta/01 - Periodic Notes';
+const HOUR = 3600000;
+
+// Calendar Plus's names for week 51 of 2026 and December 2026 (`gggg-[W]ww`,
+// `YYYY-MM`) in each locale's own digits.
+const NATIVE_KEYS = {
+  ar: { weekly: '٢٠٢٦-W٥١', monthly: '٢٠٢٦-١٢', yearly: '٢٠٢٦' },
+  fa: { weekly: '۲۰۲۶-W۵۱', monthly: '۲۰۲۶-۱۲', yearly: '۲۰۲۶' },
+  hi: { weekly: '२०२६-W५१', monthly: '२०२६-१२', yearly: '२०२६' },
+};
+const ENGLISH_KEYS = { weekly: '2026-W51', monthly: '2026-12', yearly: '2026' };
+
+const FOLDERS = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
+const notePath = (period, key) => `${FOLDER}/${FOLDERS[period]}/${key}.md`;
+
+/** One project's tracked hours on every day from `from` through `to` inclusive. */
+function everyDay(from, to, hours, project = 'Draw A Box') {
+  const days = {};
+  const cursor = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  while (cursor <= end) {
+    days[cursor.toISOString().slice(0, 10)] = { [project]: Math.round(hours * HOUR) };
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return days;
+}
+
+/** Only the days on or before `day`, as a snapshot built that day holds. */
+function through(day, days) {
+  return Object.fromEntries(Object.entries(days).filter(([key]) => key <= day));
+}
+
+function snapshotJson(days) {
+  return JSON.stringify({
+    generatedAt: '2026-12-14T08:00:00+03:00',
+    sourceBackup: '2026-12-14_080000.json',
+    days,
+  });
+}
+
+function allSections(period) {
+  const settings = createDefaultSettings();
+  Object.assign(settings.periods[period].sections, {
+    total: true,
+    daysWorked: true,
+    average: true,
+    change: true,
+    byProject: true,
+    byWeek: period === 'monthly',
+  });
+  return settings;
+}
+
+function fixture(path, { now, days, settings }) {
+  return createEnv({
+    now,
+    cp: fivePeriodConfig(),
+    backups: null,
+    settings,
+    files: { [path]: '', [SNAPSHOT_PATH]: snapshotJson(days) },
+  });
+}
+
+/** Renders the English-named note under `en`: the expected block. */
+async function englishRun(period, options, { week } = {}) {
+  const path = notePath(period, ENGLISH_KEYS[period]);
+  const { env, readFile } = fixture(path, options);
+  try {
+    if (week) moment.updateLocale('en', { week });
+    const outcome = await createEngine(env).refreshNote(path);
+    assert.equal(outcome.status, 'written', 'the English run renders');
+  } finally {
+    moment.updateLocale('en', { week: { dow: 0, doy: 6 } });
+  }
+  return readFile(path);
+}
+
+/** Refreshes the native-named note under each locale and expects `expected(locale)`. */
+async function expectEachNativeRun(period, options, expected, { week } = {}) {
+  await underEachNativeDigitLocale(
+    (locale) => fixture(notePath(period, NATIVE_KEYS[locale][period]), options),
+    async ({ env, readFile }, locale) => {
+      const path = notePath(period, NATIVE_KEYS[locale][period]);
+      const outcome = await createEngine(env).refreshNote(path);
+      assert.equal(outcome.status, 'written', locale);
+      assert.equal(outcome.key, NATIVE_KEYS[locale][period], `${locale}: the period key stays in the active locale`);
+      assert.equal(readFile(path), expected(locale), locale);
+    },
+    week ? { week } : undefined,
+  );
+}
+
+/** A display word in the active locale, as the block labels it. */
+const localized = (iso, pattern) => moment(iso).format(pattern);
+
+// W51: Sun 13 to Sat 19 December. W50 one hour a day; W51 1.5 hours of Draw A
+// Box a day, except Mon 14 to Wed 16, which are one hour of Read.
+const WEEK_DAYS = {
+  ...everyDay('2026-12-06', '2026-12-12', 1),
+  ...everyDay('2026-12-13', '2026-12-19', 1.5),
+  ...everyDay('2026-12-14', '2026-12-16', 1, 'Read'),
+};
+
+test('a completed weekly note named in native digits renders the same block as in English', async () => {
+  const options = { now: '2026-12-20T09:00:00+03:00', days: WEEK_DAYS, settings: allSections('weekly') };
+  const expected = await englishRun('weekly', options);
+  assert.match(expected, /Tracked days: 7 \/ 7/);
+  assert.match(expected, /vs last week/);
+
+  await underEachNativeDigitLocale(
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    async ({ env, readFile }, locale) => {
+      const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
+      const outcome = await createEngine(env).refreshNote(path);
+      assert.equal(outcome.status, 'written', locale);
+      assert.equal(outcome.key, NATIVE_KEYS[locale].weekly, `${locale}: the period key stays in the active locale`);
+      assert.equal(readFile(path), expected, locale);
+    },
+  );
+});
+
+test('a partial weekly note in native digits counts elapsed days from today and labels the weekday in the locale', async () => {
+  // Today is Tuesday 15 December: K = 3 of 7.
+  const options = {
+    now: '2026-12-15T09:00:00+03:00',
+    days: through('2026-12-15', WEEK_DAYS),
+    settings: allSections('weekly'),
+  };
+  const expected = await englishRun('weekly', options);
+  assert.match(expected, /Tracked days: 3 \/ 3/);
+  assert.match(expected, /\(As of Tuesday\)/);
+
+  await expectEachNativeRun('weekly', options, () =>
+    expected.replace('As of Tuesday', `As of ${localized('2026-12-15', 'dddd')}`),
+  );
+});
+
+test('a monthly note in native digits renders its week rows and compares with the previous month', async () => {
+  // Today is 10 December: K = 10 of 31. November one hour a day, December two.
+  const options = {
+    now: '2026-12-10T09:00:00+03:00',
+    days: { ...everyDay('2026-11-01', '2026-11-30', 1), ...everyDay('2026-12-01', '2026-12-10', 2) },
+    settings: allSections('monthly'),
+  };
+  const expected = await englishRun('monthly', options);
+  assert.match(expected, /\*\*vs Nov: \+1\.00 h\/day \(\+100%\) \(10 \/ 31\)\*\*/);
+  assert.match(expected, /\| Dec 1–5 \| 10\.00 h \|\n\| Dec 6–12 \| 10\.00 h \|/);
+
+  await expectEachNativeRun('monthly', options, () =>
+    expected
+      .replace('vs Nov', `vs ${localized('2026-11-01', 'MMM')}`)
+      .replace(/\| Dec /g, `| ${localized('2026-12-01', 'MMM')} `),
+  );
+});
+
+test('a yearly note in native digits renders its month rows', async () => {
+  const settings = createDefaultSettings();
+  const options = {
+    now: '2026-12-20T09:00:00+03:00',
+    days: { ...everyDay('2026-11-28', '2026-11-30', 1), ...everyDay('2026-12-01', '2026-12-02', 2) },
+    settings,
+  };
+  const expected = await englishRun('yearly', options);
+  assert.match(expected, /\| Nov \| 3\.00 h \|\n\| Dec \| 4\.00 h \|/);
+
+  await expectEachNativeRun('yearly', options, () =>
+    expected
+      .replace('| Nov |', `| ${localized('2026-11-01', 'MMM')} |`)
+      .replace('| Dec |', `| ${localized('2026-12-01', 'MMM')} |`),
+  );
+});
+
+test('with a Monday-start calendar week, native-digit weekly notes keep the same week boundaries', async () => {
+  // Monday-start W51 of 2026 runs Mon 14 to Sun 20 December; Sun 13 belongs to W50.
+  const week = { dow: 1, doy: 4 };
+  const options = {
+    now: '2026-12-21T09:00:00+03:00',
+    days: { ...everyDay('2026-12-07', '2026-12-13', 1), ...everyDay('2026-12-14', '2026-12-20', 2) },
+    settings: allSections('weekly'),
+  };
+  const expected = await englishRun('weekly', options, { week });
+  assert.match(expected, /\*\*Total: 14\.00 h\*\* - \*\*Tracked days: 7 \/ 7\*\*/);
+  assert.match(expected, /vs last week: \+1\.00 h\/day \(\+100%\)/);
+
+  await expectEachNativeRun('weekly', options, () => expected, { week });
+});
+
+test('refresh-all, refresh-today and decoration on creation refresh notes named in native digits', async () => {
+  const options = {
+    now: '2026-12-15T09:00:00+03:00',
+    days: through('2026-12-15', WEEK_DAYS),
+    settings: allSections('weekly'),
+  };
+
+  await underEachNativeDigitLocale(
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    async ({ env, readFile, locale }) => {
+      const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
+      const all = await createEngine(env).refreshAll();
+      assert.equal(all.written, 1, `${locale}: refresh-all writes the note`);
+      assert.match(readFile(path), /Tracked days: 3 \/ 3/, locale);
+    },
+  );
+
+  await underEachNativeDigitLocale(
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    async ({ env, readFile, locale }) => {
+      const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
+      const today = await createEngine(env).refreshToday();
+      assert.equal(today.written, 1, `${locale}: refresh-today finds the note by its native-digit name`);
+      assert.match(readFile(path), /Tracked days: 3 \/ 3/, locale);
+    },
+  );
+
+  await underEachNativeDigitLocale(
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    async ({ env, readFile, locale }) => {
+      const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
+      const created = await createEngine(env).onNoteCreated(path);
+      assert.equal(created.status, 'written', `${locale}: a new note is decorated`);
+      assert.match(readFile(path), /Tracked days: 3 \/ 3/, locale);
+    },
+  );
+});

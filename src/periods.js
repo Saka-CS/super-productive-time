@@ -13,6 +13,7 @@
 
 const { PERIODS, periodSettings } = require('./settings.js');
 const { causeHint, describeReason } = require('./diagnosis.js');
+const { formatDayKey } = require('./backups.js');
 
 const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -289,7 +290,7 @@ function rangeDays(parsed, unit) {
   const days = [];
   const cursor = start.clone();
   while (cursor.isSameOrBefore(end, 'day')) {
-    days.push(cursor.format('YYYY-MM-DD'));
+    days.push(formatDayKey(cursor));
     cursor.add(1, 'day');
   }
   return days;
@@ -350,8 +351,8 @@ function recognizeNote(env, path) {
       key,
       format: entry.format,
       folder: entry.folder,
-      startDate: start.format('YYYY-MM-DD'),
-      endDate: end.format('YYYY-MM-DD'),
+      startDate: formatDayKey(start),
+      endDate: formatDayKey(end),
       days: rangeDays(parsed, unit),
     };
   }

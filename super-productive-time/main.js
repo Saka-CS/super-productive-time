@@ -2371,6 +2371,7 @@ __define("periods.js", function (module, exports, __require) {
 
 const { PERIODS, periodSettings } = __require('./settings.js');
 const { causeHint, describeReason } = __require('./diagnosis.js');
+const { formatDayKey } = __require('./backups.js');
 
 const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -2647,7 +2648,7 @@ function rangeDays(parsed, unit) {
   const days = [];
   const cursor = start.clone();
   while (cursor.isSameOrBefore(end, 'day')) {
-    days.push(cursor.format('YYYY-MM-DD'));
+    days.push(formatDayKey(cursor));
     cursor.add(1, 'day');
   }
   return days;
@@ -2708,8 +2709,8 @@ function recognizeNote(env, path) {
       key,
       format: entry.format,
       folder: entry.folder,
-      startDate: start.format('YYYY-MM-DD'),
-      endDate: end.format('YYYY-MM-DD'),
+      startDate: formatDayKey(start),
+      endDate: formatDayKey(end),
       days: rangeDays(parsed, unit),
     };
   }
@@ -3038,7 +3039,7 @@ __define("render.js", function (module, exports, __require) {
 // byte.
 
 const { dayTotalMs } = __require('./snapshot.js');
-const { isPlainObject, positiveCount } = __require('./backups.js');
+const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = __require('./backups.js');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -3423,7 +3424,7 @@ function sectionEnabled(period, sections, name) {
  * once today is on or after the last day, zero for a future period.
  */
 function elapsedDays(periodDays, now) {
-  const today = now.format('YYYY-MM-DD');
+  const today = formatDayKey(now);
   return periodDays.filter((day) => day <= today).length;
 }
 
@@ -3468,7 +3469,7 @@ function previousPeriodDays(period, periodDays, moment) {
   const end = unit === 'week' ? first.clone().subtract(1, 'day') : start.clone().endOf(unit);
   const days = [];
   for (const cursor = start.clone(); cursor.isSameOrBefore(end, 'day'); cursor.add(1, 'day')) {
-    days.push(cursor.format('YYYY-MM-DD'));
+    days.push(formatDayKey(cursor));
   }
   return days;
 }
@@ -3555,7 +3556,7 @@ function dayRangeMs(trackedByDay, start, end) {
   let rangeMs = 0;
   const cursor = start.clone();
   while (cursor.isSameOrBefore(end, 'day')) {
-    rangeMs += trackedByDay.get(cursor.format('YYYY-MM-DD')) || 0;
+    rangeMs += trackedByDay.get(formatDayKey(cursor)) || 0;
     cursor.add(1, 'day');
   }
   return rangeMs;
@@ -3602,7 +3603,7 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   const rows = [];
 
   while (cursor.isSameOrBefore(last, 'month')) {
-    const monthMs = byMonth.get(cursor.format('YYYY-MM')) || 0;
+    const monthMs = byMonth.get(formatMonthKey(cursor)) || 0;
     if (monthMs > 0 || showZeroRows) rows.push({ label: cursor.format('MMM'), ms: monthMs });
     cursor.add(1, 'month');
   }
