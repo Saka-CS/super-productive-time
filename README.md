@@ -165,16 +165,16 @@ command that creates notes and folders.
 For each of the five periods there is a **Tracked hours block** master switch and the
 section toggles that period's shape can carry:
 
-| Period | Total | Tracked days | Average | Focus sessions | Tasks done | Change | By project | By week | By month |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Daily notes | on | — | — | off | off | — | on | — | — |
-| Weekly notes | on | on | off | off | off | off | on | — | — |
-| Monthly notes | on | on | off | off | off | off | on | on | — |
-| Quarterly notes | on | on | off | off | off | off | on | — | on |
-| Yearly notes | on | on | off | off | off | — | on | — | on |
+| Period | Total | Tracked days | Average | Focus sessions | Tasks done | Change | By project | Share shift | By week | By month |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Daily notes | on | — | — | off | off | — | on | — | — | — |
+| Weekly notes | on | on | off | off | off | off | on | off | — | — |
+| Monthly notes | on | on | off | off | off | off | on | off | on | — |
+| Quarterly notes | on | on | off | off | off | off | on | off | — | on |
+| Yearly notes | on | on | off | off | off | — | on | off | — | on |
 
 `on` and `off` are the defaults; `—` means the period cannot carry that section.
-**Average**, **Focus sessions**, **Tasks done** and **Change** start off for every
+**Average**, **Focus sessions**, **Tasks done**, **Change** and **Share shift** start off for every
 period, so installing an update never rewrites a note by itself, and a missing or
 older stored preference never switches one on. **Tracked days** was labelled "Days
 worked" in earlier versions; the stored preference is unchanged, so an existing choice
@@ -262,6 +262,31 @@ It compares average tracked hours per elapsed day with the period before:
   suffix, e.g. `**vs Oct: -0.03 h/day (-17%)**`.
 - The item is hidden when the period has not started, when either window has no
   tracked days, or when the previous average is zero.
+
+### Share shift vs the previous period
+
+**Share shift** is offered for weekly, monthly, quarterly and yearly notes. It adds a
+**Δ share** column to the per-project table with each project's change in share
+against the previous period, in percentage points:
+
+```
+| Project | Hours | Share | Δ share |
+| :--- | ---: | ---: | ---: |
+| Writing | 4.00 h | 50% | new |
+| Draw A Box | 2.00 h | 25% | −50 pp |
+| Inbox | 2.00 h | 25% | ±0 pp |
+```
+
+- It compares the same windows as **Change**: a completed period against the full
+  previous period, a partial one over its first K days against the previous period's
+  first K days. Yearly notes are included, compared with the previous year, even
+  though Change is not offered there.
+- Each value is the project's whole-percent share in the current window minus its
+  whole-percent share in the previous window, shown as `+N pp`, `−N pp` or `±0 pp`. A
+  project with no hours in the previous window shows `new`. Projects that dropped to
+  zero get no row.
+- The column is left out when **Share** is off, when the period has not started, when
+  either window has no tracked hours, and in periods with no tracked hours.
 
 ### Periods with no tracked hours
 

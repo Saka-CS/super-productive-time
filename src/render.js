@@ -364,10 +364,10 @@ function periodTotals(days, periodDays) {
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
+  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift'],
+  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift', 'byWeek'],
+  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'shareShift', 'byMonth'],
+  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'shareShift', 'byMonth'],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -375,7 +375,7 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth'];
+const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'shareShift', 'byWeek', 'byMonth'];
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -515,6 +515,46 @@ function periodChange({ period, days, periodDays, moment, now }) {
   return { label, delta, percent: (delta / priorAverage) * 100, suffix };
 }
 
+/** A project share as the by-project table displays it: a rounded whole percent. */
+function displayedShare(ms, totalMs) {
+  return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
+}
+
+/**
+ * Each project's share shift against the previous period, keyed by title, or
+ * null when the column is left out: no honest matching windows, or either
+ * window without tracked hours. Shares are taken over the matching windows
+ * and rounded before subtracting, so a shift is the difference of two
+ * displayed shares. A project absent from the previous window maps to null
+ * (`new`). Yearly periods are included, unlike change.
+ */
+function periodShareShift({ period, days, periodDays, moment, now }) {
+  const windows = comparisonWindows({ period, periodDays, moment, now });
+  if (!windows) return null;
+  const current = periodTotals(days, windows.current);
+  const previous = periodTotals(days, windows.previous);
+  if (current.totalMs <= 0 || previous.totalMs <= 0) return null;
+
+  const previousMs = new Map(previous.projects.map((entry) => [entry.title, entry.ms]));
+  const currentMs = new Map(current.projects.map((entry) => [entry.title, entry.ms]));
+  return {
+    shiftOf(title) {
+      if (!previousMs.has(title)) return null;
+      return (
+        displayedShare(currentMs.get(title) || 0, current.totalMs) -
+        displayedShare(previousMs.get(title), previous.totalMs)
+      );
+    },
+  };
+}
+
+/** A share shift cell: `+N pp`, `−N pp` (true minus sign), `±0 pp`, or `new`. */
+function formatShareShift(shift) {
+  if (shift === null) return 'new';
+  if (shift === 0) return '±0 pp';
+  return `${shift > 0 ? '+' : '\u2212'}${Math.abs(shift)} pp`;
+}
+
 /** Rounds a magnitude half away from zero, so -12.5 and +12.5 both move outward. */
 function roundHalfAwayFromZero(value, decimals) {
   const scale = 10 ** decimals;
@@ -610,18 +650,18 @@ function rowTable(labelHeading, rows, settings, eol = '\n') {
   return [header, ...body].join(eol);
 }
 
-function projectTable(projects, totalMs, settings, eol = '\n') {
+function projectTable(projects, totalMs, settings, shareShift, eol = '\n') {
   const showShare = settings.showShare !== false;
-  const header = showShare
-    ? `| Project | Hours | Share |${eol}| :--- | ---: | ---: |`
-    : `| Project | Hours |${eol}| :--- | ---: |`;
+  // A shift is never shown without the shares it compares.
+  const showShift = showShare && Boolean(shareShift);
+  let header = `| Project | Hours |${eol}| :--- | ---: |`;
+  if (showShift) header = `| Project | Hours | Share | Δ share |${eol}| :--- | ---: | ---: | ---: |`;
+  else if (showShare) header = `| Project | Hours | Share |${eol}| :--- | ---: | ---: |`;
 
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
-    if (showShare) {
-      const share = totalMs > 0 ? Math.round((entry.ms / totalMs) * 100) : 0;
-      cells.push(` ${share}% |`);
-    }
+    if (showShare) cells.push(` ${displayedShare(entry.ms, totalMs)}% |`);
+    if (showShift) cells.push(` ${formatShareShift(shareShift.shiftOf(entry.title))} |`);
     return cells.join('');
   });
 
@@ -629,7 +669,7 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, activity, change, periodDays, settings, moment, now, eol = '\n' }) {
+function renderBody({ period, totals, activity, change, shareShift, periodDays, settings, moment, now, eol = '\n' }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -676,7 +716,8 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
   // rendered for its activity details has none to show.
   if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
   if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
-    chunks.push(projectTable(totals.projects, totals.totalMs, settings, eol));
+    const shift = sectionEnabled(period, sections, 'shareShift') ? shareShift : null;
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, shift, eol));
   }
   if (sectionEnabled(period, sections, 'byWeek')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
@@ -728,6 +769,13 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     totals,
     activity: periodActivity(snapshot && snapshot.activity, recognition.days),
     change: periodChange({
+      period: recognition.period,
+      days: (snapshot && snapshot.days) || {},
+      periodDays: recognition.days,
+      moment: context.moment,
+      now: context.now,
+    }),
+    shareShift: periodShareShift({
       period: recognition.period,
       days: (snapshot && snapshot.days) || {},
       periodDays: recognition.days,

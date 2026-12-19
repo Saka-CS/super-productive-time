@@ -196,6 +196,7 @@ test('every applicable section can be switched off independently', async () => {
     tasksDone: /Tasks done:/,
     change: /\*\*vs /,
     byProject: /\| Project \|/,
+    shareShift: /Δ share/,
     byWeek: /\| Week \|/,
     byMonth: /\| Month \|/,
   };
@@ -264,6 +265,7 @@ test('sections belonging to another period are never offered and never render', 
     'tasksDone',
     'change',
     'byProject',
+    'shareShift',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
     'total',
@@ -273,6 +275,7 @@ test('sections belonging to another period are never offered and never render', 
     'tasksDone',
     'change',
     'byProject',
+    'shareShift',
     'byWeek',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
@@ -283,6 +286,7 @@ test('sections belonging to another period are never offered and never render', 
     'tasksDone',
     'change',
     'byProject',
+    'shareShift',
     'byMonth',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
@@ -292,6 +296,7 @@ test('sections belonging to another period are never offered and never render', 
     'focusSessions',
     'tasksDone',
     'byProject',
+    'shareShift',
     'byMonth',
   ]);
   assert.deepEqual(engine.applicableSections('hourly'), []);
@@ -377,6 +382,7 @@ test('partial and legacy settings files merge over the defaults', () => {
     tasksDone: false,
     change: false,
     byProject: false,
+    shareShift: false,
     byWeek: false,
     byMonth: false,
   });
