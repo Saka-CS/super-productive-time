@@ -24,6 +24,9 @@ record, not an event: a task completed, reopened and completed again is still on
 task marked won't-do is not one, and a parent and its sub-tasks are each one if each was
 completed. Deleted tasks are gone, so tasks done is a lower bound.
 
+**Task created** — A task record, counted once on the local day it was created, including won't-do
+tasks and sub-tasks. Deleted tasks are gone, so tasks created is a lower bound, like tasks done.
+
 **Activity day** — A day with tracked hours, at least one focus session, or at least one task done.
 
 **Leaf task** — A work item with no sub-items. Only leaves are counted, because a parent's
@@ -55,6 +58,9 @@ never a note title; in an Arabic calendar the monthly note is still `٢٠٢٦-١
 is numbered first in a year, come from the calendar's convention; both are read from that one
 convention rather than chosen per note.
 
+**Weekend** — The weekdays Calendar Plus marks as weekend days, whichever they are. Never assumed
+to be Saturday and Sunday.
+
 ## Rendered output
 
 **Hours block** — The region of a periodic note holding that period's tracked hours. It is
@@ -73,6 +79,13 @@ not part of the vault's notes.
 phone gets the hours snapshot, and most methods need it turned on per device.
 
 **Period total** — The sum of tracked hours inside one period.
+
+**Weekend share** — The fraction of a period total tracked on weekend days.
+
+**Project share** — One project's fraction of a period total.
+
+**Share shift** — The change in a project's share between a period and the previous period,
+compared over matching windows and stated in percentage points. Never "mix delta" or "drift".
 
 **Renderable activity** — What a period has to show: tracked hours, or a positive focus-session or
 tasks-done count for a detail that period displays. A period without renderable activity gets no

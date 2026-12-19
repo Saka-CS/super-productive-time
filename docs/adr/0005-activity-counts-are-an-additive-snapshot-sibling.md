@@ -1,8 +1,12 @@
 # 0005 — Activity counts are an additive snapshot sibling, and rendering needs renderable activity
 
-Status: accepted
+Status: accepted, amended by ADR-0008
 Date: 2026-12-18
 Amends: ADR-0002
+
+> **Amended by [ADR-0008](0008-tasks-created-rides-on-tasks-done.md):** each `activity` day
+> carries a third count, `tasksCreated`, after `tasksDone`. The "both keys" wording below is
+> superseded; everything else still holds.
 
 ## Context
 
