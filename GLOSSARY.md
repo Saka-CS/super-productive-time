@@ -41,7 +41,11 @@ quarterly, yearly. Use "period", not "periodicity" or "interval".
 lives in that period's configured folder *and* its title parses as that period's key.
 
 **Period key** — The name that identifies a period: `2026-12-13`, `2026-W51`, `2026-12`,
-`2026-Q4`, `2026`. A key is unambiguous only together with its period.
+`2026-Q4`, `2026`. A key is unambiguous only together with its period. It is written in the
+calendar's own digits, so in an Arabic calendar the weekly key is `٢٠٢٦-W٥١`.
+
+**Day key** — The name that identifies one calendar day, `2026-12-13`, always written in Western
+digits whatever the calendar's language. Unlike a period key, it is never shown as a note title.
 
 **Work week** — The seven-day span a weekly period covers. Which day starts it, and which week
 is numbered first in a year, come from the calendar's convention; both are read from that one

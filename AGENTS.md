@@ -10,7 +10,7 @@
 
 ### Issue tracker
 
-Issues and specs live as markdown files under `.scratch/<feature-slug>/` in this repo. See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues in `Saka-CS/super-productive-time` (`gh` CLI); a spec is a parent issue with its tickets as sub-issues. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -19,3 +19,9 @@ Five canonical roles mapped 1:1 to their own names (`needs-triage`, `needs-info`
 ### Domain docs
 
 Single-context. See `docs/agents/domain.md`.
+
+## Release status: unpublished (no compatibility burden)
+
+- **This plugin has not been published.** There are no users, so there is no installed base to protect.
+- **Never weigh existing notes or data when considering a breaking change.** Do not add migrations, compatibility shims, legacy-key handling or "leave old blocks byte-identical" rules for the sake of notes, snapshots or settings that already exist. Choose the design that is right on its own; the owner's vault and snapshot are rebuilt or fixed by hand.
+- This rule does not relax **Vault safety** above: never write to a real vault.
