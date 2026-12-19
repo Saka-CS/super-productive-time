@@ -16,6 +16,11 @@ still load, and is never shown.)
 today while the period is in progress, every day once its last day has arrived, and none before it
 starts. Elapsed days are the denominator of tracked days and of period comparisons.
 
+**Matching window** — The days a period and the previous period are compared over: a completed
+period against the full previous period, a partial one over its first K elapsed days against the
+previous period's first K days, K capped at the previous period's length. Never "comparison
+window".
+
 **Focus session** — One completed focus-timer session, counted on the day it belongs to. Only the
 number of sessions matters, not their length.
 
@@ -58,8 +63,9 @@ never a note title; in an Arabic calendar the monthly note is still `٢٠٢٦-١
 is numbered first in a year, come from the calendar's convention; both are read from that one
 convention rather than chosen per note.
 
-**Weekend** — The weekdays Calendar Plus marks as weekend days, whichever they are. Never assumed
-to be Saturday and Sunday.
+**Weekend** — The weekdays Calendar Plus marks as weekend days, whichever they are. When Calendar
+Plus has no usable weekend setting, Calendar Plus's own default (Saturday and Sunday) applies; this
+plugin never chooses a weekend of its own.
 
 ## Rendered output
 
@@ -83,6 +89,9 @@ phone gets the hours snapshot, and most methods need it turned on per device.
 **Weekend share** — The fraction of a period total tracked on weekend days.
 
 **Project share** — One project's fraction of a period total.
+
+**By weekday** — A period's tracked hours totalled per weekday, in work-week order. Totals, never
+averages per occurrence of the weekday.
 
 **Share shift** — A project's displayed project share minus its share in the previous period's
 matching window, stated in percentage points. Never "mix delta" or "drift".

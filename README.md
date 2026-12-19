@@ -174,9 +174,8 @@ section toggles that period's shape can carry:
 | Yearly notes | on | on | off | off | off | off | off | — | on | off | — | on | off |
 
 `on` and `off` are the defaults; `—` means the period cannot carry that section.
-**Average**, **Weekend share**, **Focus sessions**, **Tasks done**, **Tasks created**, **Change**, **Share shift** and **By weekday** start off for every
-period, so installing an update never rewrites a note by itself, and a missing or
-older stored preference never switches one on. **Tracked days** was labelled "Days
+**Average**, **Weekend share**, **Focus sessions**, **Tasks done**, **Tasks created**, **Change**, **Share shift** and **By weekday** are opt-in: they
+are off for every period until switched on here. **Tracked days** was labelled "Days
 worked" in earlier versions; the stored preference is unchanged, so an existing choice
 carries over.
 
