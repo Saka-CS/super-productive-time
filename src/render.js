@@ -364,10 +364,14 @@ function periodTotals(days, periodDays) {
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
+  weekly: ['total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject'],
+  monthly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek',
+  ],
+  quarterly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth',
+  ],
+  yearly: ['total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -375,7 +379,7 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth'];
+const STRICT_OPT_IN = ['daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth'];
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -520,6 +524,48 @@ function formatChange(change, decimals) {
   return `**${parts.join(' ')}**`;
 }
 
+// Calendar Plus's own default when `weekendDays` is missing or malformed.
+const DEFAULT_WEEKEND_DAYS = [0, 6];
+
+/**
+ * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday), read
+ * from the live Calendar Plus options (ADR-0001). A missing or malformed value
+ * means Calendar Plus's default. `shadeWeekendColumns` is a display preference
+ * and is ignored.
+ */
+function weekendDaysOf(cpOptions) {
+  const value = isPlainObject(cpOptions) ? cpOptions.weekendDays : undefined;
+  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
+  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
+    return DEFAULT_WEEKEND_DAYS.slice();
+  }
+  return [...new Set(value)];
+}
+
+/** The weekday (0 = Sunday) of a `YYYY-MM-DD` day key, independent of locale and week start. */
+function weekdayOf(dayKey) {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/**
+ * Tracked hours (in ms) on weekend days, or null when the weekend is empty or
+ * covers the whole week: a 0% or 100% line would say nothing.
+ */
+function weekendMs(trackedByDay, weekendDays) {
+  if (weekendDays.length === 0 || weekendDays.length >= 7) return null;
+  let total = 0;
+  for (const [day, dayMs] of trackedByDay) {
+    if (weekendDays.includes(weekdayOf(day))) total += dayMs;
+  }
+  return total;
+}
+
+/** A share of the period total as a whole percent, rounded like by-project shares. */
+function sharePercent(ms, totalMs) {
+  return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
+}
+
 function dayRangeMs(trackedByDay, start, end) {
   let rangeMs = 0;
   const cursor = start.clone();
@@ -596,8 +642,7 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
   const rows = projects.map((entry) => {
     const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
     if (showShare) {
-      const share = totalMs > 0 ? Math.round((entry.ms / totalMs) * 100) : 0;
-      cells.push(` ${share}% |`);
+      cells.push(` ${sharePercent(entry.ms, totalMs)}% |`);
     }
     return cells.join('');
   });
@@ -606,7 +651,18 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, activity, change, periodDays, settings, moment, now, eol = '\n' }) {
+function renderBody({
+  period,
+  totals,
+  activity,
+  change,
+  weekendDays,
+  periodDays,
+  settings,
+  moment,
+  now,
+  eol = '\n',
+}) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -626,6 +682,12 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
   }
   if (sectionEnabled(period, sections, 'average') && totals.trackedDays > 0) {
     primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
+  }
+  if (sectionEnabled(period, sections, 'weekendShare') && totals.totalMs > 0) {
+    const ms = weekendMs(totals.trackedByDay, weekendDays);
+    if (ms !== null) {
+      primary.push(`**Weekend: ${formatHours(ms, decimals)} (${sharePercent(ms, totals.totalMs)}%)**`);
+    }
   }
   const secondary = [];
   if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
@@ -693,7 +755,12 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
   );
 }
 
-/** The canonical marker-delimited block for a recognition + snapshot. */
+/**
+ * The canonical marker-delimited block for a recognition + snapshot.
+ *
+ * `context.calendarPlus` is the live Calendar Plus options, read by the caller
+ * on every operation; the weekend comes from it and is never cached.
+ */
 function renderBlock(recognition, snapshot, settings, context = {}) {
   const eol = context.eol || '\n';
   const totals = periodTotals(
@@ -711,6 +778,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       moment: context.moment,
       now: context.now,
     }),
+    weekendDays: weekendDaysOf(context.calendarPlus),
     periodDays: recognition.days,
     settings,
     moment: context.moment,

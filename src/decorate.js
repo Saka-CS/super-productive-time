@@ -174,6 +174,7 @@ async function decorateNote(env, path, action, prepared = null) {
     const block = renderBlock(recognition, read.snapshot, settings, {
       moment: env.moment,
       now: env.now(),
+      calendarPlus: env.calendarPlus(),
       eol: detectEol(content),
     });
     // The outer read decides whether a write is needed at all; a current note
@@ -201,6 +202,7 @@ async function decorateNote(env, path, action, prepared = null) {
           renderBlock(recognition, read.snapshot, settings, {
             moment: env.moment,
             now: env.now(),
+            calendarPlus: env.calendarPlus(),
             eol: detectEol(latestContent),
           }),
       });

@@ -418,9 +418,10 @@ function contentForCreate({
   format,
   moment,
   now,
+  calendarPlus,
 }) {
   if (mode !== 'template') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
     return `${block}\n`;
   }
 
@@ -433,12 +434,12 @@ function contentForCreate({
     now,
   );
   if (resolved.trim() === '') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
     return `${block}\n`;
   }
 
   const eol = detectEol(templateContents);
-  const block = renderBlock(recognition, snapshot, settings, { moment, now, eol });
+  const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -550,6 +551,7 @@ async function executeBackfill(env, selection) {
               format: options.format,
               moment: env.moment,
               now,
+              calendarPlus: cpOptions,
             });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
@@ -576,6 +578,7 @@ async function executeBackfill(env, selection) {
           const block = renderBlock(recognition, snapshot, settings, {
             moment: env.moment,
             now: env.now(),
+            calendarPlus: cpOptions,
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
@@ -598,6 +601,7 @@ async function executeBackfill(env, selection) {
                 renderBlock(recognition, snapshot, settings, {
                   moment: env.moment,
                   now: env.now(),
+                  calendarPlus: cpOptions,
                   eol: detectEol(latestContent),
                 }),
             });

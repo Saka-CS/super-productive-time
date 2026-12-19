@@ -28,6 +28,7 @@ function periodDefaults(overrides = {}) {
       // exception to the glossary: renaming it would orphan saved settings.
       daysWorked: false,
       average: false,
+      weekendShare: false,
       focusSessions: false,
       tasksDone: false,
       change: false,
