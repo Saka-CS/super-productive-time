@@ -520,7 +520,10 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         }).`,
       );
     } else if (backups.reason === 'no-filesystem') {
-      paragraph('Backups: not available on this device; rendering uses the snapshot in the vault.');
+      paragraph(
+        'Backups: not available on this device; rendering uses the snapshot that sync delivers ' +
+          "to the plugin's folder.",
+      );
     } else if (backups.directory) {
       paragraph(
         `Backups: ${backups.directory} could not be used ` +

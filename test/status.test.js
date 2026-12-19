@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const { createEngine } = require('../src/engine.js');
 const { createDefaultSettings } = require('../src/settings.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
+const { snapshotUnavailableText } = require('../src/diagnosis.js');
 
 const NOW = '2026-12-20T10:00:00+03:00';
 // Wherever the environment's snapshot file says it lives is what status shows.
@@ -217,6 +218,34 @@ test('an unreadable snapshot is reported without counting any days', async () =>
   assert.equal(status.available, false);
   assert.equal(status.reason, 'invalid-snapshot');
   assert.equal(status.trackedDays, 0);
+});
+
+test('the no-snapshot row tells a phone to turn on plugin-folder sync as well as desktop refresh', async () => {
+  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null });
+  const status = await createEngine(env).status();
+
+  assert.deepEqual(snapshotUnavailableText(status.reason), {
+    cause: 'no snapshot has been written yet',
+    hint:
+      'Refresh a periodic note on desktop to create a snapshot; on mobile, turn on ' +
+      'plugin-folder sync for this device.',
+  });
+});
+
+test('the unreadable-snapshot row tells a phone to turn on plugin-folder sync as well as desktop rebuild', async () => {
+  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null, snapshot: '{ not json' });
+  const status = await createEngine(env).status();
+  const unreadable =
+    'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
+    'for this device and wait for sync.';
+
+  assert.equal(snapshotUnavailableText(status.reason).hint, unreadable);
+  assert.equal(snapshotUnavailableText('snapshot-unreadable').hint, unreadable);
+  assert.equal(
+    snapshotUnavailableText('some-future-reason').hint,
+    'Refresh a periodic note on desktop, or on mobile turn on plugin-folder sync for this ' +
+      'device and wait for sync.',
+  );
 });
 
 test('status reads Calendar Plus, settings and the snapshot afresh on every call', async () => {

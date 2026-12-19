@@ -362,7 +362,8 @@ test('execution that loses the snapshot says how to make it available again', as
   assert.equal(
     result.notice,
     'Super Productive Time: no hours snapshot is available; nothing was written. ' +
-      'Refresh on desktop or wait for sync, then try again.',
+      'Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, ' +
+      'then try again.',
   );
   assert.deepEqual(writes, []);
 });

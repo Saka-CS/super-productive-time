@@ -1452,7 +1452,8 @@ async function scenarioJ(runRoot) {
     assert.ok(
       text.includes(
         'Snapshot age: not available (no snapshot has been written yet). ' +
-          'Refresh a periodic note on desktop to create a snapshot.',
+          'Refresh a periodic note on desktop to create a snapshot; on mobile, turn on ' +
+          'plugin-folder sync for this device.',
       ),
     );
     assert.equal(text[text.indexOf('Tracked days: 0') + 1], 'Activity days: 0');
@@ -1464,7 +1465,8 @@ async function scenarioJ(runRoot) {
     assert.ok(
       text.includes(
         'Snapshot age: not available (the snapshot file could not be read). ' +
-          'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+          'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder ' +
+          'sync for this device and wait for sync.',
       ),
     );
   });
@@ -1593,7 +1595,10 @@ async function scenarioJ(runRoot) {
   await check('on mobile the backup row stays as specified', async () => {
     const text = await panelText(mobile.plugin.settingTabs[0]);
     assert.ok(
-      text.includes('Backups: not available on this device; rendering uses the snapshot in the vault.'),
+      text.includes(
+        'Backups: not available on this device; rendering uses the snapshot that sync delivers ' +
+          "to the plugin's folder.",
+      ),
     );
   });
 }
@@ -2028,7 +2033,8 @@ async function scenarioL(runRoot) {
     assert.equal(
       notices.lastNotice(),
       'Super Productive Time: no hours snapshot is available; nothing was written. ' +
-        'Refresh on desktop or wait for sync, then try again.',
+        'Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, ' +
+          'then try again.',
     );
     assert.equal(
       treeHash(notices.vaultRoot, Object.values(FOLDER)),

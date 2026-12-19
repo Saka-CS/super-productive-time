@@ -201,8 +201,13 @@ test('the README documents every command the adapter registers', () => {
 
   for (const claim of [
     'Calendar Plus',
-    '.obsidian/plugins',
-    'super-productive-time/snapshot.json',
+    '.obsidian/plugins/super-productive-time/snapshot.json',
+    'Installed community plugins',
+    'Remotely Save',
+    'iCloud',
+    'Syncthing',
+    'config folder',
+    'uninstall',
     '<!-- sp-hours:start -->',
     '<!-- sp-hours:end -->',
     'mobile',
@@ -215,4 +220,12 @@ test('the README documents every command the adapter registers', () => {
       `README must mention "${claim}"`,
     );
   }
+
+  // The snapshot is plugin data, never a vault file: every mention of
+  // `super-productive-time/snapshot.json` must sit under a plugins folder.
+  for (const match of readme.matchAll(/super-productive-time\/snapshot\.json/g)) {
+    const before = readme.slice(Math.max(0, match.index - 'plugins/'.length), match.index);
+    assert.equal(before, 'plugins/', 'README must not describe the snapshot as a vault path');
+  }
+  assert.match(readme, /^## Sync/m, 'README must have a sync section');
 });

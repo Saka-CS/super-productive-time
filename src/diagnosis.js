@@ -129,21 +129,29 @@ const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 const SNAPSHOT_UNAVAILABLE = {
   'no-snapshot': {
     cause: 'no snapshot has been written yet',
-    hint: 'Refresh a periodic note on desktop to create a snapshot.',
+    hint:
+      'Refresh a periodic note on desktop to create a snapshot; on mobile, turn on ' +
+      'plugin-folder sync for this device.',
   },
   'invalid-snapshot': {
     cause: 'the snapshot file could not be read',
-    hint: 'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+    hint:
+      'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
+      'for this device and wait for sync.',
   },
   'snapshot-unreadable': {
     cause: 'the snapshot file could not be read',
-    hint: 'Refresh a periodic note on desktop to rebuild it; on mobile, wait for sync.',
+    hint:
+      'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
+      'for this device and wait for sync.',
   },
 };
 
 const SNAPSHOT_UNAVAILABLE_FALLBACK = {
   cause: 'the snapshot is unavailable',
-  hint: 'Refresh a periodic note on desktop or wait for sync on mobile.',
+  hint:
+    'Refresh a periodic note on desktop, or on mobile turn on plugin-folder sync for this ' +
+    'device and wait for sync.',
 };
 
 /**
@@ -380,7 +388,9 @@ const NOTHING_SELECTED = {
 
 const NO_BACKFILL_SNAPSHOT = {
   cause: 'no hours snapshot is available; nothing was written',
-  hint: 'Refresh on desktop or wait for sync, then try again.',
+  hint:
+    'Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, ' +
+    'then try again.',
 };
 
 /** Appended to a backfill result that kept some notes unwritten. */

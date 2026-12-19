@@ -12,13 +12,16 @@ is the bridge between them, and it keeps the two sides strictly apart:
 | Super Productivity | Obsidian |
 | --- | --- |
 | Records hours per task, per day, per project | Holds the periodic notes a person actually reads |
-| Writes an automatic backup every few minutes | Syncs the vault, including the derived hours snapshot |
+| Writes an automatic backup every few minutes | Syncs the vault, and the derived hours snapshot in the plugin folder if plugin-folder sync is on |
 | Is never modified by this plugin | Is only ever changed inside the hours block, or by creating a periodic note during a backfill |
 
 The plugin does not talk to Super Productivity while it runs. On desktop it reads the
 newest backup in the backups folder, derives a small **hours snapshot** and writes it
-into the vault at `super-productive-time/snapshot.json`. Every rendering — desktop or
-phone — reads only that snapshot. On a phone the snapshot is whatever sync delivered.
+as `snapshot.json` in the plugin's own folder, usually
+`.obsidian/plugins/super-productive-time/snapshot.json`. It is plugin data, not a note: it never appears in the
+file explorer or search. Every rendering — desktop or phone — reads only that snapshot.
+On a phone the snapshot is whatever sync delivered into the plugin folder; see
+[Sync](#sync).
 
 Period configuration is not duplicated here: folders, filename formats, templates and
 which periods are active all come from **Calendar Plus**, read live on every
@@ -60,9 +63,10 @@ note, refresh one, or run a backfill.
 3. Optionally point this plugin at a specific Super Productivity backups directory in
    **Backups directory**, or press **Detect** and let it find one. Leaving the field
    empty means "detect automatically".
-4. The snapshot lives at `super-productive-time/snapshot.json` inside the vault. It has
-   no setting and is created when the plugin loads on desktop; a render or backfill
-   rebuilds it from the newest backup.
+4. The snapshot lives in the plugin's own folder, usually
+   `.obsidian/plugins/super-productive-time/snapshot.json`. It has no setting and is created when
+   the plugin loads on desktop; a render or backfill rebuilds it from the newest backup.
+5. To render on a phone, turn on plugin-folder sync for every device; see [Sync](#sync).
 
 A period whose folder is empty, that is disabled in Calendar Plus, or that is switched
 off in this plugin is skipped and reported. The plugin deliberately does not adopt
@@ -282,8 +286,14 @@ skipped 2 notes with no tracked hours or enabled details.`
 
 ## The hours snapshot
 
-`super-productive-time/snapshot.json` is pretty-printed JSON with a fixed key order
-and a trailing newline:
+The snapshot is a separate `snapshot.json` in the folder the running plugin was loaded
+from, so it follows each device's config folder: usually
+`.obsidian/plugins/super-productive-time/snapshot.json`, or `.obsidian-mobile/plugins/...` on a device
+that uses another config folder. The status panel shows the resolved path. It is never
+stored in the plugin's `data.json`, so saving settings on a phone can never carry an old
+snapshot back to the desktop.
+
+It is pretty-printed JSON with a fixed key order and a trailing newline:
 
 ```json
 {
@@ -308,7 +318,7 @@ and a trailing newline:
   is treated as unavailable, not zero, so Focus and Tasks done lines are omitted and a
   zero-hour period has nothing to show. The next desktop rebuild adds `activity`; the
   old file is never migrated in place.
-- Only per-day counts enter the vault, never task records or session lengths.
+- Only per-day counts enter the snapshot, never task records or session lengths.
 
 ## Backfill
 
@@ -349,8 +359,8 @@ An empty or stopped backfill always says why and what to do next:
 - Nothing selected: `Super Productive Time: nothing was selected; no notes were
   written. Select at least one period and try again.`
 - Snapshot lost between planning and writing: `Super Productive Time: no hours snapshot
-  is available; nothing was written. Refresh on desktop or wait for sync, then try
-  again.`
+  is available; nothing was written. Refresh on desktop, or turn on plugin-folder sync
+  on this device and wait for sync, then try again.`
 - Some notes failed: the result keeps the honest counts and adds `Run the backfill
   again to retry failed notes.`, e.g. `Super Productive Time: backfill created 6 notes,
   modified 2 notes, skipped 0 notes (snapshot just now); 1 note could not be written.
@@ -361,7 +371,7 @@ An empty or stopped backfill always says why and what to do next:
 The plugin is enabled on mobile and behaves conservatively:
 
 - It never reads Super Productivity backups there, because a phone cannot reach that
-  folder. Rendering uses the snapshot the vault sync delivered.
+  folder. Rendering uses the snapshot that sync delivered into the plugin folder.
 - A new periodic note with no snapshot has nothing to show, so nothing is added and
   the Notice says `Super Productive Time: 2026-12-14 has no tracked hours or enabled
   details; nothing was added.` With a synced snapshot it shows the numbers and the
@@ -372,9 +382,42 @@ The plugin is enabled on mobile and behaves conservatively:
   notes as skipped, not failed.
 - A note that already contains markers is never rewritten when it is created — this is
   what stops a stale phone from overwriting fresher numbers that arrived by sync.
-- The settings status panel explains the same recovery path: refresh a periodic note on
-  desktop to create or rebuild the snapshot, or wait for sync on mobile.
+- The settings status panel explains the recovery path: refresh a periodic note on
+  desktop to create or rebuild the snapshot, and on mobile turn on plugin-folder sync
+  for this device (see [Sync](#sync)) and wait for sync. Its backups row says `Backups:
+  not available on this device; rendering uses the snapshot that sync delivers to the
+  plugin's folder.`
 - **Detect** is hidden, since detection needs a filesystem.
+
+## Sync
+
+Desktop builds the snapshot; a phone only reads it. A phone therefore renders hours only
+if your sync method carries the plugin folder (`<config folder>/plugins/super-productive-time/`)
+to it. Without it, the phone reports that no snapshot is available instead of showing
+wrong numbers. The setting depends on the sync method:
+
+- **Obsidian Sync:** open **Settings → Sync → Vault configuration sync** and turn on
+  **Installed community plugins** on *every* device, phone included. Sync settings are
+  per device and this toggle is off by default. After the first sync, restart Obsidian
+  on the phone (a force-quit may be needed) so the plugin picks it up.
+- **Remotely Save:** the config folder (normally `.obsidian`) is skipped by default, so
+  the snapshot never reaches the phone. Opt in by turning on Remotely Save's
+  config-folder sync setting (syncing the config dir) on each device. Remotely Save
+  marks this experimental.
+- **iCloud, Syncthing, git and other folder-level tools:** they carry the whole vault
+  folder, including the config folder, so the snapshot syncs by default. Excluding
+  `.obsidian`, `.obsidian/plugins` or this plugin's folder (a `.gitignore` entry, a
+  `.stignore` pattern) also excludes the snapshot.
+
+Further points:
+
+- **Devices with different config folders don't share a snapshot.** A device that uses
+  another config folder (for example `.obsidian-mobile` for separate mobile settings)
+  reads `snapshot.json` from its own plugin folder, so the desktop's snapshot never
+  reaches it.
+- **Uninstalling deletes the snapshot** together with the plugin folder. Updating the
+  plugin keeps it. After a reinstall, the desktop rebuilds it on load; a phone has none
+  until sync delivers a new one.
 
 ## Troubleshooting
 
@@ -465,9 +508,9 @@ and a repair instruction. Every case leaves the note byte-identical.
 
 ### Backups, snapshots and Detect
 
-The plugin renders only from the hours snapshot in the vault. On desktop it rebuilds
-that snapshot from the newest readable Super Productivity backup; on mobile it waits
-for sync. A failure here is reported but never deletes a snapshot that already exists.
+The plugin renders only from the hours snapshot in its plugin folder. On desktop it
+rebuilds that snapshot from the newest readable Super Productivity backup; on mobile it
+waits for sync. A failure here is reported but never deletes a snapshot that already exists.
 
 - **Detect finds nothing.** `Super Productive Time: no Super Productivity backups were
   found (no Super Productivity backups were found in the known locations). Check the
@@ -483,11 +526,15 @@ for sync. A failure here is reported but never deletes a snapshot that already e
   When no backups are found at all it says `Use Detect or enter the backup folder in
   Super Productive Time settings.`
 - **The snapshot is missing or unreadable.** The status panel says `Refresh a periodic
-  note on desktop to create a snapshot` or `Refresh a periodic note on desktop to
-  rebuild it; on mobile, wait for sync.` The next desktop render rebuilds from the
-  newest readable backup; a corrupt newest backup falls back to the one before it.
+  note on desktop to create a snapshot; on mobile, turn on plugin-folder sync for this
+  device.` or `Refresh a periodic note on desktop to rebuild it; on mobile, turn on
+  plugin-folder sync for this device and wait for sync.` The next desktop render
+  rebuilds from the newest readable backup; a corrupt newest backup falls back to the
+  one before it. A phone that never has a snapshot is almost always a sync setting;
+  see [Sync](#sync).
 - Manually setting the folder wins over detection. A wrong manual path is reported and
-  never breaks rendering, because the snapshot already in the vault keeps being used.
+  never breaks rendering, because the snapshot already in the plugin folder keeps being
+  used.
   Any `.json` file in the folder counts, and the newest one by file time is read.
 
 ### Weeks look shifted
@@ -533,9 +580,9 @@ XDG and snap paths have been exercised on a real machine.
 - Existing-note writes go through Obsidian's atomic process operation. A note that
   changes during a refresh is not overwritten; the refresh is skipped and reported as
   changed during the write.
-- The only file this plugin writes outside periodic notes is
-  `super-productive-time/snapshot.json`, which lives inside the vault so any sync
-  mechanism carries it.
+- The only file this plugin writes outside periodic notes is `snapshot.json` in its
+  own plugin folder (usually `.obsidian/plugins/super-productive-time/snapshot.json`). It never
+  writes a file among your notes for its own data.
 - It never modifies Calendar Plus' configuration, Super Productivity's data, or any
   note outside the configured periodic-note folders.
 - Every failure — missing dependency, unconfigured period, unreadable backup, stale
