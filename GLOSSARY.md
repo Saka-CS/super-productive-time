@@ -84,8 +84,8 @@ phone gets the hours snapshot, and most methods need it turned on per device.
 
 **Project share** — One project's fraction of a period total.
 
-**Share shift** — The change in a project's share between a period and the previous period,
-compared over matching windows and stated in percentage points. Never "mix delta" or "drift".
+**Share shift** — A project's displayed project share minus its share in the previous period's
+matching window, stated in percentage points. Never "mix delta" or "drift".
 
 **Renderable activity** — What a period has to show: tracked hours, or a positive focus-session or
 tasks-done count for a detail that period displays. A period without renderable activity gets no

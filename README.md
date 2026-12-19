@@ -294,16 +294,19 @@ against the previous period, in percentage points:
 | Inbox | 2.00 h | 25% | ±0 pp |
 ```
 
-- It compares the same windows as **Change**: a completed period against the full
-  previous period, a partial one over its first K days against the previous period's
-  first K days. Yearly notes are included, compared with the previous year, even
-  though Change is not offered there.
-- Each value is the project's whole-percent share in the current window minus its
-  whole-percent share in the previous window, shown as `+N pp`, `−N pp` or `±0 pp`. A
-  project with no hours in the previous window shows `new`. Projects that dropped to
-  zero get no row.
+- Each value is the project's whole-percent share as shown in the **Share** column
+  minus its whole-percent share in the previous period's matching window, shown as
+  `+N pp`, `−N pp` or `±0 pp`, so it is always the difference of the share you see
+  and the previous one. A project with no hours in the previous window shows `new`.
+  Projects that dropped to zero get no row.
+- The previous window is the one **Change** uses: the full previous period for a
+  completed period, and for a partial one the previous period's first K days, K being
+  the elapsed days capped at the previous period's length. On 30 March, against a
+  28-day February, the shares shown for March to date are compared with February
+  1–28. Yearly notes are included, compared with the previous year, even though Change
+  is not offered there.
 - The column is left out when **Share** is off, when the period has not started, when
-  either window has no tracked hours, and in periods with no tracked hours.
+  the previous window has no tracked hours, and in periods with no tracked hours.
 
 ### Periods with no tracked hours
 

@@ -534,26 +534,28 @@ function periodChange({ period, days, periodDays, moment, now }) {
 
 /**
  * Each project's share shift against the previous period, keyed by title, or
- * null when the column is left out: no honest matching windows, or either
- * window without tracked hours. Shares are taken over the matching windows
- * and rounded before subtracting, so a shift is the difference of two
- * displayed shares. A project absent from the previous window maps to null
- * (`new`). Yearly periods are included, unlike change.
+ * null when the column is left out: no honest matching windows, or no tracked
+ * hours in the displayed period or in the previous matching window. The
+ * current share is the displayed one (the by-project table's Share, over the
+ * period's `totals`); the previous share is taken over the previous matching
+ * window. Both are rounded before subtracting, so a shift is always the
+ * difference of the share shown and the previous window's share. A project
+ * absent from the previous window maps to null (`new`). Yearly periods are
+ * included, unlike change.
  */
-function periodShareShift({ period, days, periodDays, moment, now }) {
+function periodShareShift({ period, days, totals, periodDays, moment, now }) {
   const windows = comparisonWindows({ period, periodDays, moment, now });
   if (!windows) return null;
-  const current = periodTotals(days, windows.current);
   const previous = periodTotals(days, windows.previous);
-  if (current.totalMs <= 0 || previous.totalMs <= 0) return null;
+  if (totals.totalMs <= 0 || previous.totalMs <= 0) return null;
 
   const previousMs = new Map(previous.projects.map((entry) => [entry.title, entry.ms]));
-  const currentMs = new Map(current.projects.map((entry) => [entry.title, entry.ms]));
+  const currentMs = new Map(totals.projects.map((entry) => [entry.title, entry.ms]));
   return {
     shiftOf(title) {
       if (!previousMs.has(title)) return null;
       return (
-        sharePercent(currentMs.get(title) || 0, current.totalMs) -
+        sharePercent(currentMs.get(title) || 0, totals.totalMs) -
         sharePercent(previousMs.get(title), previous.totalMs)
       );
     },
@@ -893,6 +895,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
     shareShift: periodShareShift({
       period: recognition.period,
       days: (snapshot && snapshot.days) || {},
+      totals,
       periodDays: recognition.days,
       moment: context.moment,
       now: context.now,
