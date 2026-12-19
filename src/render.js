@@ -402,24 +402,31 @@ function dayCountSuffix({ windowLength, periodLength }) {
 }
 
 /**
- * Everything period-specific about the change item, one descriptor per period
- * that has one: the moment unit stepped back to find the prior period, its
- * label (from the prior period's first day) and its partial-period suffix.
- * Daily and yearly have no change item.
+ * The moment unit stepped back to find the previous period, for every period
+ * that can be compared with the one before it. Daily notes have none.
+ */
+const COMPARISON_UNITS = {
+  weekly: 'week',
+  monthly: 'month',
+  quarterly: 'quarter',
+  yearly: 'year',
+};
+
+/**
+ * Everything period-specific about the change item's wording, one descriptor
+ * per period that has one: its label (from the prior period's first day) and
+ * its partial-period suffix. Daily and yearly have no change item.
  */
 const CHANGE_PERIODS = {
   weekly: {
-    unit: 'week',
     label: () => 'vs last week',
     suffix: ({ now }) => `As of ${now.format('dddd')}`,
   },
   monthly: {
-    unit: 'month',
     label: (priorStart) => `vs ${priorStart.format('MMM')}`,
     suffix: dayCountSuffix,
   },
   quarterly: {
-    unit: 'quarter',
     label: (priorStart) => `vs Q${priorStart.quarter()}`,
     suffix: dayCountSuffix,
   },
@@ -427,9 +434,8 @@ const CHANGE_PERIODS = {
 
 /** The calendar days of the period immediately before this one, in order. */
 function previousPeriodDays(period, periodDays, moment) {
-  const descriptor = CHANGE_PERIODS[period];
-  if (!descriptor || !moment || periodDays.length === 0) return [];
-  const { unit } = descriptor;
+  const unit = COMPARISON_UNITS[period];
+  if (!unit || !moment || periodDays.length === 0) return [];
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
   // Weeks follow the calendar's own week start, so step back by length.
   const start =
@@ -440,6 +446,31 @@ function previousPeriodDays(period, periodDays, moment) {
     days.push(formatDayKey(cursor));
   }
   return days;
+}
+
+/**
+ * The matching windows for comparing a period with the one before it, or null
+ * when there is no honest comparison (no elapsed days, no previous period).
+ * A completed period compares in full with the full previous period; a
+ * partial one compares its first K elapsed days with the previous period's
+ * first K days, K capped at the previous period's length.
+ */
+function comparisonWindows({ period, periodDays, moment, now }) {
+  if (!now) return null;
+  const prior = previousPeriodDays(period, periodDays, moment);
+  const elapsed = elapsedDays(periodDays, now);
+  if (prior.length === 0 || elapsed === 0) return null;
+
+  const complete = elapsed >= periodDays.length;
+  // K: the comparison window length for a partial period.
+  const windowLength = Math.min(elapsed, prior.length);
+  return {
+    complete,
+    windowLength,
+    current: complete ? periodDays : periodDays.slice(0, windowLength),
+    previous: complete ? prior : prior.slice(0, windowLength),
+    previousStart: prior[0],
+  };
 }
 
 /** Tracked hours (in ms) and tracked days inside one comparison window. */
@@ -458,34 +489,26 @@ function windowStats(days, windowDays) {
 
 /**
  * Average tracked hours per elapsed day against the matching prior window,
- * or null when there is nothing honest to compare. A completed period
- * compares in full; a partial one compares its first K days with the prior
- * period's first K days, K being elapsed days capped at the prior length.
+ * or null when there is nothing honest to compare.
  */
 function periodChange({ period, days, periodDays, moment, now }) {
   const descriptor = CHANGE_PERIODS[period];
-  if (!now || !descriptor) return null;
-  const prior = previousPeriodDays(period, periodDays, moment);
-  const elapsed = elapsedDays(periodDays, now);
-  if (prior.length === 0 || elapsed === 0) return null;
+  if (!descriptor) return null;
+  const windows = comparisonWindows({ period, periodDays, moment, now });
+  if (!windows) return null;
 
-  const complete = elapsed >= periodDays.length;
-  // K: the comparison window length for a partial period.
-  const windowLength = Math.min(elapsed, prior.length);
-  const currentWindow = complete ? periodDays : periodDays.slice(0, windowLength);
-  const priorWindow = complete ? prior : prior.slice(0, windowLength);
-  const current = windowStats(days, currentWindow);
-  const previous = windowStats(days, priorWindow);
+  const current = windowStats(days, windows.current);
+  const previous = windowStats(days, windows.previous);
   if (current.trackedDays === 0 || previous.trackedDays === 0) return null;
 
-  const currentAverage = current.trackedMs / MS_PER_HOUR / currentWindow.length;
-  const priorAverage = previous.trackedMs / MS_PER_HOUR / priorWindow.length;
+  const currentAverage = current.trackedMs / MS_PER_HOUR / windows.current.length;
+  const priorAverage = previous.trackedMs / MS_PER_HOUR / windows.previous.length;
   if (!Number.isFinite(priorAverage) || priorAverage <= 0) return null;
 
-  const label = descriptor.label(moment(prior[0], 'YYYY-MM-DD', true));
-  const suffix = complete
+  const label = descriptor.label(moment(windows.previousStart, 'YYYY-MM-DD', true));
+  const suffix = windows.complete
     ? ''
-    : descriptor.suffix({ now, windowLength, periodLength: periodDays.length });
+    : descriptor.suffix({ now, windowLength: windows.windowLength, periodLength: periodDays.length });
 
   const delta = currentAverage - priorAverage;
   // Unrounded: formatChange rounds it against the delta it displays.
