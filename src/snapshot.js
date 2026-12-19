@@ -79,6 +79,11 @@ async function resolveCapability(env) {
   return { capability: legacy, reason: null };
 }
 
+/** A build result that produced no snapshot. */
+function failedBuild(reason, path) {
+  return { ok: false, reason, snapshot: null, path, ageMs: null };
+}
+
 /**
  * Builds the snapshot from the newest readable backup. With `write:false` the
  * snapshot is built in memory only, so a plan can count accurately without
@@ -90,11 +95,11 @@ async function buildWith(env, capability, { write }) {
   try {
     readable = await readNewestReadable(capability);
   } catch {
-    return { ok: false, reason: 'backups-unreadable', snapshot: null, path: env.snapshotFile.path, ageMs: null };
+    return failedBuild('backups-unreadable', path);
   }
 
   if (!readable) {
-    return { ok: false, reason: 'no-readable-backup', snapshot: null, path: env.snapshotFile.path, ageMs: null };
+    return failedBuild('no-readable-backup', path);
   }
 
   const snapshot = {
@@ -105,16 +110,16 @@ async function buildWith(env, capability, { write }) {
   };
 
   if (write === false) {
-    return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
+    return { ok: true, reason: null, snapshot, path, ageMs: 0 };
   }
 
   try {
     await env.snapshotFile.write(serialize(snapshot));
   } catch {
-    return { ok: false, reason: 'snapshot-write-failed', snapshot: null, path: env.snapshotFile.path, ageMs: null };
+    return failedBuild('snapshot-write-failed', path);
   }
 
-  return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
+  return { ok: true, reason: null, snapshot, path, ageMs: 0 };
 }
 
 /**
@@ -136,22 +141,10 @@ async function prepareSnapshot(env, options = {}) {
     capability = resolved.capability;
     build = capability
       ? await buildWith(env, capability, { write })
-      : {
-          ok: false,
-          reason: resolved.reason || 'no-filesystem',
-          snapshot: null,
-          path: env.snapshotFile.path,
-          ageMs: null,
-        };
+      : failedBuild(resolved.reason || 'no-filesystem', env.snapshotFile.path);
   } catch {
     capability = null;
-    build = {
-      ok: false,
-      reason: 'snapshot-build-failed',
-      snapshot: null,
-      path: env.snapshotFile.path,
-      ageMs: null,
-    };
+    build = failedBuild('snapshot-build-failed', env.snapshotFile.path);
   }
 
   let read;

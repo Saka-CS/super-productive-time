@@ -125,33 +125,32 @@ const DETECTION_FAILURE_HINT =
 /** Every prose value the Detect failure may safely display. */
 const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 
+/** How a phone gets the hours snapshot: sync delivers the plugin's folder. */
+const TURN_ON_PLUGIN_FOLDER_SYNC = 'turn on plugin-folder sync for this device';
+
+/** The row for a snapshot file that exists but cannot be read or parsed. */
+const SNAPSHOT_FILE_UNREADABLE = {
+  cause: 'the snapshot file could not be read',
+  hint:
+    `Refresh a periodic note on desktop to rebuild it; on mobile, ${TURN_ON_PLUGIN_FOLDER_SYNC} ` +
+    'and wait for sync.',
+};
+
 /** Snapshot rows for the settings panel; the mobile half of a hint matters. */
 const SNAPSHOT_UNAVAILABLE = {
   'no-snapshot': {
     cause: 'no snapshot has been written yet',
     hint:
-      'Refresh a periodic note on desktop to create a snapshot; on mobile, turn on ' +
-      'plugin-folder sync for this device.',
+      'Refresh a periodic note on desktop to create a snapshot; on mobile, ' +
+      `${TURN_ON_PLUGIN_FOLDER_SYNC}.`,
   },
-  'invalid-snapshot': {
-    cause: 'the snapshot file could not be read',
-    hint:
-      'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
-      'for this device and wait for sync.',
-  },
-  'snapshot-unreadable': {
-    cause: 'the snapshot file could not be read',
-    hint:
-      'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
-      'for this device and wait for sync.',
-  },
+  'invalid-snapshot': SNAPSHOT_FILE_UNREADABLE,
+  'snapshot-unreadable': SNAPSHOT_FILE_UNREADABLE,
 };
 
 const SNAPSHOT_UNAVAILABLE_FALLBACK = {
   cause: 'the snapshot is unavailable',
-  hint:
-    'Refresh a periodic note on desktop, or on mobile turn on plugin-folder sync for this ' +
-    'device and wait for sync.',
+  hint: `Refresh a periodic note on desktop, or on mobile ${TURN_ON_PLUGIN_FOLDER_SYNC} and wait for sync.`,
 };
 
 /**

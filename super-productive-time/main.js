@@ -1302,33 +1302,32 @@ const DETECTION_FAILURE_HINT =
 /** Every prose value the Detect failure may safely display. */
 const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 
+/** How a phone gets the hours snapshot: sync delivers the plugin's folder. */
+const TURN_ON_PLUGIN_FOLDER_SYNC = 'turn on plugin-folder sync for this device';
+
+/** The row for a snapshot file that exists but cannot be read or parsed. */
+const SNAPSHOT_FILE_UNREADABLE = {
+  cause: 'the snapshot file could not be read',
+  hint:
+    `Refresh a periodic note on desktop to rebuild it; on mobile, ${TURN_ON_PLUGIN_FOLDER_SYNC} ` +
+    'and wait for sync.',
+};
+
 /** Snapshot rows for the settings panel; the mobile half of a hint matters. */
 const SNAPSHOT_UNAVAILABLE = {
   'no-snapshot': {
     cause: 'no snapshot has been written yet',
     hint:
-      'Refresh a periodic note on desktop to create a snapshot; on mobile, turn on ' +
-      'plugin-folder sync for this device.',
+      'Refresh a periodic note on desktop to create a snapshot; on mobile, ' +
+      `${TURN_ON_PLUGIN_FOLDER_SYNC}.`,
   },
-  'invalid-snapshot': {
-    cause: 'the snapshot file could not be read',
-    hint:
-      'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
-      'for this device and wait for sync.',
-  },
-  'snapshot-unreadable': {
-    cause: 'the snapshot file could not be read',
-    hint:
-      'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
-      'for this device and wait for sync.',
-  },
+  'invalid-snapshot': SNAPSHOT_FILE_UNREADABLE,
+  'snapshot-unreadable': SNAPSHOT_FILE_UNREADABLE,
 };
 
 const SNAPSHOT_UNAVAILABLE_FALLBACK = {
   cause: 'the snapshot is unavailable',
-  hint:
-    'Refresh a periodic note on desktop, or on mobile turn on plugin-folder sync for this ' +
-    'device and wait for sync.',
+  hint: `Refresh a periodic note on desktop, or on mobile ${TURN_ON_PLUGIN_FOLDER_SYNC} and wait for sync.`,
 };
 
 /**
@@ -4100,6 +4099,11 @@ async function resolveCapability(env) {
   return { capability: legacy, reason: null };
 }
 
+/** A build result that produced no snapshot. */
+function failedBuild(reason, path) {
+  return { ok: false, reason, snapshot: null, path, ageMs: null };
+}
+
 /**
  * Builds the snapshot from the newest readable backup. With `write:false` the
  * snapshot is built in memory only, so a plan can count accurately without
@@ -4111,11 +4115,11 @@ async function buildWith(env, capability, { write }) {
   try {
     readable = await readNewestReadable(capability);
   } catch {
-    return { ok: false, reason: 'backups-unreadable', snapshot: null, path: env.snapshotFile.path, ageMs: null };
+    return failedBuild('backups-unreadable', path);
   }
 
   if (!readable) {
-    return { ok: false, reason: 'no-readable-backup', snapshot: null, path: env.snapshotFile.path, ageMs: null };
+    return failedBuild('no-readable-backup', path);
   }
 
   const snapshot = {
@@ -4126,16 +4130,16 @@ async function buildWith(env, capability, { write }) {
   };
 
   if (write === false) {
-    return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
+    return { ok: true, reason: null, snapshot, path, ageMs: 0 };
   }
 
   try {
     await env.snapshotFile.write(serialize(snapshot));
   } catch {
-    return { ok: false, reason: 'snapshot-write-failed', snapshot: null, path: env.snapshotFile.path, ageMs: null };
+    return failedBuild('snapshot-write-failed', path);
   }
 
-  return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
+  return { ok: true, reason: null, snapshot, path, ageMs: 0 };
 }
 
 /**
@@ -4157,22 +4161,10 @@ async function prepareSnapshot(env, options = {}) {
     capability = resolved.capability;
     build = capability
       ? await buildWith(env, capability, { write })
-      : {
-          ok: false,
-          reason: resolved.reason || 'no-filesystem',
-          snapshot: null,
-          path: env.snapshotFile.path,
-          ageMs: null,
-        };
+      : failedBuild(resolved.reason || 'no-filesystem', env.snapshotFile.path);
   } catch {
     capability = null;
-    build = {
-      ok: false,
-      reason: 'snapshot-build-failed',
-      snapshot: null,
-      path: env.snapshotFile.path,
-      ageMs: null,
-    };
+    build = failedBuild('snapshot-build-failed', env.snapshotFile.path);
   }
 
   let read;
@@ -4606,8 +4598,11 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * (`manifest.dir`), so it follows each device's config folder rather than a
    * pinned `.obsidian`. The Vault API does not index the config folder, so the
    * file goes through the vault adapter.
+   *
+   * Adapter-internal: only `createEnvironment` calls this, to supply the
+   * environment's `snapshotFile` capability.
    */
-  snapshotFile() {
+  createSnapshotFile() {
     const adapter = this.app.vault.adapter;
     const folder = normalizePath(this.manifest.dir);
     const filePath = normalizePath(`${folder}/${SNAPSHOT_FILE_NAME}`);
@@ -4643,28 +4638,25 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       }
     };
 
-    const read = async (path) => {
-      const file = vault.getAbstractFileByPath(normalizePath(path));
-      if (!(file instanceof TFile)) return null;
-      return vault.read(file);
-    };
-
-    const write = async (path, data) => {
-      const normalized = normalizePath(path);
-      const existing = vault.getAbstractFileByPath(normalized);
-      if (existing instanceof TFile) {
-        await vault.modify(existing, data);
-        return;
-      }
-      const parent = normalized.split('/').slice(0, -1).join('/');
-      if (parent) await ensureFolder(parent);
-      await vault.create(normalized, data);
-    };
-
     return {
       vault: {
-        read,
-        write,
+        async read(path) {
+          const file = vault.getAbstractFileByPath(normalizePath(path));
+          if (!(file instanceof TFile)) return null;
+          return vault.read(file);
+        },
+
+        async write(path, data) {
+          const normalized = normalizePath(path);
+          const existing = vault.getAbstractFileByPath(normalized);
+          if (existing instanceof TFile) {
+            await vault.modify(existing, data);
+            return;
+          }
+          const parent = normalized.split('/').slice(0, -1).join('/');
+          if (parent) await ensureFolder(parent);
+          await vault.create(normalized, data);
+        },
 
         // Translation only: normalise the path, require an existing note, and
         // let Obsidian run the read-transform-write atomically. A note that
@@ -4694,7 +4686,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
         },
       },
 
-      snapshotFile: this.snapshotFile(),
+      snapshotFile: this.createSnapshotFile(),
 
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,

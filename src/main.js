@@ -282,8 +282,11 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * (`manifest.dir`), so it follows each device's config folder rather than a
    * pinned `.obsidian`. The Vault API does not index the config folder, so the
    * file goes through the vault adapter.
+   *
+   * Adapter-internal: only `createEnvironment` calls this, to supply the
+   * environment's `snapshotFile` capability.
    */
-  snapshotFile() {
+  createSnapshotFile() {
     const adapter = this.app.vault.adapter;
     const folder = normalizePath(this.manifest.dir);
     const filePath = normalizePath(`${folder}/${SNAPSHOT_FILE_NAME}`);
@@ -319,28 +322,25 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       }
     };
 
-    const read = async (path) => {
-      const file = vault.getAbstractFileByPath(normalizePath(path));
-      if (!(file instanceof TFile)) return null;
-      return vault.read(file);
-    };
-
-    const write = async (path, data) => {
-      const normalized = normalizePath(path);
-      const existing = vault.getAbstractFileByPath(normalized);
-      if (existing instanceof TFile) {
-        await vault.modify(existing, data);
-        return;
-      }
-      const parent = normalized.split('/').slice(0, -1).join('/');
-      if (parent) await ensureFolder(parent);
-      await vault.create(normalized, data);
-    };
-
     return {
       vault: {
-        read,
-        write,
+        async read(path) {
+          const file = vault.getAbstractFileByPath(normalizePath(path));
+          if (!(file instanceof TFile)) return null;
+          return vault.read(file);
+        },
+
+        async write(path, data) {
+          const normalized = normalizePath(path);
+          const existing = vault.getAbstractFileByPath(normalized);
+          if (existing instanceof TFile) {
+            await vault.modify(existing, data);
+            return;
+          }
+          const parent = normalized.split('/').slice(0, -1).join('/');
+          if (parent) await ensureFolder(parent);
+          await vault.create(normalized, data);
+        },
 
         // Translation only: normalise the path, require an existing note, and
         // let Obsidian run the read-transform-write atomically. A note that
@@ -370,7 +370,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
         },
       },
 
-      snapshotFile: this.snapshotFile(),
+      snapshotFile: this.createSnapshotFile(),
 
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
