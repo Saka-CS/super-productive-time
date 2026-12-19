@@ -446,9 +446,10 @@ function contentForCreate({
   format,
   moment,
   now,
+  calendarPlus,
 }) {
   if (mode !== 'template') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
     return `${block}\n`;
   }
 
@@ -461,12 +462,12 @@ function contentForCreate({
     now,
   );
   if (resolved.trim() === '') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
     return `${block}\n`;
   }
 
   const eol = detectEol(templateContents);
-  const block = renderBlock(recognition, snapshot, settings, { moment, now, eol });
+  const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -578,6 +579,7 @@ async function executeBackfill(env, selection) {
               format: options.format,
               moment: env.moment,
               now,
+              calendarPlus: cpOptions,
             });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
@@ -604,6 +606,7 @@ async function executeBackfill(env, selection) {
           const block = renderBlock(recognition, snapshot, settings, {
             moment: env.moment,
             now: env.now(),
+            calendarPlus: cpOptions,
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
@@ -626,6 +629,7 @@ async function executeBackfill(env, selection) {
                 renderBlock(recognition, snapshot, settings, {
                   moment: env.moment,
                   now: env.now(),
+                  calendarPlus: cpOptions,
                   eol: detectEol(latestContent),
                 }),
             });
@@ -1126,6 +1130,7 @@ async function decorateNote(env, path, action, prepared = null) {
     const block = renderBlock(recognition, read.snapshot, settings, {
       moment: env.moment,
       now: env.now(),
+      calendarPlus: env.calendarPlus(),
       eol: detectEol(content),
     });
     // The outer read decides whether a write is needed at all; a current note
@@ -1153,6 +1158,7 @@ async function decorateNote(env, path, action, prepared = null) {
           renderBlock(recognition, read.snapshot, settings, {
             moment: env.moment,
             now: env.now(),
+            calendarPlus: env.calendarPlus(),
             eol: detectEol(latestContent),
           }),
       });
@@ -3453,10 +3459,19 @@ function periodTotals(days, periodDays) {
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
   daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek', 'byWeekday'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth', 'byWeekday'],
-  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth', 'byWeekday'],
+  weekly: ['total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject'],
+  monthly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change',
+    'byProject', 'byWeek', 'byWeekday',
+  ],
+  quarterly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change',
+    'byProject', 'byMonth', 'byWeekday',
+  ],
+  yearly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone',
+    'byProject', 'byMonth', 'byWeekday',
+  ],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -3465,7 +3480,7 @@ function applicableSections(period) {
 }
 
 const STRICT_OPT_IN = [
-  'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth', 'byWeekday',
+  'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth', 'byWeekday',
 ];
 
 function sectionEnabled(period, sections, name) {
@@ -3634,6 +3649,43 @@ function formatChange(change, decimals) {
   return `**${parts.join(' ')}**`;
 }
 
+// Calendar Plus's own default when `weekendDays` is missing or malformed.
+const DEFAULT_WEEKEND_DAYS = [0, 6];
+
+/**
+ * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday), read
+ * from the live Calendar Plus options (ADR-0001). A missing or malformed value
+ * means Calendar Plus's default. `shadeWeekendColumns` is a display preference
+ * and is ignored.
+ */
+function weekendDaysOf(cpOptions) {
+  const value = isPlainObject(cpOptions) ? cpOptions.weekendDays : undefined;
+  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
+  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
+    return DEFAULT_WEEKEND_DAYS.slice();
+  }
+  return [...new Set(value)];
+}
+
+/** The weekday (0 = Sunday) of a `YYYY-MM-DD` day key, independent of locale and week start. */
+function weekdayOf(dayKey) {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/**
+ * Tracked hours (in ms) on weekend days, or null when the weekend is empty or
+ * covers the whole week: a 0% or 100% line would say nothing.
+ */
+function weekendMs(trackedByDay, weekendDays) {
+  if (weekendDays.length === 0 || weekendDays.length >= 7) return null;
+  let total = 0;
+  for (const [day, dayMs] of trackedByDay) {
+    if (weekendDays.includes(weekdayOf(day))) total += dayMs;
+  }
+  return total;
+}
+
 function dayRangeMs(trackedByDay, start, end) {
   let rangeMs = 0;
   const cursor = start.clone();
@@ -3752,7 +3804,18 @@ function projectTable(projects, totalMs, settings, eol = '\n') {
 }
 
 /** Renders the block body (between, not including, the markers). */
-function renderBody({ period, totals, activity, change, periodDays, settings, moment, now, eol = '\n' }) {
+function renderBody({
+  period,
+  totals,
+  activity,
+  change,
+  weekendDays,
+  periodDays,
+  settings,
+  moment,
+  now,
+  eol = '\n',
+}) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -3772,6 +3835,12 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
   }
   if (sectionEnabled(period, sections, 'average') && totals.trackedDays > 0) {
     primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
+  }
+  if (sectionEnabled(period, sections, 'weekendShare') && totals.totalMs > 0) {
+    const ms = weekendMs(totals.trackedByDay, weekendDays);
+    if (ms !== null) {
+      primary.push(`**Weekend: ${formatHours(ms, decimals)} (${sharePercent(ms, totals.totalMs)}%)**`);
+    }
   }
   const secondary = [];
   if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
@@ -3843,7 +3912,12 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
   );
 }
 
-/** The canonical marker-delimited block for a recognition + snapshot. */
+/**
+ * The canonical marker-delimited block for a recognition + snapshot.
+ *
+ * `context.calendarPlus` is the live Calendar Plus options, read by the caller
+ * on every operation; the weekend comes from it and is never cached.
+ */
 function renderBlock(recognition, snapshot, settings, context = {}) {
   const eol = context.eol || '\n';
   const totals = periodTotals(
@@ -3861,6 +3935,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       moment: context.moment,
       now: context.now,
     }),
+    weekendDays: weekendDaysOf(context.calendarPlus),
     periodDays: recognition.days,
     settings,
     moment: context.moment,
@@ -4015,6 +4090,7 @@ function periodDefaults(overrides = {}) {
       // exception to the glossary: renaming it would orphan saved settings.
       daysWorked: false,
       average: false,
+      weekendShare: false,
       focusSessions: false,
       tasksDone: false,
       change: false,
@@ -4474,6 +4550,7 @@ const SECTION_LABELS = {
   // The stored key stays `daysWorked`; only the visible label changed.
   daysWorked: 'Tracked days',
   average: 'Average',
+  weekendShare: 'Weekend share',
   focusSessions: 'Focus sessions',
   tasksDone: 'Tasks done',
   change: 'Change',
