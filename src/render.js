@@ -8,6 +8,7 @@
 
 const { dayTotalMs } = require('./snapshot.js');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = require('./backups.js');
+const { sectionDefaults } = require('./settings.js');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -389,10 +390,10 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = [
-  'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'shareShift',
-  'byWeek', 'byMonth', 'byWeekday',
-];
+// The sections that default off are strict opt-in.
+const STRICT_OPT_IN = Object.entries(sectionDefaults())
+  .filter(([, on]) => on === false)
+  .map(([name]) => name);
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -413,7 +414,7 @@ function elapsedDays(periodDays, now) {
   return periodDays.filter((day) => day <= today).length;
 }
 
-/** The comparison window as `K / days in the period`, for partial months and quarters. */
+/** The matching window as `K / days in the period`, for partial months and quarters. */
 function dayCountSuffix({ windowLength, periodLength }) {
   return `${windowLength} / ${periodLength}`;
 }
@@ -431,7 +432,7 @@ const COMPARISON_UNITS = {
 
 /**
  * Everything period-specific about the change item's wording, one descriptor
- * per period that has one: its label (from the prior period's first day) and
+ * per period that has one: its label (from the previous period's first day) and
  * its partial-period suffix. Daily and yearly have no change item.
  */
 const CHANGE_PERIODS = {
@@ -440,11 +441,11 @@ const CHANGE_PERIODS = {
     suffix: ({ now }) => `As of ${now.format('dddd')}`,
   },
   monthly: {
-    label: (priorStart) => `vs ${priorStart.format('MMM')}`,
+    label: (previousStart) => `vs ${previousStart.format('MMM')}`,
     suffix: dayCountSuffix,
   },
   quarterly: {
-    label: (priorStart) => `vs Q${priorStart.quarter()}`,
+    label: (previousStart) => `vs Q${previousStart.quarter()}`,
     suffix: dayCountSuffix,
   },
 };
@@ -472,25 +473,25 @@ function previousPeriodDays(period, periodDays, moment) {
  * partial one compares its first K elapsed days with the previous period's
  * first K days, K capped at the previous period's length.
  */
-function comparisonWindows({ period, periodDays, moment, now }) {
+function matchingWindows({ period, periodDays, moment, now }) {
   if (!now) return null;
-  const prior = previousPeriodDays(period, periodDays, moment);
+  const previousDays = previousPeriodDays(period, periodDays, moment);
   const elapsed = elapsedDays(periodDays, now);
-  if (prior.length === 0 || elapsed === 0) return null;
+  if (previousDays.length === 0 || elapsed === 0) return null;
 
   const complete = elapsed >= periodDays.length;
-  // K: the comparison window length for a partial period.
-  const windowLength = Math.min(elapsed, prior.length);
+  // K: the matching window length for a partial period.
+  const windowLength = Math.min(elapsed, previousDays.length);
   return {
     complete,
     windowLength,
     current: complete ? periodDays : periodDays.slice(0, windowLength),
-    previous: complete ? prior : prior.slice(0, windowLength),
-    previousStart: prior[0],
+    previous: complete ? previousDays : previousDays.slice(0, windowLength),
+    previousStart: previousDays[0],
   };
 }
 
-/** Tracked hours (in ms) and tracked days inside one comparison window. */
+/** Tracked hours (in ms) and tracked days inside one matching window. */
 function windowStats(days, windowDays) {
   let trackedMs = 0;
   let trackedDays = 0;
@@ -505,36 +506,35 @@ function windowStats(days, windowDays) {
 }
 
 /**
- * Average tracked hours per elapsed day against the matching prior window,
- * or null when there is nothing honest to compare.
+ * Average tracked hours per elapsed day against the previous matching window,
+ * or null when there is nothing honest to compare (`windows` null included).
  */
-function periodChange({ period, days, periodDays, moment, now }) {
+function periodChange({ period, days, windows, periodDays, moment, now }) {
   const descriptor = CHANGE_PERIODS[period];
-  if (!descriptor) return null;
-  const windows = comparisonWindows({ period, periodDays, moment, now });
-  if (!windows) return null;
+  if (!descriptor || !windows) return null;
 
   const current = windowStats(days, windows.current);
   const previous = windowStats(days, windows.previous);
   if (current.trackedDays === 0 || previous.trackedDays === 0) return null;
 
   const currentAverage = current.trackedMs / MS_PER_HOUR / windows.current.length;
-  const priorAverage = previous.trackedMs / MS_PER_HOUR / windows.previous.length;
-  if (!Number.isFinite(priorAverage) || priorAverage <= 0) return null;
+  const previousAverage = previous.trackedMs / MS_PER_HOUR / windows.previous.length;
+  if (!Number.isFinite(previousAverage) || previousAverage <= 0) return null;
 
   const label = descriptor.label(moment(windows.previousStart, 'YYYY-MM-DD', true));
   const suffix = windows.complete
     ? ''
     : descriptor.suffix({ now, windowLength: windows.windowLength, periodLength: periodDays.length });
 
-  const delta = currentAverage - priorAverage;
+  const delta = currentAverage - previousAverage;
   // Unrounded: formatChange rounds it against the delta it displays.
-  return { label, delta, percent: (delta / priorAverage) * 100, suffix };
+  return { label, delta, percent: (delta / previousAverage) * 100, suffix };
 }
 
 /**
  * Each project's share shift against the previous period, keyed by title, or
- * null when the column is left out: no honest matching windows, or no tracked
+ * null when the column is left out: no honest matching windows (`windows`
+ * null), or no tracked
  * hours in the displayed period or in the previous matching window. The
  * current share is the displayed one (the by-project table's Share, over the
  * period's `totals`); the previous share is taken over the previous matching
@@ -543,8 +543,7 @@ function periodChange({ period, days, periodDays, moment, now }) {
  * absent from the previous window maps to null (`new`). Yearly periods are
  * included, unlike change.
  */
-function periodShareShift({ period, days, totals, periodDays, moment, now }) {
-  const windows = comparisonWindows({ period, periodDays, moment, now });
+function periodShareShift({ days, totals, windows }) {
   if (!windows) return null;
   const previous = periodTotals(days, windows.previous);
   if (totals.totalMs <= 0 || previous.totalMs <= 0) return null;
@@ -702,7 +701,7 @@ function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
   if (!moment || periodDays.length === 0) return [];
   const byWeekday = new Map();
   for (const [day, dayMs] of trackedByDay) {
-    const weekday = moment(day, 'YYYY-MM-DD', true).day();
+    const weekday = weekdayOf(day);
     byWeekday.set(weekday, (byWeekday.get(weekday) || 0) + dayMs);
   }
 
@@ -721,35 +720,40 @@ function sharePercent(ms, totalMs) {
   return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
 }
 
-/** A label/hours table; with `totalMs`, a share column follows `showShare`. */
-function rowTable(labelHeading, rows, settings, eol = '\n', totalMs = null) {
+/**
+ * A labelled hours table: the label column left-aligned, then Hours, then a
+ * Share column when `totalMs` is given and share is shown, then any `extra`
+ * columns (`{ heading, cell(row) }`), which only ever follow a shown Share.
+ */
+function hoursTable(labelHeading, rows, settings, { totalMs = null, extra = [], eol = '\n' } = {}) {
   const showShare = totalMs !== null && settings.showShare !== false;
-  const header = showShare
-    ? `| ${labelHeading} | Hours | Share |${eol}| :--- | ---: | ---: |`
-    : `| ${labelHeading} | Hours |${eol}| :--- | ---: |`;
-  const body = rows.map((row) => {
-    const cells = `| ${escapeTitle(row.label)} | ${formatHours(row.ms, decimalsOf(settings))} |`;
-    return showShare ? `${cells} ${sharePercent(row.ms, totalMs)}% |` : cells;
-  });
-  return [header, ...body].join(eol);
+  const extraColumns = showShare ? extra : [];
+  const headings = [
+    labelHeading,
+    'Hours',
+    ...(showShare ? ['Share'] : []),
+    ...extraColumns.map((column) => column.heading),
+  ];
+  const lines = [
+    `| ${headings.join(' | ')} |`,
+    `| ${headings.map((_, index) => (index === 0 ? ':---' : '---:')).join(' | ')} |`,
+    ...rows.map((row) => {
+      const cells = [escapeTitle(row.label), formatHours(row.ms, decimalsOf(settings))];
+      if (showShare) cells.push(`${sharePercent(row.ms, totalMs)}%`);
+      for (const column of extraColumns) cells.push(column.cell(row));
+      return `| ${cells.join(' | ')} |`;
+    }),
+  ];
+  return lines.join(eol);
 }
 
 function projectTable(projects, totalMs, settings, shareShift, eol = '\n') {
-  const showShare = settings.showShare !== false;
+  const rows = projects.map((entry) => ({ label: entry.title, ms: entry.ms }));
   // A shift is never shown without the shares it compares.
-  const showShift = showShare && Boolean(shareShift);
-  let header = `| Project | Hours |${eol}| :--- | ---: |`;
-  if (showShift) header = `| Project | Hours | Share | Δ share |${eol}| :--- | ---: | ---: | ---: |`;
-  else if (showShare) header = `| Project | Hours | Share |${eol}| :--- | ---: | ---: |`;
-
-  const rows = projects.map((entry) => {
-    const cells = [`| ${escapeTitle(entry.title)} | ${formatHours(entry.ms, decimalsOf(settings))} |`];
-    if (showShare) cells.push(` ${sharePercent(entry.ms, totalMs)}% |`);
-    if (showShift) cells.push(` ${formatShareShift(shareShift.shiftOf(entry.title))} |`);
-    return cells.join('');
-  });
-
-  return [header, ...rows].join(eol);
+  const extra = shareShift
+    ? [{ heading: 'Δ share', cell: (row) => formatShareShift(shareShift.shiftOf(row.label)) }]
+    : [];
+  return hoursTable('Project', rows, settings, { totalMs, extra, eol });
 }
 
 /** Renders the block body (between, not including, the markers). */
@@ -828,15 +832,15 @@ function renderBody({
   }
   if (sectionEnabled(period, sections, 'byWeek')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Week', rows, settings, eol));
+    if (rows.length > 0) chunks.push(hoursTable('Week', rows, settings, { eol }));
   }
   if (sectionEnabled(period, sections, 'byMonth')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Month', rows, settings, eol));
+    if (rows.length > 0) chunks.push(hoursTable('Month', rows, settings, { eol }));
   }
   if (sectionEnabled(period, sections, 'byWeekday')) {
     const rows = weekdayRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(rowTable('Weekday', rows, settings, eol, totals.totalMs));
+    if (rows.length > 0) chunks.push(hoursTable('Weekday', rows, settings, { totalMs: totals.totalMs, eol }));
   }
 
   return chunks.join(`${eol}${eol}`);
@@ -877,29 +881,27 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
  */
 function renderBlock(recognition, snapshot, settings, context = {}) {
   const eol = context.eol || '\n';
-  const totals = periodTotals(
-    (snapshot && snapshot.days) || {},
-    recognition.days,
-  );
+  const days = (snapshot && snapshot.days) || {};
+  const totals = periodTotals(days, recognition.days);
+  const windows = matchingWindows({
+    period: recognition.period,
+    periodDays: recognition.days,
+    moment: context.moment,
+    now: context.now,
+  });
   const body = renderBody({
     period: recognition.period,
     totals,
     activity: periodActivity(snapshot && snapshot.activity, recognition.days),
     change: periodChange({
       period: recognition.period,
-      days: (snapshot && snapshot.days) || {},
+      days,
+      windows,
       periodDays: recognition.days,
       moment: context.moment,
       now: context.now,
     }),
-    shareShift: periodShareShift({
-      period: recognition.period,
-      days: (snapshot && snapshot.days) || {},
-      totals,
-      periodDays: recognition.days,
-      moment: context.moment,
-      now: context.now,
-    }),
+    shareShift: periodShareShift({ days, totals, windows }),
     weekendDays: weekendDaysOf(context.calendarPlus),
     periodDays: recognition.days,
     settings,
