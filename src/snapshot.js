@@ -12,6 +12,7 @@ const {
   positiveCount,
   aggregate,
   aggregateActivity,
+  formatSnapshotTimestamp,
   readNewestReadable,
 } = require('./backups.js');
 const { discoveryOf, backupsStatus } = require('./discover.js');
@@ -98,7 +99,7 @@ async function buildWith(env, capability, { write }) {
   }
 
   const snapshot = {
-    generatedAt: env.now().format('YYYY-MM-DDTHH:mm:ssZ'),
+    generatedAt: formatSnapshotTimestamp(env.now()),
     sourceBackup: readable.name,
     days: aggregate(readable.backup),
     activity: aggregateActivity(readable.backup, env.moment),

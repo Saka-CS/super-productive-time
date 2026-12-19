@@ -226,7 +226,7 @@ function tasksDoneByDay(backup, moment) {
     if (task.wontDoOn === doneOn) continue;
     const local = moment(doneOn);
     if (!local.isValid()) continue;
-    const day = local.format('YYYY-MM-DD');
+    const day = formatDayKey(local);
     counts[day] = (counts[day] || 0) + 1;
   }
   return counts;
