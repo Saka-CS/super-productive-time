@@ -881,7 +881,7 @@ function tasksDoneByDay(backup, moment) {
     if (task.wontDoOn === doneOn) continue;
     const local = moment(doneOn);
     if (!local.isValid()) continue;
-    const day = local.format('YYYY-MM-DD');
+    const day = formatDayKey(local);
     counts[day] = (counts[day] || 0) + 1;
   }
   return counts;
@@ -4012,6 +4012,7 @@ const {
   positiveCount,
   aggregate,
   aggregateActivity,
+  formatSnapshotTimestamp,
   readNewestReadable,
 } = __require('./backups.js');
 const { discoveryOf, backupsStatus } = __require('./discover.js');
@@ -4098,7 +4099,7 @@ async function buildWith(env, capability, { write }) {
   }
 
   const snapshot = {
-    generatedAt: env.now().format('YYYY-MM-DDTHH:mm:ssZ'),
+    generatedAt: formatSnapshotTimestamp(env.now()),
     sourceBackup: readable.name,
     days: aggregate(readable.backup),
     activity: aggregateActivity(readable.backup, env.moment),
