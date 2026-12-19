@@ -158,9 +158,12 @@ test('the activity backup carries every activity shape the acceptance run needs'
   // The independent reader agrees with the hand-computed activity sibling.
   assert.deepEqual(days, expected.activity.snapshotActivity);
   assert.equal(Object.keys(hours).length, expected.activity.trackedDays);
-  assert.equal(
-    new Set([...Object.keys(hours), ...Object.keys(days)]).size,
-    expected.activity.activityDays,
+  // Activity days leave out created-only days: created counts alone are never activity.
+  const activeDays = Object.keys(days).filter((day) => days[day].focusSessions > 0 || days[day].tasksDone > 0);
+  assert.equal(new Set([...Object.keys(hours), ...activeDays]).size, expected.activity.activityDays);
+  assert.ok(
+    Object.keys(days).some((day) => days[day].tasksCreated > 0 && !activeDays.includes(day) && !hours[day]),
+    'a created-only day with no tracked hours',
   );
 });
 

@@ -366,9 +366,10 @@ function leafHoursByDay(backup) {
 
 /**
  * An independent mini-reader for the activity sibling: focus sessions are the
- * length of each metric day's array, and a completed task record counts once
- * on the local day of `doneOn` unless it is a won't-do. Shares no code with
- * the plugin.
+ * length of each metric day's array, a completed task record counts once
+ * on the local day of `doneOn` unless it is a won't-do, and every record counts
+ * once as created on the local day of `created`. Shares no code with the
+ * plugin.
  */
 function activityByDay(backup) {
   const byId = new Map();
@@ -378,9 +379,14 @@ function activityByDay(backup) {
 
   const counts = {};
   const bump = (day, key) => {
-    counts[day] = counts[day] || { focusSessions: 0, tasksDone: 0 };
+    counts[day] = counts[day] || { focusSessions: 0, tasksDone: 0, tasksCreated: 0 };
     counts[day][key] += 1;
   };
+  for (const entity of byId.values()) {
+    if (typeof entity.created === 'number' && Number.isFinite(entity.created)) {
+      bump(moment(entity.created).format('YYYY-MM-DD'), 'tasksCreated');
+    }
+  }
   for (const entity of byId.values()) {
     if (entity.isDone !== true || typeof entity.doneOn !== 'number') continue;
     if (entity.wontDoOn === entity.doneOn) continue;

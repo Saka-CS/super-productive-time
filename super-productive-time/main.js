@@ -913,19 +913,43 @@ function tasksDoneByDay(backup, moment) {
 }
 
 /**
+ * Task records per local day of `created`. Each deduplicated record counts
+ * once, by the same raw-record rule as tasks done, except that won't-do
+ * records count too: they were still created (ADR-0008).
+ */
+function tasksCreatedByDay(backup, moment) {
+  const counts = {};
+  for (const task of collectTasks(backup)) {
+    const created = task.created;
+    if (typeof created !== 'number' || !Number.isFinite(created)) continue;
+    const local = moment(created);
+    if (!local.isValid()) continue;
+    const day = formatDayKey(local);
+    counts[day] = (counts[day] || 0) + 1;
+  }
+  return counts;
+}
+
+/**
  * Aggregates a parsed backup into
- * `{ "YYYY-MM-DD": { focusSessions: n, tasksDone: n } }`, keeping only days
- * where either count is positive. Local days come from the injected moment.
+ * `{ "YYYY-MM-DD": { focusSessions: n, tasksDone: n, tasksCreated: n } }`,
+ * keeping only days where any count is positive. Local days come from the
+ * injected moment.
  */
 function aggregateActivity(backup, moment) {
   const focus = focusSessionsByDay(backup);
   const done = tasksDoneByDay(backup, moment);
+  const created = tasksCreatedByDay(backup, moment);
 
   const activity = {};
-  for (const day of [...new Set([...Object.keys(focus), ...Object.keys(done)])].sort()) {
+  const allDays = new Set([...Object.keys(focus), ...Object.keys(done), ...Object.keys(created)]);
+  for (const day of [...allDays].sort()) {
     const focusSessions = focus[day] || 0;
     const tasksDone = done[day] || 0;
-    if (focusSessions > 0 || tasksDone > 0) activity[day] = { focusSessions, tasksDone };
+    const tasksCreated = created[day] || 0;
+    if (focusSessions > 0 || tasksDone > 0 || tasksCreated > 0) {
+      activity[day] = { focusSessions, tasksDone, tasksCreated };
+    }
   }
   return activity;
 }
@@ -3399,20 +3423,22 @@ function parseMarkers(content) {
 }
 
 /**
- * Focus sessions and tasks done summed over the period's days, or null when
- * the snapshot predates activity data: unavailable, not zero.
+ * Focus sessions, tasks done and tasks created summed over the period's days,
+ * or null when the snapshot predates activity data: unavailable, not zero.
  */
 function periodActivity(activity, periodDays) {
   if (!isPlainObject(activity)) return null;
   let focusSessions = 0;
   let tasksDone = 0;
+  let tasksCreated = 0;
   for (const day of periodDays) {
     const counts = activity[day];
     if (!isPlainObject(counts)) continue;
     focusSessions += positiveCount(counts.focusSessions);
     tasksDone += positiveCount(counts.tasksDone);
+    tasksCreated += positiveCount(counts.tasksCreated);
   }
-  return { focusSessions, tasksDone };
+  return { focusSessions, tasksDone, tasksCreated };
 }
 
 /** Totals for one period, taken only from snapshot days inside the period. */
@@ -3452,11 +3478,11 @@ function periodTotals(days, periodDays) {
 // inapplicable switches, and this table makes the same promise even when a
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
-  daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject'],
-  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek'],
-  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth'],
-  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth'],
+  daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject'],
+  weekly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject'],
+  monthly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject', 'byWeek'],
+  quarterly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject', 'byMonth'],
+  yearly: ['total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject', 'byMonth'],
 };
 
 /** The sections this period's shape can carry, in block order. */
@@ -3464,7 +3490,7 @@ function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth'];
+const STRICT_OPT_IN = ['daysWorked', 'average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byWeek', 'byMonth'];
 
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
@@ -3722,7 +3748,12 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
     secondary.push(`**Focus: ${sessions} session${sessions === 1 ? '' : 's'}**`);
   }
   if (activity && sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0) {
-    secondary.push(`**Tasks done: ${activity.tasksDone}**`);
+    // Tasks created only ever annotates a shown Tasks done line (ADR-0008).
+    const created =
+      sectionEnabled(period, sections, 'tasksCreated') && activity.tasksCreated > 0
+        ? ` (${activity.tasksCreated} created)`
+        : '';
+    secondary.push(`**Tasks done: ${activity.tasksDone}${created}**`);
   }
   if (change && sectionEnabled(period, sections, 'change')) {
     secondary.push(formatChange(change, decimals));
@@ -3761,7 +3792,8 @@ function renderBody({ period, totals, activity, change, periodDays, settings, mo
  *
  * True when the period has positive tracked hours, or when the snapshot carries
  * activity data and an enabled, applicable focus-sessions or tasks-done section
- * has a positive count over `periodDays`. Rendering, note decoration, bulk
+ * has a positive count over `periodDays`. Tasks created never counts: it only
+ * annotates a shown Tasks done line (ADR-0008). Rendering, note decoration, bulk
  * refresh and backfill all ask this, so a period is never written by one
  * surface and skipped by another. `periodDays` may be a single day.
  *
@@ -3956,6 +3988,7 @@ function periodDefaults(overrides = {}) {
       average: false,
       focusSessions: false,
       tasksDone: false,
+      tasksCreated: false,
       change: false,
       byProject: true,
       byWeek: false,
@@ -4414,6 +4447,7 @@ const SECTION_LABELS = {
   average: 'Average',
   focusSessions: 'Focus sessions',
   tasksDone: 'Tasks done',
+  tasksCreated: 'Tasks created',
   change: 'Change',
   byProject: 'By project',
   byWeek: 'By week',

@@ -233,19 +233,43 @@ function tasksDoneByDay(backup, moment) {
 }
 
 /**
+ * Task records per local day of `created`. Each deduplicated record counts
+ * once, by the same raw-record rule as tasks done, except that won't-do
+ * records count too: they were still created (ADR-0008).
+ */
+function tasksCreatedByDay(backup, moment) {
+  const counts = {};
+  for (const task of collectTasks(backup)) {
+    const created = task.created;
+    if (typeof created !== 'number' || !Number.isFinite(created)) continue;
+    const local = moment(created);
+    if (!local.isValid()) continue;
+    const day = formatDayKey(local);
+    counts[day] = (counts[day] || 0) + 1;
+  }
+  return counts;
+}
+
+/**
  * Aggregates a parsed backup into
- * `{ "YYYY-MM-DD": { focusSessions: n, tasksDone: n } }`, keeping only days
- * where either count is positive. Local days come from the injected moment.
+ * `{ "YYYY-MM-DD": { focusSessions: n, tasksDone: n, tasksCreated: n } }`,
+ * keeping only days where any count is positive. Local days come from the
+ * injected moment.
  */
 function aggregateActivity(backup, moment) {
   const focus = focusSessionsByDay(backup);
   const done = tasksDoneByDay(backup, moment);
+  const created = tasksCreatedByDay(backup, moment);
 
   const activity = {};
-  for (const day of [...new Set([...Object.keys(focus), ...Object.keys(done)])].sort()) {
+  const allDays = new Set([...Object.keys(focus), ...Object.keys(done), ...Object.keys(created)]);
+  for (const day of [...allDays].sort()) {
     const focusSessions = focus[day] || 0;
     const tasksDone = done[day] || 0;
-    if (focusSessions > 0 || tasksDone > 0) activity[day] = { focusSessions, tasksDone };
+    const tasksCreated = created[day] || 0;
+    if (focusSessions > 0 || tasksDone > 0 || tasksCreated > 0) {
+      activity[day] = { focusSessions, tasksDone, tasksCreated };
+    }
   }
   return activity;
 }

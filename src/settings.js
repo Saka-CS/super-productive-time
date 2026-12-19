@@ -30,6 +30,7 @@ function periodDefaults(overrides = {}) {
       average: false,
       focusSessions: false,
       tasksDone: false,
+      tasksCreated: false,
       change: false,
       byProject: true,
       byWeek: false,
