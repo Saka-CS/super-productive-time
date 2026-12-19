@@ -28,7 +28,11 @@ const { createDefaultSettings } = require('../../src/settings.js');
 
 const REPO = path.join(__dirname, '..', '..');
 const PLUGIN_SOURCE = path.join(REPO, 'super-productive-time');
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
+// The snapshot lives in the running plugin's own folder (ADR-0007). The old
+// vault location is only ever seeded to prove it is ignored.
+const SNAPSHOT_PATH = '.obsidian/plugins/super-productive-time/snapshot.json';
+const OLD_VAULT_FOLDER = 'super-productive-time';
+const OLD_VAULT_SNAPSHOT = `${OLD_VAULT_FOLDER}/snapshot.json`;
 const START = '<!-- sp-hours:start -->';
 const END = '<!-- sp-hours:end -->';
 
@@ -353,6 +357,7 @@ async function scenarioA(runRoot) {
       assert.equal(ctx.mdFiles(folder).length, 0, `${folder} must hold no note yet`);
     }
     assert.deepEqual(ctx.notes(), [], 'a successful load is silent');
+    assert.equal(ctx.exists(OLD_VAULT_FOLDER), false, 'the load must not create a vault folder');
   });
 
   await check('all four commands are registered and the settings tab is constructed', async () => {
@@ -378,7 +383,7 @@ async function scenarioA(runRoot) {
     for (const expectedText of [
       'Backups directory',
       'Detect',
-      'Snapshot: super-productive-time/snapshot.json',
+      `Snapshot: ${SNAPSHOT_PATH}`,
       'Heading text',
       'Insertion point',
       'Per period',
@@ -446,6 +451,7 @@ async function scenarioA(runRoot) {
       'Draw A Box',
       'Inbox',
     ]);
+    assert.equal(ctx.exists(OLD_VAULT_FOLDER), false, 'rendering must not create a vault folder');
   });
 
   await check('the snapshot can be rebuilt on demand through the plugin', async () => {
@@ -456,6 +462,17 @@ async function scenarioA(runRoot) {
     const after = JSON.parse(ctx.read(SNAPSHOT_PATH));
     assert.notEqual(after.sourceBackup, before);
     assert.equal(after.sourceBackup, fixture.BACKUP_NAMES.moreMonday);
+    assert.equal(ctx.exists(OLD_VAULT_FOLDER), false, 'a rebuild must not create a vault folder');
+  });
+
+  await check('a rebuild leaves the plugin data.json byte-identical', async () => {
+    const dataPath = `${ctx.manifest.dir}/data.json`;
+    await ctx.plugin.saveSettings();
+    const before = ctx.read(dataPath);
+    ctx.addBackup('moreMonday');
+    await ctx.plugin.rebuildSnapshot();
+    assert.equal(ctx.read(dataPath), before, 'the snapshot never goes into data.json');
+    assert.equal(JSON.parse(before).snapshot, undefined);
   });
 
   facts.scenarioA = Object.fromEntries(
@@ -802,6 +819,32 @@ async function scenarioE(runRoot) {
     );
     assert.equal(ctx.read(dailyPath), before, 'the existing block must survive byte for byte');
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must still write no snapshot');
+  });
+
+  await check('a snapshot left at the old vault path is never read: mobile reports no snapshot', async () => {
+    ctx.seedsOldVaultSnapshot = true;
+    ctx.write(
+      OLD_VAULT_SNAPSHOT,
+      `${JSON.stringify({
+        generatedAt: '2026-12-12T08:00:00+03:00',
+        sourceBackup: '2026-12-12_080000.json',
+        days: { '2026-12-15': { 'Draw A Box': 7200000 } },
+      })}\n`,
+    );
+    const status = await ctx.plugin.engine.status();
+    assert.equal(status.available, false);
+    assert.equal(status.reason, 'no-snapshot');
+    assert.equal(status.snapshotPath, SNAPSHOT_PATH);
+    const text = await panelText(ctx.plugin.settingTabs[0]);
+    assert.ok(text.includes(`Snapshot: ${SNAPSHOT_PATH}`));
+    assert.ok(text.some((line) => line.startsWith('Snapshot age: not available (no snapshot')));
+
+    ctx.clearNotices();
+    const note = await createPeriodNote(ctx, 'daily', '2026-12-15');
+    assert.equal(note.text, note.preDecoration, 'the old vault snapshot must not be rendered');
+    assert.equal(ctx.exists(OLD_VAULT_SNAPSHOT), true, 'the old vault snapshot is never deleted');
+    ctx.gfs.rmSync(path.join(ctx.vaultRoot, OLD_VAULT_FOLDER), { recursive: true });
+    ctx.gfs.rmSync(path.join(ctx.vaultRoot, note.vaultPath));
   });
 
   await check('with a synced snapshot, mobile renders its numbers and reports the age', async () => {
@@ -1598,8 +1641,8 @@ async function scenarioK(runRoot) {
     ],
     [
       'snapshot-write-failed',
-      'Super Productive Time: the hours snapshot could not be written. Check that the vault is ' +
-        'writable, then refresh a periodic note; if this keeps happening, report this message.',
+      'Super Productive Time: the hours snapshot could not be written. Check that the plugin ' +
+        'folder is writable, then refresh a periodic note; if this keeps happening, report this message.',
     ],
     [
       'discovery-failed',
@@ -2245,6 +2288,17 @@ async function main() {
   }
 
   group('Disposable-path guarantee');
+
+  await check('no scenario created a super-productive-time folder in its vault', () => {
+    for (const ctx of contexts) {
+      if (ctx.seedsOldVaultSnapshot) continue;
+      assert.equal(
+        ctx.exists(OLD_VAULT_FOLDER),
+        false,
+        `scenario ${ctx.label} has a ${OLD_VAULT_FOLDER}/ vault folder`,
+      );
+    }
+  });
 
   await check('every path written by the harness or the plugin is under the run root', () => {
     const all = contexts.flatMap((ctx) => ctx.guard.writes.map((written) => ({ label: ctx.label, written })));

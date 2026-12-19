@@ -1286,8 +1286,8 @@ const SNAPSHOT_BUILD_FAILURES = {
   'snapshot-write-failed': {
     cause: 'the hours snapshot could not be written',
     hint:
-      'Check that the vault is writable, then refresh a periodic note; if this keeps happening, ' +
-      'report this message.',
+      'Check that the plugin folder is writable, then refresh a periodic note; if this keeps ' +
+      'happening, report this message.',
   },
   'discovery-failed': {
     cause: 'backup detection could not run',
@@ -4360,9 +4360,10 @@ const REFRESH_ALL_COMMAND_ID = 'refresh-all';
 // stays short and the four commands stay consistent.
 const BACKFILL_COMMAND_ID = 'backfill';
 
-// Where the hours snapshot lives. Only this adapter knows the path; the
-// engine reaches the file through the environment's `snapshotFile`.
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
+// The hours snapshot's file name inside the running plugin's own folder
+// (ADR-0007). Only this adapter resolves the path; the engine reaches the file
+// through the environment's `snapshotFile`.
+const SNAPSHOT_FILE_NAME = 'snapshot.json';
 
 const SECTION_LABELS = {
   total: 'Total',
@@ -4590,6 +4591,29 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     });
   }
 
+  /**
+   * The hours snapshot's own file, in the folder this plugin was loaded from
+   * (`manifest.dir`), so it follows each device's config folder rather than a
+   * pinned `.obsidian`. The Vault API does not index the config folder, so the
+   * file goes through the vault adapter.
+   */
+  snapshotFile() {
+    const adapter = this.app.vault.adapter;
+    const folder = normalizePath(this.manifest.dir);
+    const filePath = normalizePath(`${folder}/${SNAPSHOT_FILE_NAME}`);
+    return {
+      path: filePath,
+      async read() {
+        if (!(await adapter.exists(filePath))) return null;
+        return adapter.read(filePath);
+      },
+      async write(text) {
+        if (!(await adapter.exists(folder))) await adapter.mkdir(folder);
+        await adapter.write(filePath, text);
+      },
+    };
+  }
+
   createEnvironment() {
     const vault = this.app.vault;
 
@@ -4660,13 +4684,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
         },
       },
 
-      // The hours snapshot's own file. It still lives at its vault path for
-      // now; only this adapter knows where.
-      snapshotFile: {
-        path: SNAPSHOT_PATH,
-        read: () => read(SNAPSHOT_PATH),
-        write: (text) => write(SNAPSHOT_PATH, text),
-      },
+      snapshotFile: this.snapshotFile(),
 
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,

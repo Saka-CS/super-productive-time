@@ -394,6 +394,12 @@ function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
     await Promise.all(results);
   }
 
+  function isExcluded(vaultPath) {
+    return Boolean(
+      excludedPrefix && (vaultPath === excludedPrefix || vaultPath.startsWith(`${excludedPrefix}/`)),
+    );
+  }
+
   function walk(directory, out) {
     let names;
     try {
@@ -416,9 +422,11 @@ function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
   const vault = {
     configDir: '.obsidian',
 
+    // Like Obsidian, the Vault API does not index the config folder: plugins
+    // reach files there only through the adapter.
     getAbstractFileByPath(vaultPath) {
       const normalized = normalizePath(vaultPath);
-      if (!normalized) return null;
+      if (!normalized || isExcluded(normalized)) return null;
       return folderFor(normalized) || fileFor(normalized);
     },
 
@@ -508,15 +516,22 @@ function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
       };
     },
 
+    // The raw file adapter. It reaches every path in the vault, including the
+    // config folder the Vault API does not index, and fires no vault events.
+    // Like Obsidian's, `write` needs the parent folder to exist; `mkdir`
+    // creates a folder and its parents.
     adapter: {
       async exists(vaultPath) {
         return statOf(vaultPath) !== null;
       },
       async read(vaultPath) {
-        return vault.read(vaultPath);
+        return fs.readFileSync(absolute(vaultPath), 'utf8');
       },
       async write(vaultPath, data) {
-        return vault.modify(vaultPath, data);
+        fs.writeFileSync(absolute(vaultPath), String(data == null ? '' : data), 'utf8');
+      },
+      async mkdir(vaultPath) {
+        fs.mkdirSync(absolute(vaultPath), { recursive: true });
       },
       async stat(vaultPath) {
         const stat = statOf(vaultPath);

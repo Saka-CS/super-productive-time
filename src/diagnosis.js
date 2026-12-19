@@ -109,8 +109,8 @@ const SNAPSHOT_BUILD_FAILURES = {
   'snapshot-write-failed': {
     cause: 'the hours snapshot could not be written',
     hint:
-      'Check that the vault is writable, then refresh a periodic note; if this keeps happening, ' +
-      'report this message.',
+      'Check that the plugin folder is writable, then refresh a periodic note; if this keeps ' +
+      'happening, report this message.',
   },
   'discovery-failed': {
     cause: 'backup detection could not run',
