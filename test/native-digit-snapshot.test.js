@@ -58,15 +58,18 @@ const ENGLISH_SNAPSHOT = `{
   "activity": {
     "2026-12-13": {
       "focusSessions": 2,
-      "tasksDone": 1
+      "tasksDone": 1,
+      "tasksCreated": 0
     },
     "2026-12-15": {
       "focusSessions": 0,
-      "tasksDone": 1
+      "tasksDone": 1,
+      "tasksCreated": 0
     },
     "2026-12-16": {
       "focusSessions": 1,
-      "tasksDone": 0
+      "tasksDone": 0,
+      "tasksCreated": 0
     }
   }
 }

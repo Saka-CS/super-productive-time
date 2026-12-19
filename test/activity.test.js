@@ -64,15 +64,18 @@ test('the snapshot carries sorted per-day focus sessions and tasks done after th
   "activity": {
     "2026-12-13": {
       "focusSessions": 3,
-      "tasksDone": 1
+      "tasksDone": 1,
+      "tasksCreated": 0
     },
     "2026-12-15": {
       "focusSessions": 0,
-      "tasksDone": 2
+      "tasksDone": 2,
+      "tasksCreated": 0
     },
     "2026-12-16": {
       "focusSessions": 1,
-      "tasksDone": 0
+      "tasksDone": 0,
+      "tasksCreated": 0
     }
   }
 }
@@ -105,8 +108,8 @@ test("tasks done counts each deduplicated record once, excludes won't-do, and ke
 
   const { raw } = await rebuild(json);
   assert.deepEqual(JSON.parse(raw).activity, {
-    '2026-12-12': { focusSessions: 0, tasksDone: 2 },
-    '2026-12-14': { focusSessions: 0, tasksDone: 2 },
+    '2026-12-12': { focusSessions: 0, tasksDone: 2, tasksCreated: 0 },
+    '2026-12-14': { focusSessions: 0, tasksDone: 2, tasksCreated: 0 },
   });
 });
 
@@ -122,8 +125,8 @@ test('completion timestamps land on the local calendar day, not the UTC one', as
 
   const { raw } = await rebuild(json);
   assert.deepEqual(JSON.parse(raw).activity, {
-    '2026-12-13': { focusSessions: 0, tasksDone: 1 },
-    '2026-12-14': { focusSessions: 0, tasksDone: 1 },
+    '2026-12-13': { focusSessions: 0, tasksDone: 1, tasksCreated: 0 },
+    '2026-12-14': { focusSessions: 0, tasksDone: 1, tasksCreated: 0 },
   });
 });
 
@@ -145,7 +148,7 @@ test('malformed metric stores, days and arrays are skipped without failing the s
       },
     },
   ];
-  const expected = [{}, {}, {}, { '2026-12-13': { focusSessions: 2, tasksDone: 0 } }];
+  const expected = [{}, {}, {}, { '2026-12-13': { focusSessions: 2, tasksDone: 0, tasksCreated: 0 } }];
 
   for (const [index, extra] of shapes.entries()) {
     const json = { ...backup({ task: [task('t', { timeSpentOnDay: { '2026-12-13': 60000 } })] }), ...extra };
@@ -327,20 +330,20 @@ test('focus sessions and tasks done opt in strictly, and legacy settings keep th
 
 test('focus sessions and tasks done are offered for every period, in settings order', () => {
   const engine = createEngine(createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) }).env);
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
   assert.deepEqual(engine.applicableSections('weekly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek',
-    'byWeekday',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
+    'byWeek', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth',
-    'byWeekday',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
+    'byMonth', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'byProject', 'byMonth',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject', 'byMonth',
     'byWeekday',
   ]);
 });

@@ -310,20 +310,22 @@ function parseMarkers(content) {
 }
 
 /**
- * Focus sessions and tasks done summed over the period's days, or null when
- * the snapshot predates activity data: unavailable, not zero.
+ * Focus sessions, tasks done and tasks created summed over the period's days,
+ * or null when the snapshot predates activity data: unavailable, not zero.
  */
 function periodActivity(activity, periodDays) {
   if (!isPlainObject(activity)) return null;
   let focusSessions = 0;
   let tasksDone = 0;
+  let tasksCreated = 0;
   for (const day of periodDays) {
     const counts = activity[day];
     if (!isPlainObject(counts)) continue;
     focusSessions += positiveCount(counts.focusSessions);
     tasksDone += positiveCount(counts.tasksDone);
+    tasksCreated += positiveCount(counts.tasksCreated);
   }
-  return { focusSessions, tasksDone };
+  return { focusSessions, tasksDone, tasksCreated };
 }
 
 /** Totals for one period, taken only from snapshot days inside the period. */
@@ -363,18 +365,20 @@ function periodTotals(days, periodDays) {
 // inapplicable switches, and this table makes the same promise even when a
 // settings file is edited by hand: a daily note never grows a by-week table.
 const APPLICABLE_SECTIONS = {
-  daily: ['total', 'focusSessions', 'tasksDone', 'byProject'],
-  weekly: ['total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byProject'],
+  daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject'],
+  weekly: [
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
+  ],
   monthly: [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
     'byProject', 'byWeek', 'byWeekday',
   ],
   quarterly: [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
     'byProject', 'byMonth', 'byWeekday',
   ],
   yearly: [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated',
     'byProject', 'byMonth', 'byWeekday',
   ],
 };
@@ -385,7 +389,8 @@ function applicableSections(period) {
 }
 
 const STRICT_OPT_IN = [
-  'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change', 'byWeek', 'byMonth', 'byWeekday',
+  'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byWeek', 'byMonth',
+  'byWeekday',
 ];
 
 function sectionEnabled(period, sections, name) {
@@ -753,7 +758,12 @@ function renderBody({
     secondary.push(`**Focus: ${sessions} session${sessions === 1 ? '' : 's'}**`);
   }
   if (activity && sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0) {
-    secondary.push(`**Tasks done: ${activity.tasksDone}**`);
+    // Tasks created only ever annotates a shown Tasks done line (ADR-0008).
+    const created =
+      sectionEnabled(period, sections, 'tasksCreated') && activity.tasksCreated > 0
+        ? ` (${activity.tasksCreated} created)`
+        : '';
+    secondary.push(`**Tasks done: ${activity.tasksDone}${created}**`);
   }
   if (change && sectionEnabled(period, sections, 'change')) {
     secondary.push(formatChange(change, decimals));
@@ -796,7 +806,8 @@ function renderBody({
  *
  * True when the period has positive tracked hours, or when the snapshot carries
  * activity data and an enabled, applicable focus-sessions or tasks-done section
- * has a positive count over `periodDays`. Rendering, note decoration, bulk
+ * has a positive count over `periodDays`. Tasks created never counts: it only
+ * annotates a shown Tasks done line (ADR-0008). Rendering, note decoration, bulk
  * refresh and backfill all ask this, so a period is never written by one
  * surface and skipped by another. `periodDays` may be a single day.
  *

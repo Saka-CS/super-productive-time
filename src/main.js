@@ -61,6 +61,7 @@ const SECTION_LABELS = {
   weekendShare: 'Weekend share',
   focusSessions: 'Focus sessions',
   tasksDone: 'Tasks done',
+  tasksCreated: 'Tasks created',
   change: 'Change',
   byProject: 'By project',
   byWeek: 'By week',

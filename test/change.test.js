@@ -347,8 +347,8 @@ test('change defaults off for every period and is offered only on weekly, monthl
   const engine = createEngine(createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) }).env);
   for (const period of ['weekly', 'monthly', 'quarterly']) {
     const sections = engine.applicableSections(period);
-    const at = sections.indexOf('tasksDone');
-    assert.deepEqual(sections.slice(at, at + 2), ['tasksDone', 'change'], period);
+    const at = sections.indexOf('tasksCreated');
+    assert.deepEqual(sections.slice(at, at + 2), ['tasksCreated', 'change'], period);
   }
   assert.equal(engine.applicableSections('daily').includes('change'), false);
   assert.equal(engine.applicableSections('yearly').includes('change'), false);

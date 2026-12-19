@@ -165,16 +165,16 @@ command that creates notes and folders.
 For each of the five periods there is a **Tracked hours block** master switch and the
 section toggles that period's shape can carry:
 
-| Period | Total | Tracked days | Average | Weekend share | Focus sessions | Tasks done | Change | By project | By week | By month | By weekday |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Daily notes | on | — | — | — | off | off | — | on | — | — | — |
-| Weekly notes | on | on | off | off | off | off | off | on | — | — | — |
-| Monthly notes | on | on | off | off | off | off | off | on | on | — | off |
-| Quarterly notes | on | on | off | off | off | off | off | on | — | on | off |
-| Yearly notes | on | on | off | off | off | off | — | on | — | on | off |
+| Period | Total | Tracked days | Average | Weekend share | Focus sessions | Tasks done | Tasks created | Change | By project | By week | By month | By weekday |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Daily notes | on | — | — | — | off | off | off | — | on | — | — | — |
+| Weekly notes | on | on | off | off | off | off | off | off | on | — | — | — |
+| Monthly notes | on | on | off | off | off | off | off | off | on | on | — | off |
+| Quarterly notes | on | on | off | off | off | off | off | off | on | — | on | off |
+| Yearly notes | on | on | off | off | off | off | off | — | on | — | on | off |
 
 `on` and `off` are the defaults; `—` means the period cannot carry that section.
-**Average**, **Weekend share**, **Focus sessions**, **Tasks done**, **Change** and **By weekday** start off for every
+**Average**, **Weekend share**, **Focus sessions**, **Tasks done**, **Tasks created**, **Change** and **By weekday** start off for every
 period, so installing an update never rewrites a note by itself, and a missing or
 older stored preference never switches one on. **Tracked days** was labelled "Days
 worked" in earlier versions; the stored preference is unchanged, so an existing choice
@@ -249,6 +249,12 @@ on, a partial week reads:
   local day it was completed, parents and sub-tasks alike; a task stored both in the
   active list and in an archive counts once, and won't-do tasks do not count. Deleted
   tasks are gone from the backup, so this is a lower bound.
+- **Tasks created** — with its section on, a shown Tasks done line gains the task
+  records created in the period, e.g. `**Tasks done: 31 (42 created)**`. Each record
+  counts once on the local day it was created, won't-do tasks and sub-tasks included;
+  like tasks done it is a lower bound. It is only ever a footnote: it is left out when
+  the count is zero or the Tasks done line is not shown, and created tasks alone never
+  give a period an hours block.
 - A zero focus or tasks-done count is omitted rather than printed as `0`, and both are
   omitted whenever the snapshot predates activity data (see
   [The hours snapshot](#the-hours-snapshot)).
@@ -314,17 +320,17 @@ It is pretty-printed JSON with a fixed key order and a trailing newline:
     "2026-12-13": { "Draw A Box": 7200000 }
   },
   "activity": {
-    "2026-12-13": { "focusSessions": 4, "tasksDone": 24 },
-    "2026-12-14": { "focusSessions": 2, "tasksDone": 0 }
+    "2026-12-13": { "focusSessions": 4, "tasksDone": 24, "tasksCreated": 9 },
+    "2026-12-14": { "focusSessions": 2, "tasksDone": 0, "tasksCreated": 0 }
   }
 }
 ```
 
 - `days` maps each local day to tracked milliseconds per project title. Its shape is
   unchanged from earlier versions.
-- `activity` maps each local day, ascending, to its focus-session and tasks-done
-  counts, both always present. A day appears when either count is positive; a day
-  missing from `activity` had neither.
+- `activity` maps each local day, ascending, to its focus-session, tasks-done and
+  tasks-created counts, always all three in that order. A day appears when any count
+  is positive; a day missing from `activity` had none.
 - A snapshot written by an earlier version has no `activity`. It stays valid: activity
   is treated as unavailable, not zero, so Focus and Tasks done lines are omitted and a
   zero-hour period has nothing to show. The next desktop rebuild adds `activity`; the
