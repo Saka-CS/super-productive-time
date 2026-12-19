@@ -61,8 +61,16 @@ convention rather than chosen per note.
 delimited by markers so it can be rewritten in place without touching the note around it.
 
 **Hours snapshot** — A derived, compact record of tracked hours per day and per project, plus
-focus sessions and tasks done per day, shared by every device and rendered into periodic notes.
-It is the only thing rendering reads.
+focus sessions and tasks done per day, rendered into periodic notes. It is the only thing
+rendering reads. It lives in the plugin folder, so devices that sync the plugin folder share it and
+devices with different config folders do not.
+
+**Plugin folder** — The folder the running plugin was loaded from, inside the device's config
+folder (`.obsidian/plugins/super-productive-time/` by default). It holds the hours snapshot; it is
+not part of the vault's notes.
+
+**Plugin-folder sync** — A sync method carrying the plugin folder to another device. It is how a
+phone gets the hours snapshot, and most methods need it turned on per device.
 
 **Period total** — The sum of tracked hours inside one period.
 

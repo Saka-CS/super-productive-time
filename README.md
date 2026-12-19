@@ -401,9 +401,11 @@ wrong numbers. The setting depends on the sync method:
   per device and this toggle is off by default. After the first sync, restart Obsidian
   on the phone (a force-quit may be needed) so the plugin picks it up.
 - **Remotely Save:** the config folder (normally `.obsidian`) is skipped by default, so
-  the snapshot never reaches the phone. Opt in by turning on Remotely Save's
-  config-folder sync setting (syncing the config dir) on each device. Remotely Save
-  marks this experimental.
+  the snapshot never reaches the phone. Opt in on each device: in Remotely Save's
+  settings, under **Advanced Settings**, turn on **Sync Config Dir (experimental)** and
+  accept its second confirmation. It syncs the whole config folder, other plugins'
+  settings included, and Remotely Save warns that Obsidian may need a restart after a
+  sync.
 - **iCloud, Syncthing, git and other folder-level tools:** they carry the whole vault
   folder, including the config folder, so the snapshot syncs by default. Excluding
   `.obsidian`, `.obsidian/plugins` or this plugin's folder (a `.gitignore` entry, a
