@@ -18,28 +18,32 @@ const PERIOD_LABELS = {
   yearly: 'Yearly notes',
 };
 
+/** Every section's base default; the ones defaulting off are strict opt-in. */
+function sectionDefaults() {
+  return {
+    total: true,
+    // Tracked days. `daysWorked` is a deliberate stored-key compatibility
+    // exception to the glossary: renaming it would orphan saved settings.
+    daysWorked: false,
+    average: false,
+    weekendShare: false,
+    focusSessions: false,
+    tasksDone: false,
+    tasksCreated: false,
+    change: false,
+    byProject: true,
+    shareShift: false,
+    byWeek: false,
+    byMonth: false,
+    byWeekday: false,
+  };
+}
+
 function periodDefaults(overrides = {}) {
   return {
     ...overrides,
     enabled: overrides.enabled !== false,
-    sections: {
-      total: true,
-      // Tracked days. `daysWorked` is a deliberate stored-key compatibility
-      // exception to the glossary: renaming it would orphan saved settings.
-      daysWorked: false,
-      average: false,
-      weekendShare: false,
-      focusSessions: false,
-      tasksDone: false,
-      tasksCreated: false,
-      change: false,
-      byProject: true,
-      shareShift: false,
-      byWeek: false,
-      byMonth: false,
-      byWeekday: false,
-      ...(overrides.sections || {}),
-    },
+    sections: { ...sectionDefaults(), ...(overrides.sections || {}) },
   };
 }
 
@@ -130,4 +134,5 @@ module.exports = {
   createDefaultSettings,
   mergeSettings,
   periodSettings,
+  sectionDefaults,
 };

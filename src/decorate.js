@@ -171,10 +171,11 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
+    // Read the live Calendar Plus options once for this note's renders.
+    const renderContext = { moment: env.moment, calendarPlus: env.calendarPlus() };
     const block = renderBlock(recognition, read.snapshot, settings, {
-      moment: env.moment,
+      ...renderContext,
       now: env.now(),
-      calendarPlus: env.calendarPlus(),
       eol: detectEol(content),
     });
     // The outer read decides whether a write is needed at all; a current note
@@ -200,9 +201,8 @@ async function decorateNote(env, path, action, prepared = null) {
         refuseComplete: action === 'create',
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
-            moment: env.moment,
+            ...renderContext,
             now: env.now(),
-            calendarPlus: env.calendarPlus(),
             eol: detectEol(latestContent),
           }),
       });

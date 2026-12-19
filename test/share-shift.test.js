@@ -107,12 +107,13 @@ test('a completed week gains a Δ share column against the full previous week', 
   );
 });
 
-test('a partial month capped by a short February compares days 1–28 with days 1–28, and a dropped project gets no row', async () => {
+test('a partial month capped by a short February subtracts February 1–28 from the displayed month-to-date shares, and a dropped project gets no row', async () => {
   // Today is 30 March 2026 (31-day month, partial). February 2026 has 28 days,
-  // so K = 28 and both windows are days 1 to 28.
+  // so K = 28 and the previous matching window is February 1 to 28.
   // February: Draw A Box 1 h, Inbox 1 h, Writing 2 h -> 25% / 25% / 50%.
-  // March 1-28: Draw A Box 3 h, Inbox 1 h -> 75% / 25%.
-  // Inbox's 4 h on 29 March is in the table but outside the window.
+  // Displayed March to date: Inbox 1 h + 4 h on the 29th, Draw A Box 3 h
+  // -> 63% / 38%. Each shift is the displayed share minus February's:
+  // Inbox 63 - 25 = +38 pp, Draw A Box 38 - 25 = +13 pp.
   const days = hours({
     '2026-02-01': { 'Draw A Box': 1 },
     '2026-02-15': { Writing: 2 },
@@ -131,8 +132,8 @@ test('a partial month capped by a short February compares days 1–28 with days 
   assert.deepEqual(tableLines(content), [
     '| Project | Hours | Share | Δ share |',
     '| :--- | ---: | ---: | ---: |',
-    '| Inbox | 5.00 h | 63% | ±0 pp |',
-    '| Draw A Box | 3.00 h | 38% | +50 pp |',
+    '| Inbox | 5.00 h | 63% | +38 pp |',
+    '| Draw A Box | 3.00 h | 38% | +13 pp |',
   ]);
 });
 
@@ -274,8 +275,10 @@ test('an empty previous window leaves the column out', async () => {
   assert.equal(tableLines(content)[0], '| Project | Hours | Share |');
 });
 
-test('a current window with no tracked hours leaves the column out', async () => {
-  // 30 March: the window is 1-28 March, but March's hours fall on the 29th.
+test('hours only after the capped matching window still get a shift against the previous window', async () => {
+  // 30 March: the previous matching window is 1-28 February (Draw A Box 1 h
+  // -> 100%). March's only hours fall on the 29th, so the displayed share is
+  // Draw A Box 100%: 100 - 100 = ±0 pp.
   const days = hours({
     '2026-02-10': { 'Draw A Box': 1 },
     '2026-03-29': { 'Draw A Box': 2 },
@@ -285,7 +288,11 @@ test('a current window with no tracked hours leaves the column out', async () =>
     settings: withShareShift('monthly', { byWeek: false }),
     days,
   });
-  assert.equal(tableLines(content)[0], '| Project | Hours | Share |');
+  assert.deepEqual(tableLines(content), [
+    '| Project | Hours | Share | Δ share |',
+    '| :--- | ---: | ---: | ---: |',
+    '| Draw A Box | 2.00 h | 100% | ±0 pp |',
+  ]);
 });
 
 test('a period with no elapsed days leaves the column out', async () => {
