@@ -24,6 +24,7 @@ const {
   createEngine,
   mergeSettings,
   selectionSummary,
+  defaultSelection,
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
 } = require('./engine.js');
@@ -691,9 +692,10 @@ class BackfillModal extends Modal {
     const refreshSummary = () =>
       summary.setText(selectionSummary(this.plan, this.selectedPeriods()));
 
+    const selectedByDefault = new Set(defaultSelection(this.plan));
     for (const row of this.plan.rows) {
       const state = {
-        checked: row.configured === true,
+        checked: selectedByDefault.has(row.period),
         createMode: row.createMode || 'block-only',
       };
       this.rows.set(row.period, state);
@@ -743,10 +745,13 @@ class BackfillModal extends Modal {
       );
   }
 
-  /** The configured rows whose toggle is on, in plan order. */
+  /**
+   * The rows whose toggle is on, in plan order. Unconfigured rows start off
+   * and their toggles are disabled, so they can never appear here.
+   */
   selectedPeriods() {
     return this.plan.rows
-      .filter((row) => row.configured && (this.rows.get(row.period) || {}).checked)
+      .filter((row) => this.rows.get(row.period).checked)
       .map((row) => row.period);
   }
 

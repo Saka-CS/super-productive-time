@@ -212,6 +212,9 @@
  *                        over the selected periods only, so the modal can
  *                        follow its toggles live. No rows gives
  *                        "Creates 0 notes, modifies 0 notes".
+ * `defaultSelection(plan)`
+ *                        module-level and pure: the periods the modal selects
+ *                        when it opens (every configured row).
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
  *                        array of {period, createMode} where createMode is
@@ -318,6 +321,7 @@ function createEngine(env) {
 module.exports = {
   createEngine,
   selectionSummary: backfillModule.selectionSummary,
+  defaultSelection: backfillModule.defaultSelection,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,

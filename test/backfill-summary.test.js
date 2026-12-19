@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { selectionSummary } = require('../src/engine.js');
+const { selectionSummary, defaultSelection } = require('../src/engine.js');
 
 function row(period, create, modify, { configured = true, skip = 0 } = {}) {
   return { period, configured, create, modify, skip };
@@ -54,4 +54,8 @@ test('an unconfigured row never counts, even if named', () => {
 
 test('the selection may be any iterable of periods, such as a Set', () => {
   assert.equal(selectionSummary(PLAN, new Set(['weekly'])), 'Creates 2 notes, modifies 0 notes');
+});
+
+test('the default selection is every configured row, in plan order', () => {
+  assert.deepEqual(defaultSelection(PLAN), ['daily', 'weekly', 'monthly']);
 });

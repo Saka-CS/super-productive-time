@@ -178,7 +178,7 @@ async function computePlan(env, { write }) {
   const plan = {
     rows: [],
     totals: emptyTotals(),
-    summary: summaryFor(emptyTotals()),
+    summary: '',
     snapshot: null,
     trackedDays: 0,
     notice: null,
@@ -200,7 +200,7 @@ async function computePlan(env, { write }) {
       PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)]),
     );
     if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
-      plan.summary = summaryFor(plan.totals);
+      plan.summary = selectionSummary(plan, defaultSelection(plan));
       plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
     }
@@ -314,7 +314,7 @@ async function computePlan(env, { write }) {
   } catch {
     plan.rows = [];
     plan.totals = emptyTotals();
-    plan.summary = summaryFor(plan.totals);
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
     plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${RETRY_REPORT}`;
     return plan;
   }
@@ -673,6 +673,7 @@ module.exports = {
   planBackfill,
   executeBackfill,
   selectionSummary,
+  defaultSelection,
 };
 });
 
@@ -2293,6 +2294,9 @@ __define("engine.js", function (module, exports, __require) {
  *                        over the selected periods only, so the modal can
  *                        follow its toggles live. No rows gives
  *                        "Creates 0 notes, modifies 0 notes".
+ * `defaultSelection(plan)`
+ *                        module-level and pure: the periods the modal selects
+ *                        when it opens (every configured row).
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
  *                        array of {period, createMode} where createMode is
@@ -2399,6 +2403,7 @@ function createEngine(env) {
 module.exports = {
   createEngine,
   selectionSummary: backfillModule.selectionSummary,
+  defaultSelection: backfillModule.defaultSelection,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
@@ -4373,6 +4378,7 @@ const {
   createEngine,
   mergeSettings,
   selectionSummary,
+  defaultSelection,
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
 } = __require('./engine.js');
@@ -5040,9 +5046,10 @@ class BackfillModal extends Modal {
     const refreshSummary = () =>
       summary.setText(selectionSummary(this.plan, this.selectedPeriods()));
 
+    const selectedByDefault = new Set(defaultSelection(this.plan));
     for (const row of this.plan.rows) {
       const state = {
-        checked: row.configured === true,
+        checked: selectedByDefault.has(row.period),
         createMode: row.createMode || 'block-only',
       };
       this.rows.set(row.period, state);
@@ -5092,10 +5099,13 @@ class BackfillModal extends Modal {
       );
   }
 
-  /** The configured rows whose toggle is on, in plan order. */
+  /**
+   * The rows whose toggle is on, in plan order. Unconfigured rows start off
+   * and their toggles are disabled, so they can never appear here.
+   */
   selectedPeriods() {
     return this.plan.rows
-      .filter((row) => row.configured && (this.rows.get(row.period) || {}).checked)
+      .filter((row) => this.rows.get(row.period).checked)
       .map((row) => row.period);
   }
 

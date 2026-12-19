@@ -150,7 +150,7 @@ async function computePlan(env, { write }) {
   const plan = {
     rows: [],
     totals: emptyTotals(),
-    summary: summaryFor(emptyTotals()),
+    summary: '',
     snapshot: null,
     trackedDays: 0,
     notice: null,
@@ -172,7 +172,7 @@ async function computePlan(env, { write }) {
       PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)]),
     );
     if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
-      plan.summary = summaryFor(plan.totals);
+      plan.summary = selectionSummary(plan, defaultSelection(plan));
       plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
     }
@@ -286,7 +286,7 @@ async function computePlan(env, { write }) {
   } catch {
     plan.rows = [];
     plan.totals = emptyTotals();
-    plan.summary = summaryFor(plan.totals);
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
     plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${RETRY_REPORT}`;
     return plan;
   }
@@ -645,4 +645,5 @@ module.exports = {
   planBackfill,
   executeBackfill,
   selectionSummary,
+  defaultSelection,
 };
