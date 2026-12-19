@@ -13,7 +13,6 @@ const assert = require('node:assert/strict');
 const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const NOW = '2026-12-14T10:00:00+03:00';
 const HOUR = 60 * 60 * 1000;
 
@@ -63,14 +62,14 @@ test('a zero-hour week with focus sessions renders Total 0.00 h, Tracked days 0 
   const settings = withSections(['weekly'], ['average', 'focusSessions', 'tasksDone', 'change']);
   const { env: e, readFile } = env({
     settings,
+    // The previous week's matching Sunday has hours, so only the zero-hour
+    // current window can suppress the change item.
+    snapshot: storedSnapshot({
+      days: { '2026-12-06': { 'Draw A Box': 2 * HOUR } },
+      activity: { '2026-12-13': { focusSessions: 3, tasksDone: 0 } },
+    }),
     files: {
       [NOTES.weekly]: '',
-      // The previous week's matching Sunday has hours, so only the zero-hour
-      // current window can suppress the change item.
-      [SNAPSHOT_PATH]: storedSnapshot({
-        days: { '2026-12-06': { 'Draw A Box': 2 * HOUR } },
-        activity: { '2026-12-13': { focusSessions: 3, tasksDone: 0 } },
-      }),
     },
   });
 
@@ -92,9 +91,9 @@ test('a zero-hour week with focus sessions renders Total 0.00 h, Tracked days 0 
 test('a zero-hour day with only tasks done renders Total 0.00 h and tasks done, omitting zero focus', async () => {
   const { env: e, readFile } = env({
     settings: withSections(['daily'], ['focusSessions', 'tasksDone']),
+    snapshot: storedSnapshot({ activity: { '2026-12-14': { focusSessions: 0, tasksDone: 2 } } }),
     files: {
       [NOTES.daily]: '',
-      [SNAPSHOT_PATH]: storedSnapshot({ activity: { '2026-12-14': { focusSessions: 0, tasksDone: 2 } } }),
     },
   });
 
@@ -116,14 +115,14 @@ test('a zero-hour month with both details omits average and every table, even wi
   settings.showZeroRows = true;
   const { env: e, readFile } = env({
     settings,
+    snapshot: storedSnapshot({
+      activity: {
+        '2026-12-02': { focusSessions: 1, tasksDone: 3 },
+        '2026-12-14': { focusSessions: 0, tasksDone: 1 },
+      },
+    }),
     files: {
       [NOTES.monthly]: '',
-      [SNAPSHOT_PATH]: storedSnapshot({
-        activity: {
-          '2026-12-02': { focusSessions: 1, tasksDone: 3 },
-          '2026-12-14': { focusSessions: 0, tasksDone: 1 },
-        },
-      }),
     },
   });
 
@@ -158,7 +157,8 @@ for (const [label, settings, activity] of NOTHING_TO_SHOW) {
     test(`refreshing a zero-hour week with ${label} leaves a ${kind} note byte-identical and warns`, async () => {
       const { env: e, readFile, writes } = env({
         settings,
-        files: { [NOTES.weekly]: content, [SNAPSHOT_PATH]: storedSnapshot({ activity }) },
+        snapshot: storedSnapshot({ activity }),
+        files: { [NOTES.weekly]: content },
       });
 
       const outcome = await createEngine(e).refreshNote(NOTES.weekly);
@@ -179,7 +179,8 @@ for (const [label, settings, activity] of NOTHING_TO_SHOW) {
 test('creating a zero-hour note with nothing renderable adds nothing and warns', async () => {
   const content = '---\ntags: journal\n---\n# Day\n';
   const { env: e, readFile, writes } = env({
-    files: { [NOTES.daily]: content, [SNAPSHOT_PATH]: storedSnapshot({ activity: {} }) },
+    snapshot: storedSnapshot({ activity: {} }),
+    files: { [NOTES.daily]: content },
   });
 
   const outcome = await createEngine(e).onNoteCreated(NOTES.daily);
@@ -199,9 +200,9 @@ test('an old no-tracked-time block is replaced once its period has renderable ac
   const content = `---\ntags: journal\n---\n${OLD_NO_TIME_BLOCK}\n\nJournal text.\n`;
   const { env: e, readFile } = env({
     settings: withSections(['weekly'], ['tasksDone']),
+    snapshot: storedSnapshot({ activity: { '2026-12-14': { focusSessions: 4, tasksDone: 1 } } }),
     files: {
       [NOTES.weekly]: content,
-      [SNAPSHOT_PATH]: storedSnapshot({ activity: { '2026-12-14': { focusSessions: 4, tasksDone: 1 } } }),
     },
   });
 
@@ -288,11 +289,11 @@ test('a bulk refresh counts notes with nothing renderable as skipped, not failed
   const { env: e, readFile, writesTo } = env({
     desktop: false,
     backups: null,
+    snapshot: storedSnapshot({ days: { '2026-12-02': { Inbox: HOUR } }, activity: {} }),
     files: {
       [NOTES.daily]: markerless,
       [NOTES.weekly]: OLD_NO_TIME_BLOCK + '\n',
       [NOTES.monthly]: '',
-      [SNAPSHOT_PATH]: storedSnapshot({ days: { '2026-12-02': { Inbox: HOUR } }, activity: {} }),
     },
   });
 
@@ -324,10 +325,10 @@ test('a bulk refresh keeps failure guidance for real failures alongside a skippe
   const { env: e } = env({
     desktop: false,
     backups: null,
+    snapshot: storedSnapshot({ activity: {} }),
     files: {
       [NOTES.daily]: '',
       [NOTES.weekly]: '<!-- sp-hours:start -->\nno end marker\n',
-      [SNAPSHOT_PATH]: storedSnapshot({ activity: {} }),
     },
   });
 

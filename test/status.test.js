@@ -11,8 +11,9 @@ const { createEngine } = require('../src/engine.js');
 const { createDefaultSettings } = require('../src/settings.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const NOW = '2026-12-20T10:00:00+03:00';
+// Wherever the environment's snapshot file says it lives is what status shows.
+const SNAPSHOT_PATH = '.config-profile/plugins/super-productive-time/snapshot.json';
 
 function snapshot(overrides = {}) {
   return JSON.stringify({
@@ -33,7 +34,8 @@ test('status reports the snapshot path, age, tracked-day count and every period'
     cp: fivePeriodConfig(),
     backups: null,
     settings: createDefaultSettings(),
-    files: { [SNAPSHOT_PATH]: snapshot() },
+    snapshotPath: SNAPSHOT_PATH,
+    snapshot: snapshot(),
   });
 
   const status = await createEngine(env).status();
@@ -156,7 +158,6 @@ test('period status rows carry the shared cause and hint with their period label
       cp: item.cp(),
       backups: null,
       settings: item.settings(),
-      files: {},
     });
 
     const entry = (await createEngine(env).status()).periods.find(
@@ -172,8 +173,9 @@ test('period status rows carry the shared cause and hint with their period label
 
 test('with no snapshot, status says so and never builds one or touches the backups', async () => {
   let backupsAsked = false;
-  const { env, writes } = createEnv({
+  const { env, writes, snapshotWrites } = createEnv({
     now: NOW,
+    snapshotPath: SNAPSHOT_PATH,
     cp: fivePeriodConfig(),
     backups: {
       '2026-12-20_080000.json': JSON.stringify({
@@ -181,7 +183,6 @@ test('with no snapshot, status says so and never builds one or touches the backu
         project: { ids: [], entities: {} },
       }),
     },
-    files: {},
   });
   env.backups = () => {
     backupsAsked = true;
@@ -200,6 +201,7 @@ test('with no snapshot, status says so and never builds one or touches the backu
   assert.equal(status.reason, 'no-snapshot');
   assert.equal(backupsAsked, false);
   assert.deepEqual(writes, []);
+  assert.deepEqual(snapshotWrites, []);
 });
 
 test('an unreadable snapshot is reported without counting any days', async () => {
@@ -207,7 +209,7 @@ test('an unreadable snapshot is reported without counting any days', async () =>
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: '{ not json' },
+    snapshot: '{ not json',
   });
 
   const status = await createEngine(env).status();
@@ -220,12 +222,12 @@ test('an unreadable snapshot is reported without counting any days', async () =>
 test('status reads Calendar Plus, settings and the snapshot afresh on every call', async () => {
   const cp = fivePeriodConfig();
   const settings = createDefaultSettings();
-  const { env, store } = createEnv({
+  const { env, setSnapshot } = createEnv({
     now: NOW,
     cp,
     backups: null,
     settings,
-    files: { [SNAPSHOT_PATH]: snapshot() },
+    snapshot: snapshot(),
   });
   const engine = createEngine(env);
 
@@ -251,8 +253,7 @@ test('status reads Calendar Plus, settings and the snapshot afresh on every call
     'disabled-in-settings',
   );
 
-  store.set(
-    SNAPSHOT_PATH,
+  setSnapshot(
     snapshot({
       generatedAt: '2026-12-19T10:00:00+03:00',
       days: { '2026-12-01': { Inbox: 3600000 } },
@@ -264,7 +265,7 @@ test('status reads Calendar Plus, settings and the snapshot afresh on every call
 });
 
 test('status reports missing Calendar Plus for every period', async () => {
-  const { env } = createEnv({ now: NOW, cp: null, backups: null, files: {} });
+  const { env } = createEnv({ now: NOW, cp: null, backups: null });
 
   const status = await createEngine(env).status();
 
@@ -279,20 +280,18 @@ test('activity days count the union of tracked, focus and tasks-done days', asyn
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: {
-      [SNAPSHOT_PATH]: snapshot({
-        activity: {
-          // Overlaps a tracked day: counted once.
-          '2026-12-13': { focusSessions: 2, tasksDone: 1 },
-          // Focus only.
-          '2026-12-15': { focusSessions: 1, tasksDone: 0 },
-          // Tasks done only, on a zero-hour tracked day.
-          '2026-12-20': { focusSessions: 0, tasksDone: 3 },
-          // Nothing positive: not an activity day.
-          '2026-12-16': { focusSessions: 0, tasksDone: 0 },
-        },
-      }),
-    },
+    snapshot: snapshot({
+      activity: {
+        // Overlaps a tracked day: counted once.
+        '2026-12-13': { focusSessions: 2, tasksDone: 1 },
+        // Focus only.
+        '2026-12-15': { focusSessions: 1, tasksDone: 0 },
+        // Tasks done only, on a zero-hour tracked day.
+        '2026-12-20': { focusSessions: 0, tasksDone: 3 },
+        // Nothing positive: not an activity day.
+        '2026-12-16': { focusSessions: 0, tasksDone: 0 },
+      },
+    }),
   });
 
   const status = await createEngine(env).status();
@@ -306,16 +305,14 @@ test('activity days count only valid YYYY-MM-DD day keys', async () => {
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: {
-      [SNAPSHOT_PATH]: snapshot({
-        activity: {
-          '2026-12-15': { focusSessions: 1, tasksDone: 0 },
-          'not-a-day': { focusSessions: 5, tasksDone: 5 },
-          '2026-12-1': { focusSessions: 1, tasksDone: 0 },
-          '2026-12-15T00:00': { focusSessions: 0, tasksDone: 2 },
-        },
-      }),
-    },
+    snapshot: snapshot({
+      activity: {
+        '2026-12-15': { focusSessions: 1, tasksDone: 0 },
+        'not-a-day': { focusSessions: 5, tasksDone: 5 },
+        '2026-12-1': { focusSessions: 1, tasksDone: 0 },
+        '2026-12-15T00:00': { focusSessions: 0, tasksDone: 2 },
+      },
+    }),
   });
 
   const status = await createEngine(env).status();
@@ -329,7 +326,7 @@ test('without an activity object, activity days fall back to tracked days', asyn
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: snapshot() },
+    snapshot: snapshot(),
   });
 
   const status = await createEngine(env).status();
@@ -338,7 +335,7 @@ test('without an activity object, activity days fall back to tracked days', asyn
 });
 
 test('with no snapshot, activity days are zero', async () => {
-  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null, files: {} });
+  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null });
 
   const status = await createEngine(env).status();
 

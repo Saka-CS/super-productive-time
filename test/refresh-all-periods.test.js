@@ -30,7 +30,6 @@ const MONTHLY_NOTE = `${MONTHLY_FOLDER}/2026-12.md`;
 const QUARTERLY_NOTE = `${QUARTERLY_FOLDER}/2026-Q4.md`;
 const YEARLY_NOTE = `${YEARLY_FOLDER}/2026.md`;
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const NOW = '2026-12-14T10:00:00+03:00';
 const HOUR = 60 * 60 * 1000;
 
@@ -93,7 +92,7 @@ test('all periods for today refreshes each existing daily, weekly, monthly, quar
   const originals = Object.fromEntries(
     Object.entries(paths).map(([kind, path]) => [path, noteWithStaleBlock(kind)]),
   );
-  const { env, readFile, writesTo, writes } = createEnv({
+  const { env, readFile, snapshotWrites, writes } = createEnv({
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': backupWithDays() },
@@ -127,7 +126,7 @@ test('all periods for today refreshes each existing daily, weekly, monthly, quar
 
   const noteWrites = writes.map((write) => write.path).filter((path) => path.endsWith('.md'));
   assert.deepEqual(noteWrites.sort(), Object.values(paths).sort());
-  assert.equal(writesTo(SNAPSHOT_PATH).length, 1);
+  assert.equal(snapshotWrites.length, 1);
 });
 
 test('all periods for today creates nothing for periods that have no note', async () => {
@@ -214,13 +213,13 @@ test('refresh all periodic notes keeps text outside the markers byte-identical a
   const { env, readFile, writesTo } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
+    snapshot: JSON.stringify({
+      generatedAt: NOW,
+      sourceBackup: '2026-12-14_100000.json',
+      days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
+    }),
     files: {
       [MONTHLY_NOTE]: original,
-      [SNAPSHOT_PATH]: JSON.stringify({
-        generatedAt: NOW,
-        sourceBackup: '2026-12-14_100000.json',
-        days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
-      }),
     },
   });
   const engine = createEngine(env);
@@ -242,13 +241,13 @@ test('all periods for today keeps text outside the markers and a second run chan
   const { env, readFile, writesTo } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
+    snapshot: JSON.stringify({
+      generatedAt: NOW,
+      sourceBackup: '2026-12-14_100000.json',
+      days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
+    }),
     files: {
       [WEEKLY_NOTE]: original,
-      [SNAPSHOT_PATH]: JSON.stringify({
-        generatedAt: NOW,
-        sourceBackup: '2026-12-14_100000.json',
-        days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
-      }),
     },
   });
   const engine = createEngine(env);
@@ -271,11 +270,12 @@ test('a bulk refresh reports the count and the snapshot age from the injected cl
     sourceBackup: '2026-12-14_080000.json',
     days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
   });
-  const { env, writesTo } = createEnv({
+  const { env, snapshotWrites } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [WEEKLY_NOTE]: noteWithStaleBlock('week'), [SNAPSHOT_PATH]: snapshot },
+    snapshot,
+    files: { [WEEKLY_NOTE]: noteWithStaleBlock('week') },
   });
 
   const outcome = await createEngine(env).refreshAll();
@@ -288,7 +288,7 @@ test('a bulk refresh reports the count and the snapshot age from the injected cl
   });
   assert.match(outcome.notice, /refreshed 1 periodic note/);
   assert.match(outcome.notice, /snapshot 2 hours old/);
-  assert.deepEqual(writesTo(SNAPSHOT_PATH), []);
+  assert.deepEqual(snapshotWrites, []);
 });
 
 test('with no period configured both bulk refreshes explain why and write nothing', async () => {
@@ -431,17 +431,17 @@ test('one failing note is reported without aborting the rest of the refresh', as
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: JSON.stringify({
+      generatedAt,
+      sourceBackup: '2026-12-14_080000.json',
+      days: Object.fromEntries(
+        Object.entries(TRACKED_DAYS).map(([day, ms]) => [day, { 'Draw A Box': ms }]),
+      ),
+    }),
     files: {
       [failing]: noteWithStaleBlock('daily'),
       [MONTHLY_NOTE]: noteWithStaleBlock('month'),
       [WEEKLY_NOTE]: noteWithStaleBlock('week'),
-      [SNAPSHOT_PATH]: JSON.stringify({
-        generatedAt,
-        sourceBackup: '2026-12-14_080000.json',
-        days: Object.fromEntries(
-          Object.entries(TRACKED_DAYS).map(([day, ms]) => [day, { 'Draw A Box': ms }]),
-        ),
-      }),
     },
   });
 

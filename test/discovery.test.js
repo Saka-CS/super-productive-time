@@ -144,7 +144,7 @@ test('any JSON file can be the newest backup, chosen by file time', async () => 
       [`${FLATPAK}/sp-export-2026-12-15.json`]: 2000,
     },
   });
-  const { env, readFile } = envWith(discovery, {
+  const { env, readFile, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
     cp: weeklyOnlyConfig(),
     files: { [WEEKLY_NOTE]: '' },
@@ -161,7 +161,7 @@ test('any JSON file can be the newest backup, chosen by file time', async () => 
 
   await engine.refreshNote(WEEKLY_NOTE);
   assert.equal(
-    JSON.parse(readFile(SNAPSHOT_PATH)).sourceBackup,
+    JSON.parse(snapshotText()).sourceBackup,
     'sp-export-2026-12-15.json',
     'the snapshot is built from the file with the newest time',
   );
@@ -181,7 +181,7 @@ test('a corrupt newest JSON file falls back to the newest readable one by file t
       [`${FLATPAK}/sp-export-2026-12-15.json`]: 2000,
     },
   });
-  const { env, readFile } = envWith(discovery, {
+  const { env, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
     cp: weeklyOnlyConfig(),
     files: { [WEEKLY_NOTE]: '' },
@@ -190,7 +190,7 @@ test('a corrupt newest JSON file falls back to the newest readable one by file t
   const built = await createEngine(env).rebuildSnapshot();
 
   assert.equal(built.ok, true);
-  assert.equal(JSON.parse(readFile(SNAPSHOT_PATH)).sourceBackup, '2026-12-14_085000.json');
+  assert.equal(JSON.parse(snapshotText()).sourceBackup, '2026-12-14_085000.json');
 });
 
 test('when several candidates hold backups the one with the newest backup wins', async () => {
@@ -222,7 +222,7 @@ test('a manually set backups directory overrides detection for the next build an
   });
   const settings = createDefaultSettings();
   settings.backupsDir = CUSTOM;
-  const { env, readFile } = envWith(discovery, {
+  const { env, readFile, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
     cp: weeklyOnlyConfig(),
     settings,
@@ -237,7 +237,7 @@ test('a manually set backups directory overrides detection for the next build an
 
   const built = await engine.rebuildSnapshot();
   assert.equal(built.ok, true);
-  assert.equal(JSON.parse(readFile('super-productive-time/snapshot.json')).sourceBackup, '2026-12-14_095500.json');
+  assert.equal(JSON.parse(snapshotText()).sourceBackup, '2026-12-14_095500.json');
 
   await engine.refreshNote(WEEKLY_NOTE);
   assert.match(readFile(WEEKLY_NOTE), /\*\*Total: 2\.00 h\*\*/);
@@ -246,12 +246,10 @@ test('a manually set backups directory overrides detection for the next build an
   settings.backupsDir = '';
   await engine.rebuildSnapshot();
   assert.equal(
-    JSON.parse(readFile('super-productive-time/snapshot.json')).sourceBackup,
+    JSON.parse(snapshotText()).sourceBackup,
     '2026-12-14_085000.json',
   );
 });
-
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 
 function existingSnapshot() {
   return JSON.stringify({
@@ -288,10 +286,11 @@ test('discovery failures explain themselves in prose, never a raw reason code', 
 
 test('no backups anywhere is explained and rendering completes from the last snapshot', async () => {
   const discovery = profile({ dirs: {} });
-  const { env, readFile } = envWith(discovery, {
+  const { env, readFile, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
     cp: weeklyOnlyConfig(),
-    files: { [WEEKLY_NOTE]: '', [SNAPSHOT_PATH]: existingSnapshot() },
+    snapshot: existingSnapshot(),
+    files: { [WEEKLY_NOTE]: '' },
   });
   const engine = createEngine(env);
 
@@ -303,7 +302,7 @@ test('no backups anywhere is explained and rendering completes from the last sna
   const built = await engine.rebuildSnapshot();
   assert.equal(built.ok, false);
   assert.equal(built.reason, 'no-backups-found');
-  assert.equal(readFile(SNAPSHOT_PATH), existingSnapshot());
+  assert.equal(snapshotText(), existingSnapshot());
 
   const outcome = await engine.refreshNote(WEEKLY_NOTE);
   assert.match(readFile(WEEKLY_NOTE), /\*\*Total: 1\.00 h\*\*/);
@@ -315,7 +314,8 @@ test('an unreadable candidate is reported, not thrown, and does not block render
   const { env, readFile } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
     cp: weeklyOnlyConfig(),
-    files: { [WEEKLY_NOTE]: '', [SNAPSHOT_PATH]: existingSnapshot() },
+    snapshot: existingSnapshot(),
+    files: { [WEEKLY_NOTE]: '' },
   });
   const engine = createEngine(env);
 
@@ -365,7 +365,7 @@ test('a manually set directory without JSON backups is explained by the backups 
 });
 
 test('without filesystem access the backups status says so instead of throwing', async () => {
-  const { env } = createEnv({ now: NOW, backups: null, files: {} });
+  const { env } = createEnv({ now: NOW, backups: null });
   env.discovery = () => null;
 
   const status = await createEngine(env).backupsStatus();

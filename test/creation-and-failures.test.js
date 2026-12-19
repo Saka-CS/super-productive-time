@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, SNAPSHOT_PATH } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.js');
 const {
   createEnv,
   weeklyOnlyConfig,
@@ -210,12 +210,13 @@ test('desktop rebuilds the snapshot before rendering; mobile renders the snapsho
     now: NOW,
     cp: weeklyOnlyConfig(),
     backups: { '2026-12-14_095500.json': backupWith(7200000) },
-    files: { [WEEKLY_NOTE]: note, [SNAPSHOT_PATH]: staleSnapshot },
+    snapshot: staleSnapshot,
+    files: { [WEEKLY_NOTE]: note },
   });
   await createEngine(desktop.env).refreshNote(WEEKLY_NOTE);
 
   assert.match(desktop.readFile(WEEKLY_NOTE), /\*\*Total: 2\.00 h\*\*/);
-  const rebuilt = JSON.parse(desktop.readFile(SNAPSHOT_PATH));
+  const rebuilt = JSON.parse(desktop.snapshotText());
   assert.equal(rebuilt.sourceBackup, '2026-12-14_095500.json');
   assert.equal(rebuilt.generatedAt, NOW);
   assert.deepEqual(rebuilt.days, { '2026-12-14': { 'Draw A Box': 7200000 } });
@@ -224,13 +225,14 @@ test('desktop rebuilds the snapshot before rendering; mobile renders the snapsho
     now: NOW,
     cp: weeklyOnlyConfig(),
     backups: null,
-    files: { [WEEKLY_NOTE]: note, [SNAPSHOT_PATH]: staleSnapshot },
+    snapshot: staleSnapshot,
+    files: { [WEEKLY_NOTE]: note },
   });
   const mobileOutcome = await createEngine(mobile.env).refreshNote(WEEKLY_NOTE);
 
   assert.match(mobile.readFile(WEEKLY_NOTE), /\*\*Total: 1\.00 h\*\*/);
   assert.match(mobileOutcome.notice, /snapshot 1 day old/);
-  assert.deepEqual(mobile.writesTo(SNAPSHOT_PATH), []);
+  assert.deepEqual(mobile.snapshotWrites, []);
 });
 
 test('rendering uses the snapshot when the newest backup cannot be read', async () => {
@@ -239,18 +241,19 @@ test('rendering uses the snapshot when the newest backup cannot be read', async 
     sourceBackup: '2026-12-14_090000.json',
     days: { '2026-12-14': { 'Draw A Box': 5400000 } },
   });
-  const { env, readFile } = createEnv({
+  const { env, readFile, snapshotText } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
     backups: { '2026-12-14_100000.json': '{ not json' },
-    files: { [WEEKLY_NOTE]: '', [SNAPSHOT_PATH]: snapshot },
+    snapshot,
+    files: { [WEEKLY_NOTE]: '' },
   });
 
   const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
 
   assert.match(outcome.notice, /snapshot 1 hour old/);
   assert.equal(readFile(WEEKLY_NOTE), `${ONE_AND_A_HALF_HOURS}\n`);
-  assert.equal(readFile(SNAPSHOT_PATH), snapshot);
+  assert.equal(snapshotText(), snapshot);
 });
 
 test('incomplete markers are reported and never overwritten', async () => {
@@ -259,13 +262,13 @@ test('incomplete markers are reported and never overwritten', async () => {
     now: NOW,
     cp: weeklyOnlyConfig(),
     backups: null,
+    snapshot: JSON.stringify({
+      generatedAt: NOW,
+      sourceBackup: '2026-12-14_100000.json',
+      days: {},
+    }),
     files: {
       [WEEKLY_NOTE]: content,
-      [SNAPSHOT_PATH]: JSON.stringify({
-        generatedAt: NOW,
-        sourceBackup: '2026-12-14_100000.json',
-        days: {},
-      }),
     },
   });
 

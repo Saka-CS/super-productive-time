@@ -12,7 +12,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, SNAPSHOT_PATH } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig, backup, task } = require('./helpers.js');
 
 const ROOT = '99 - Meta/01 - Periodic Notes';
@@ -66,8 +66,8 @@ function makeEnv(content, options = {}) {
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: options.snapshot || SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: options.snapshot || SNAPSHOT,
       [WEEKLY_NOTE]: content,
       ...(options.files || {}),
     },
@@ -224,8 +224,8 @@ function makeBackfillEnv(content) {
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: DAILY_SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: DAILY_SNAPSHOT,
       [DAILY_NOTE]: content,
     },
   });
@@ -302,7 +302,7 @@ test('new-note creation and the snapshot keep the ordinary write path', async ()
 
   assert.equal(result.created, 1);
   assert.deepEqual(harness.processes, [], 'creation never uses the atomic operation');
-  assert.ok(harness.writesTo(SNAPSHOT_PATH).length >= 1, 'the snapshot still uses write');
+  assert.ok(harness.snapshotWrites.length >= 1, 'the snapshot still uses write');
 });
 
 test('backfill skips an existing note that becomes already current during the write', async () => {

@@ -46,6 +46,10 @@ const REFRESH_ALL_COMMAND_ID = 'refresh-all';
 // stays short and the four commands stay consistent.
 const BACKFILL_COMMAND_ID = 'backfill';
 
+// Where the hours snapshot lives. Only this adapter knows the path; the
+// engine reaches the file through the environment's `snapshotFile`.
+const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
+
 const SECTION_LABELS = {
   total: 'Total',
   // The stored key stays `daysWorked`; only the visible label changed.
@@ -291,25 +295,28 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       }
     };
 
+    const read = async (path) => {
+      const file = vault.getAbstractFileByPath(normalizePath(path));
+      if (!(file instanceof TFile)) return null;
+      return vault.read(file);
+    };
+
+    const write = async (path, data) => {
+      const normalized = normalizePath(path);
+      const existing = vault.getAbstractFileByPath(normalized);
+      if (existing instanceof TFile) {
+        await vault.modify(existing, data);
+        return;
+      }
+      const parent = normalized.split('/').slice(0, -1).join('/');
+      if (parent) await ensureFolder(parent);
+      await vault.create(normalized, data);
+    };
+
     return {
       vault: {
-        async read(path) {
-          const file = vault.getAbstractFileByPath(normalizePath(path));
-          if (!(file instanceof TFile)) return null;
-          return vault.read(file);
-        },
-
-        async write(path, data) {
-          const normalized = normalizePath(path);
-          const existing = vault.getAbstractFileByPath(normalized);
-          if (existing instanceof TFile) {
-            await vault.modify(existing, data);
-            return;
-          }
-          const parent = normalized.split('/').slice(0, -1).join('/');
-          if (parent) await ensureFolder(parent);
-          await vault.create(normalized, data);
-        },
+        read,
+        write,
 
         // Translation only: normalise the path, require an existing note, and
         // let Obsidian run the read-transform-write atomically. A note that
@@ -337,6 +344,14 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
               normalized ? path.startsWith(`${normalized}/`) : true,
             );
         },
+      },
+
+      // The hours snapshot's own file. It still lives at its vault path for
+      // now; only this adapter knows where.
+      snapshotFile: {
+        path: SNAPSHOT_PATH,
+        read: () => read(SNAPSHOT_PATH),
+        write: (text) => write(SNAPSHOT_PATH, text),
       },
 
       discovery: () => this.discoveryCapability(),

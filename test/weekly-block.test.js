@@ -6,7 +6,6 @@ const assert = require('node:assert/strict');
 const { createEngine } = require('../src/engine.js');
 const { createEnv, weeklyOnlyConfig } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const WEEKLY_NOTE = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';
 const NOW = '2026-12-14T10:44:55+03:00';
 
@@ -40,9 +39,9 @@ test('refreshing a weekly note inserts the block after frontmatter and reports s
   const { env, readFile, writes } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
+    snapshot: JSON.stringify(snapshot()),
     files: {
       [WEEKLY_NOTE]: '---\ntags:\n  - journal\ndate: 2026-12-13\n---\n# Week 51\n\nTemplate text.\n',
-      [SNAPSHOT_PATH]: JSON.stringify(snapshot()),
     },
   });
   const engine = createEngine(env);
@@ -71,9 +70,9 @@ test('a second refresh is byte-identical and reports the note unchanged', async 
   const { env, readFile } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
+    snapshot: JSON.stringify(snapshot()),
     files: {
       [WEEKLY_NOTE]: '---\ntags: journal\n---\n# Week 51\n',
-      [SNAPSHOT_PATH]: JSON.stringify(snapshot()),
     },
   });
   const engine = createEngine(env);
@@ -96,6 +95,7 @@ test('refresh replaces only the region between the markers', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
+    snapshot: JSON.stringify(snapshot()),
     files: {
       [WEEKLY_NOTE]: [
         '---',
@@ -110,7 +110,6 @@ test('refresh replaces only the region between the markers', async () => {
         'Outro stays.',
         '',
       ].join('\n'),
-      [SNAPSHOT_PATH]: JSON.stringify(snapshot()),
     },
   });
   const engine = createEngine(env);
@@ -128,11 +127,11 @@ test('a week with no tracked days and no enabled details leaves the note alone i
   const { env, readFile, writes } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
+    snapshot: JSON.stringify(
+      snapshot({ days: { '2026-12-20': { Outside: 9999999 } } }),
+    ),
     files: {
       [WEEKLY_NOTE]: '---\ntags: journal\n---\n',
-      [SNAPSHOT_PATH]: JSON.stringify(
-        snapshot({ days: { '2026-12-20': { Outside: 9999999 } } }),
-      ),
     },
   });
   const engine = createEngine(env);
@@ -153,9 +152,9 @@ test('numbers use the configured decimals', async () => {
       ...require('../src/settings.js').createDefaultSettings(),
       decimals: 1,
     },
+    snapshot: JSON.stringify(snapshot()),
     files: {
       [WEEKLY_NOTE]: '',
-      [SNAPSHOT_PATH]: JSON.stringify(snapshot()),
     },
   });
   const engine = createEngine(env);
@@ -171,13 +170,13 @@ test('project titles cannot break the table with pipes or newlines', async () =>
   const { env, readFile } = createEnv({
     now: NOW,
     cp: weeklyOnlyConfig(),
+    snapshot: JSON.stringify(
+      snapshot({
+        days: { '2026-12-14': { 'Line\nBreak | Pipe': 3600000 } },
+      }),
+    ),
     files: {
       [WEEKLY_NOTE]: '',
-      [SNAPSHOT_PATH]: JSON.stringify(
-        snapshot({
-          days: { '2026-12-14': { 'Line\nBreak | Pipe': 3600000 } },
-        }),
-      ),
     },
   });
   const engine = createEngine(env);

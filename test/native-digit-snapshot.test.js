@@ -13,7 +13,7 @@ process.env.TZ = 'Etc/GMT-3';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const {
   createEnv,
   fivePeriodConfig,
@@ -73,19 +73,19 @@ const ENGLISH_SNAPSHOT = `{
 `;
 
 test('an English device writes the reference snapshot', async () => {
-  const { env, readFile } = createEnv({ now: NOW, backups: { [BACKUP_NAME]: BACKUP } });
+  const { env, snapshotText } = createEnv({ now: NOW, backups: { [BACKUP_NAME]: BACKUP } });
   const result = await createEngine(env).rebuildSnapshot();
   assert.equal(result.ok, true);
-  assert.equal(readFile(SNAPSHOT_PATH), ENGLISH_SNAPSHOT);
+  assert.equal(snapshotText(), ENGLISH_SNAPSHOT);
 });
 
 test('rebuilding under each native-digit locale writes the same snapshot an English device would', async () => {
   await underEachNativeDigitLocale(
     () => createEnv({ now: NOW, backups: { [BACKUP_NAME]: BACKUP } }),
-    async ({ env, readFile }, locale) => {
+    async ({ env, snapshotText }, locale) => {
       const result = await createEngine(env).rebuildSnapshot();
       assert.equal(result.ok, true, locale);
-      assert.equal(readFile(SNAPSHOT_PATH), ENGLISH_SNAPSHOT, locale);
+      assert.equal(snapshotText(), ENGLISH_SNAPSHOT, locale);
     },
   );
 });
@@ -111,9 +111,9 @@ async function snapshotsBuiltUnderEachLocale() {
   const built = {};
   await underEachNativeDigitLocale(
     () => createEnv({ now: NOW, backups: { [BACKUP_NAME]: BACKUP } }),
-    async ({ env, readFile }, locale) => {
+    async ({ env, snapshotText }, locale) => {
       await createEngine(env).rebuildSnapshot();
-      built[locale] = readFile(SNAPSHOT_PATH);
+      built[locale] = snapshotText();
     },
   );
   return built;
@@ -126,7 +126,8 @@ function englishPhoneWith(snapshot) {
     cp: fivePeriodConfig(),
     backups: null,
     settings: withActivity(),
-    files: { [NOTES.daily]: '', [NOTES.weekly]: '', [SNAPSHOT_PATH]: snapshot },
+    snapshot,
+    files: { [NOTES.daily]: '', [NOTES.weekly]: '' },
   });
 }
 

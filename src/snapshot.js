@@ -2,9 +2,10 @@
 
 // The hours snapshot: the single derived document every render reads.
 //
-// Fixed vault path, no setting. Desktop builds it from the newest readable
-// backup before a render; mobile never builds it and uses whatever sync
-// delivered. A failed build never deletes or rewrites an existing snapshot.
+// Read and written only through the environment's `snapshotFile`; where that
+// file lives is the adapter's business. Desktop builds it from the newest
+// readable backup before a render; mobile never builds it and uses whatever
+// sync delivered. A failed build never deletes or rewrites an existing snapshot.
 
 const {
   DAY_KEY,
@@ -16,9 +17,6 @@ const {
   readNewestReadable,
 } = require('./backups.js');
 const { discoveryOf, backupsStatus } = require('./discover.js');
-
-const SNAPSHOT_FOLDER = 'super-productive-time';
-const SNAPSHOT_PATH = `${SNAPSHOT_FOLDER}/snapshot.json`;
 
 function serialize(snapshot) {
   return `${JSON.stringify(snapshot, null, 2)}\n`;
@@ -84,18 +82,19 @@ async function resolveCapability(env) {
 /**
  * Builds the snapshot from the newest readable backup. With `write:false` the
  * snapshot is built in memory only, so a plan can count accurately without
- * changing a single byte of the vault. Never throws.
+ * writing the snapshot file. Never throws.
  */
 async function buildWith(env, capability, { write }) {
+  const path = env.snapshotFile.path;
   let readable;
   try {
     readable = await readNewestReadable(capability);
   } catch {
-    return { ok: false, reason: 'backups-unreadable', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+    return { ok: false, reason: 'backups-unreadable', snapshot: null, path: env.snapshotFile.path, ageMs: null };
   }
 
   if (!readable) {
-    return { ok: false, reason: 'no-readable-backup', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+    return { ok: false, reason: 'no-readable-backup', snapshot: null, path: env.snapshotFile.path, ageMs: null };
   }
 
   const snapshot = {
@@ -106,17 +105,16 @@ async function buildWith(env, capability, { write }) {
   };
 
   if (write === false) {
-    return { ok: true, reason: null, snapshot, path: SNAPSHOT_PATH, ageMs: 0 };
+    return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
   }
 
   try {
-    await env.vault.createFolder(SNAPSHOT_FOLDER);
-    await env.vault.write(SNAPSHOT_PATH, serialize(snapshot));
+    await env.snapshotFile.write(serialize(snapshot));
   } catch {
-    return { ok: false, reason: 'snapshot-write-failed', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+    return { ok: false, reason: 'snapshot-write-failed', snapshot: null, path: env.snapshotFile.path, ageMs: null };
   }
 
-  return { ok: true, reason: null, snapshot, path: SNAPSHOT_PATH, ageMs: 0 };
+  return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
 }
 
 /**
@@ -142,7 +140,7 @@ async function prepareSnapshot(env, options = {}) {
           ok: false,
           reason: resolved.reason || 'no-filesystem',
           snapshot: null,
-          path: SNAPSHOT_PATH,
+          path: env.snapshotFile.path,
           ageMs: null,
         };
   } catch {
@@ -151,7 +149,7 @@ async function prepareSnapshot(env, options = {}) {
       ok: false,
       reason: 'snapshot-build-failed',
       snapshot: null,
-      path: SNAPSHOT_PATH,
+      path: env.snapshotFile.path,
       ageMs: null,
     };
   }
@@ -164,7 +162,7 @@ async function prepareSnapshot(env, options = {}) {
   }
 
   // A non-persisting build is the freshest data available and lives only in
-  // memory, so planning counts from it without changing the vault.
+  // memory, so planning counts from it without writing the snapshot file.
   if (!write && build.ok && build.snapshot) {
     read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
   }
@@ -178,13 +176,13 @@ async function rebuildSnapshot(env, options = {}) {
 }
 
 /**
- * Reads the snapshot currently in the vault.
+ * Reads the snapshot file as it currently stands.
  * @returns {Promise<{snapshot: object|null, reason: string|null, ageMs: number|null}>}
  */
 async function readSnapshot(env) {
   let raw;
   try {
-    raw = await env.vault.read(SNAPSHOT_PATH);
+    raw = await env.snapshotFile.read();
   } catch {
     return { snapshot: null, reason: 'snapshot-unreadable', ageMs: null };
   }
@@ -289,8 +287,6 @@ function formatAge(ageMs) {
 }
 
 module.exports = {
-  SNAPSHOT_FOLDER,
-  SNAPSHOT_PATH,
   serialize,
   resolveCapability,
   prepareSnapshot,

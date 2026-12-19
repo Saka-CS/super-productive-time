@@ -13,7 +13,6 @@ const { createEngine } = require('../src/engine.js');
 const { createDefaultSettings } = require('../src/settings.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const MONTHLY_NOTE = '99 - Meta/01 - Periodic Notes/Monthly/2026-12.md';
 const QUARTERLY_NOTE = '99 - Meta/01 - Periodic Notes/Quarterly/2026-Q4.md';
 const YEARLY_NOTE = '99 - Meta/01 - Periodic Notes/Yearly/2026.md';
@@ -44,9 +43,9 @@ test('a monthly note is split into Sunday-start weeks clipped to the month and l
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: snapshot(DECEMBER_DAYS),
     files: {
       [MONTHLY_NOTE]: '',
-      [SNAPSHOT_PATH]: snapshot(DECEMBER_DAYS),
     },
   });
 
@@ -86,9 +85,9 @@ test('zero-value rows add the empty weeks of a month, still labelled by date ran
     cp: fivePeriodConfig(),
     backups: null,
     settings,
+    snapshot: snapshot(DECEMBER_DAYS),
     files: {
       [MONTHLY_NOTE]: '',
-      [SNAPSHOT_PATH]: snapshot(DECEMBER_DAYS),
     },
   });
 
@@ -105,14 +104,14 @@ test('a quarterly note is split by short month name, omitting months without hou
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
+    snapshot: snapshot({
+      '2026-09-30': { Outside: 3600000 },
+      '2026-10-05': { 'Draw A Box': 3600000 },
+      '2026-11-10': { 'Draw A Box': 7200000 },
+      '2027-01-01': { Outside: 3600000 },
+    }),
     files: {
       [QUARTERLY_NOTE]: '',
-      [SNAPSHOT_PATH]: snapshot({
-        '2026-09-30': { Outside: 3600000 },
-        '2026-10-05': { 'Draw A Box': 3600000 },
-        '2026-11-10': { 'Draw A Box': 7200000 },
-        '2027-01-01': { Outside: 3600000 },
-      }),
     },
   });
 
@@ -144,15 +143,15 @@ test('a yearly note splits by short month name, in order, and ignores other year
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: snapshot({
+      '2025-12-31': { Outside: 3600000 },
+      '2026-01-15': { Inbox: 3600000 },
+      '2026-03-02': { Inbox: 5400000 },
+      '2026-12-13': { Inbox: 1800000 },
+      '2027-01-01': { Outside: 3600000 },
+    }),
     files: {
       [YEARLY_NOTE]: '',
-      [SNAPSHOT_PATH]: snapshot({
-        '2025-12-31': { Outside: 3600000 },
-        '2026-01-15': { Inbox: 3600000 },
-        '2026-03-02': { Inbox: 5400000 },
-        '2026-12-13': { Inbox: 1800000 },
-        '2027-01-01': { Outside: 3600000 },
-      }),
     },
   });
 
@@ -188,10 +187,10 @@ test('zero-value rows add the empty months of a quarter and of a year', async ()
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
+    snapshot: snapshot({ '2026-10-05': { Inbox: 3600000 } }),
     files: {
       [QUARTERLY_NOTE]: '',
       [YEARLY_NOTE]: '',
-      [SNAPSHOT_PATH]: snapshot({ '2026-10-05': { Inbox: 3600000 } }),
     },
   });
 
@@ -296,7 +295,8 @@ ${PROJECTS}
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
-    files: { ...files, [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS) },
+    snapshot: snapshot(FIVE_NOTE_DAYS),
+    files: { ...files },
   });
   const engine = createEngine(env);
 
@@ -317,14 +317,14 @@ test('a year-boundary week belongs to its week-year and counts exactly its seven
     now: '2027-01-01T10:00:00+03:00',
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: snapshot({
+      '2026-12-26': { Outside: 9999999 },
+      '2026-12-27': { Inbox: 3600000 },
+      '2027-01-01': { Inbox: 1800000 },
+      '2027-01-03': { Outside: 9999999 },
+    }),
     files: {
       [note]: '',
-      [SNAPSHOT_PATH]: snapshot({
-        '2026-12-26': { Outside: 9999999 },
-        '2026-12-27': { Inbox: 3600000 },
-        '2027-01-01': { Inbox: 1800000 },
-        '2027-01-03': { Outside: 9999999 },
-      }),
     },
   });
 
@@ -349,12 +349,12 @@ test('notes outside every configured folder, with non-parsing titles, or in a di
     now: NOW,
     cp,
     backups: null,
+    snapshot: snapshot(FIVE_NOTE_DAYS),
     files: {
       [outside]: 'Journal text.\n',
       [nonParsing]: 'Not a periodic note.\n',
       [disabled]: 'Quarterly text.\n',
       [emptyFolder]: 'Daily text.\n',
-      [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS),
     },
   });
   const engine = createEngine(env);
@@ -388,7 +388,8 @@ test('a period folder nested inside another is recognised as the more specific p
     now: NOW,
     cp,
     backups: null,
-    files: { [note]: '', [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS) },
+    snapshot: snapshot(FIVE_NOTE_DAYS),
+    files: { [note]: '' },
   });
   const engine = createEngine(env);
 
@@ -413,7 +414,8 @@ test('a second daily series in its own folder is decorated as a daily note', asy
     now: NOW,
     cp,
     backups: null,
-    files: { [note]: '', [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS) },
+    snapshot: snapshot(FIVE_NOTE_DAYS),
+    files: { [note]: '' },
   });
   const engine = createEngine(env);
 
@@ -451,7 +453,8 @@ test('a second daily series sharing the daily folder is skipped, and the note is
     now: NOW,
     cp,
     backups: null,
-    files: { [note]: '', [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS) },
+    snapshot: snapshot(FIVE_NOTE_DAYS),
+    files: { [note]: '' },
   });
   const engine = createEngine(env);
 
@@ -491,10 +494,10 @@ test('per-period section toggles are respected and a section of another period n
     cp: fivePeriodConfig(),
     backups: null,
     settings,
+    snapshot: snapshot(FIVE_NOTE_DAYS),
     files: {
       [daily]: '',
       [weekly]: '',
-      [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS),
     },
   });
   const engine = createEngine(env);
@@ -530,7 +533,8 @@ test('decimals and the share toggle shape the tables from settings', async () =>
     cp: fivePeriodConfig(),
     backups: null,
     settings,
-    files: { [MONTHLY_NOTE]: '', [SNAPSHOT_PATH]: snapshot(FIVE_NOTE_DAYS) },
+    snapshot: snapshot(FIVE_NOTE_DAYS),
+    files: { [MONTHLY_NOTE]: '' },
   });
 
   await createEngine(env).refreshNote(MONTHLY_NOTE);

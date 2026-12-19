@@ -13,7 +13,6 @@ const assert = require('node:assert/strict');
 
 const {
   createEngine,
-  SNAPSHOT_PATH,
   createDefaultSettings,
 } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
@@ -59,8 +58,8 @@ function makeEnv(content, options = {}) {
     cp: fivePeriodConfig(),
     backups: null,
     settings: options.settings,
+    snapshot: SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: SNAPSHOT,
       [WEEKLY_NOTE]: content,
       ...(options.files || {}),
     },
@@ -631,8 +630,8 @@ test('refresh all counts ambiguous and malformed notes as failed and leaves them
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: SNAPSHOT,
       [WEEKLY_NOTE]: current,
       [MONTHLY_NOTE]: ambiguous,
       [YEARLY_NOTE]: malformed,
@@ -664,8 +663,8 @@ test('backfill planning skips ambiguous and malformed notes with dedicated reaso
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: SNAPSHOT,
       [DAILY_NOTE]: ambiguous,
       [WEEKLY_NOTE]: startOnly,
       [YEARLY_NOTE]: unclosed,
@@ -704,7 +703,8 @@ test('backfill still modifies an existing markerless note', async () => {
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: SNAPSHOT, [WEEKLY_NOTE]: content },
+    snapshot: SNAPSHOT,
+    files: { [WEEKLY_NOTE]: content },
   });
 
   const result = await createEngine(env).executeBackfill([

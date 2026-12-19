@@ -16,7 +16,6 @@ const assert = require('node:assert/strict');
 const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const FOLDER = '99 - Meta/01 - Periodic Notes';
 const note = {
   weekly: (key) => `${FOLDER}/Weekly/${key}.md`,
@@ -61,7 +60,8 @@ async function render(path, { now, settings, days, activity }) {
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
-    files: { [path]: '', [SNAPSHOT_PATH]: snapshotJson(days, activity) },
+    snapshot: snapshotJson(days, activity),
+    files: { [path]: '' },
   });
   const outcome = await createEngine(env).refreshNote(path);
   return { outcome, content: readFile(path) };
@@ -382,7 +382,8 @@ test('labels follow the moment locale for the weekday and the prior month name',
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
-    files: { [weekly]: '', [monthly]: '', [SNAPSHOT_PATH]: snapshotJson(days) },
+    snapshot: snapshotJson(days),
+    files: { [weekly]: '', [monthly]: '' },
   });
   try {
     moment.locale('xx-test');

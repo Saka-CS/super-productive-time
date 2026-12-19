@@ -12,7 +12,6 @@ const assert = require('node:assert/strict');
 const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const NOTES = {
   daily: '99 - Meta/01 - Periodic Notes/Daily/2026-12-14.md',
   weekly: '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md',
@@ -41,7 +40,8 @@ async function render(note, { now, settings, days } = {}) {
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: settings || createDefaultSettings(),
-    files: { [note]: '', [SNAPSHOT_PATH]: snapshot(days) },
+    snapshot: snapshot(days),
+    files: { [note]: '' },
   });
   const outcome = await createEngine(env).refreshNote(note);
   return { outcome, content: readFile(note) };

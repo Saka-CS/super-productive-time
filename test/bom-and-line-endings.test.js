@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, SNAPSHOT_PATH } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
 const ROOT = '99 - Meta/01 - Periodic Notes';
@@ -53,8 +53,8 @@ test('a new note created from a CRLF template uses CRLF for the block and insert
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: DAILY_SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: DAILY_SNAPSHOT,
       'Templates/Daily Note.md': template,
     },
   });
@@ -80,8 +80,8 @@ test('a new note created from a CRLF template without a trailing newline keeps t
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: DAILY_SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: DAILY_SNAPSHOT,
       'Templates/Daily Note.md': template,
     },
   });
@@ -103,8 +103,8 @@ test('a block-only creation uses LF even when a CRLF template is configured', as
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: DAILY_SNAPSHOT,
     files: {
-      [SNAPSHOT_PATH]: DAILY_SNAPSHOT,
       'Templates/Daily Note.md': template,
     },
   });

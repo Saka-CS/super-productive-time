@@ -16,7 +16,6 @@ const {
 } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig, weeklyOnlyConfig } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const NOW = '2026-12-14T10:44:55+03:00';
 const WEEKLY_NOTE = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';
 
@@ -61,9 +60,9 @@ function weeklyEnv(settings, content = '---\ntags: journal\n---\n# Week 51\n\nTe
     cp: weeklyOnlyConfig(),
     backups: null,
     settings,
+    snapshot: snapshot(),
     files: {
       [WEEKLY_NOTE]: content,
-      [SNAPSHOT_PATH]: snapshot(),
     },
   });
 }
@@ -165,7 +164,8 @@ test('each period master switch off leaves its notes untouched and reports why',
       cp: fivePeriodConfig({ withQuarterly: true }),
       backups: null,
       settings,
-      files: { [note]: 'Existing text.\n', [SNAPSHOT_PATH]: snapshot() },
+      snapshot: snapshot(),
+      files: { [note]: 'Existing text.\n' },
     });
     const engine = createEngine(env);
 
@@ -214,7 +214,8 @@ test('every applicable section can be switched off independently', async () => {
         cp: fivePeriodConfig({ withQuarterly: true }),
         backups: null,
         settings,
-        files: { [note]: '', [SNAPSHOT_PATH]: snapshot() },
+        snapshot: snapshot(),
+        files: { [note]: '' },
       });
 
       await createEngine(env).refreshNote(note);
@@ -237,7 +238,8 @@ test('daily notes never offer tracked days, even when a settings file asks for i
     cp: fivePeriodConfig(),
     backups: null,
     settings,
-    files: { [PERIOD_NOTES.daily]: '', [SNAPSHOT_PATH]: snapshot() },
+    snapshot: snapshot(),
+    files: { [PERIOD_NOTES.daily]: '' },
   });
   const engine = createEngine(env);
 
@@ -306,13 +308,13 @@ test('sections belonging to another period are never offered and never render', 
     [PERIOD_NOTES.monthly]: '',
     [PERIOD_NOTES.quarterly]: '',
     [PERIOD_NOTES.yearly]: '',
-    [SNAPSHOT_PATH]: snapshot(),
   };
   const { env, readFile } = createEnv({
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
+    snapshot: snapshot(),
     files,
   });
   const renderer = createEngine(env);

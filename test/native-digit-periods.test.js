@@ -16,7 +16,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const moment = require('moment');
 
-const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const {
   configureLocale,
   createEnv,
@@ -88,7 +88,8 @@ function fixture(path, { now, days, settings }) {
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
-    files: { [path]: '', [SNAPSHOT_PATH]: snapshotJson(days) },
+    snapshot: snapshotJson(days),
+    files: { [path]: '' },
   });
 }
 

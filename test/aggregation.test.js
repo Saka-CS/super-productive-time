@@ -6,11 +6,9 @@ const assert = require('node:assert/strict');
 const { createEngine } = require('../src/engine.js');
 const { createEnv, backup, task } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
-
-function parseSnapshot(readFile) {
-  const raw = readFile(SNAPSHOT_PATH);
-  assert.notEqual(raw, null, `expected ${SNAPSHOT_PATH} to be written`);
+function parseSnapshot(snapshotText) {
+  const raw = snapshotText();
+  assert.notEqual(raw, null, 'expected the snapshot file to be written');
   return JSON.parse(raw);
 }
 
@@ -61,7 +59,7 @@ test('the snapshot counts leaf tasks once across every store and attributes time
     task: [task('old', { projectId: 'P1', timeSpentOnDay: { '2026-01-01': 1000 } })],
   });
 
-  const { env, readFile, createdFolders } = createEnv({
+  const { env, snapshotText } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
     backups: {
       // Deliberately unordered, with a non-JSON file beside the backups.
@@ -77,7 +75,7 @@ test('the snapshot counts leaf tasks once across every store and attributes time
   assert.equal(result.ok, true);
   assert.equal(result.reason, null);
 
-  const snapshot = parseSnapshot(readFile);
+  const snapshot = parseSnapshot(snapshotText);
   assert.equal(snapshot.sourceBackup, '2026-12-14_100000.json');
   assert.equal(snapshot.generatedAt, '2026-12-14T10:00:00+03:00');
   assert.deepEqual(snapshot.days, {
@@ -87,7 +85,6 @@ test('the snapshot counts leaf tasks once across every store and attributes time
     '2026-12-16': { 'Read | Write': 3600000 },
     '2026-12-17': { Inbox: 1800000 },
   });
-  assert.ok(createdFolders.has('super-productive-time'));
   assert.equal(result.ageMs, 0);
 });
 
@@ -96,7 +93,7 @@ test('a malformed newest backup falls back to the newest readable one', async ()
     projects: { P1: 'Draw A Box' },
     task: [task('a', { projectId: 'P1', timeSpentOnDay: { '2026-12-13': 3600000 } })],
   });
-  const { env, readFile } = createEnv({
+  const { env, snapshotText } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
     backups: {
       '2026-12-14_090000.json': valid,
@@ -107,7 +104,7 @@ test('a malformed newest backup falls back to the newest readable one', async ()
   const result = await createEngine(env).rebuildSnapshot();
 
   assert.equal(result.ok, true);
-  assert.equal(parseSnapshot(readFile).sourceBackup, '2026-12-14_090000.json');
+  assert.equal(parseSnapshot(snapshotText).sourceBackup, '2026-12-14_090000.json');
 });
 
 test('unreadable backups leave an existing snapshot untouched and report why', async () => {
@@ -116,9 +113,9 @@ test('unreadable backups leave an existing snapshot untouched and report why', a
     sourceBackup: '2026-12-13_100000.json',
     days: { '2026-12-13': { Inbox: 3600000 } },
   });
-  const { env, readFile, writes } = createEnv({
+  const { env, snapshotText, snapshotWrites, writes } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
-    files: { [SNAPSHOT_PATH]: previous },
+    snapshot: previous,
     backups: { '2026-12-14_100000.json': '{ broken' },
   });
 
@@ -126,7 +123,8 @@ test('unreadable backups leave an existing snapshot untouched and report why', a
 
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'no-readable-backup');
-  assert.equal(readFile(SNAPSHOT_PATH), previous);
+  assert.equal(snapshotText(), previous);
+  assert.deepEqual(snapshotWrites, []);
   assert.deepEqual(writes, []);
 });
 

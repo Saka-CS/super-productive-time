@@ -24,7 +24,7 @@
  *     Resolves to the file's text, or null when the file does not exist.
  *   @property {(path: string, data: string) => Promise<void>} vault.write
  *     Replaces the file's content; creates the file when absent. Used for new
- *     notes and the snapshot, where there is no prior content to race against.
+ *     notes, where there is no prior content to race against.
  *   @property {(path: string, transform: (data: string) => string|Promise<string>)
  *     => Promise<string|null>} vault.process
  *     Atomically rewrites an existing file: reads the latest text, applies
@@ -39,10 +39,21 @@
  *     All file paths under `prefix` (recursive). Reserved for backfill and
  *     bulk refresh; ticket 01 does not call it.
  *
+ * @property {SnapshotFile} snapshotFile
+ *   The hours snapshot's own file. The engine reads and writes the snapshot
+ *   only through this capability and never through `vault`; the adapter alone
+ *   decides where the file lives.
+ *   @typedef {Object} SnapshotFile
+ *   @property {string} path  where the file lives, as shown to the person
+ *   @property {() => Promise<string|null>} read
+ *     Resolves to the file's text, or null when the file does not exist.
+ *   @property {(text: string) => Promise<void>} write
+ *     Writes the whole file, creating any missing parent folder first.
+ *
  * @property {() => BackupsCapability|null} backups
  *   Live capability for Super Productivity's backups directory. `null` means
  *   "this platform cannot reach the filesystem" (mobile) — the engine then
- *   never builds a snapshot and renders only what is already in the vault.
+ *   never builds a snapshot and renders only from the existing snapshot file.
  *   @typedef {Object} BackupsCapability
  *   @property {() => Promise<string[]>} list   backup filenames, not paths
  *   @property {(name: string) => Promise<string>} read  raw JSON text
@@ -120,7 +131,7 @@
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
  * `status()`             fresh, read-only view for the settings page. Reads the
- *                        vault's existing snapshot only: it never builds one and
+ *                        existing snapshot file only: it never builds one and
  *                        never asks the backups capability, so it is safe on
  *                        mobile and with no backups directory. Nothing is
  *                        cached; every call re-reads Calendar Plus, the
@@ -216,14 +227,14 @@ const refreshModule = require('./refresh.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
- * snapshot already in the vault is read.
+ * existing snapshot file is read.
  */
 async function readStatus(env) {
   const read = await snapshotModule.readSnapshot(env);
   const snapshot = read.snapshot;
 
   return {
-    snapshotPath: snapshotModule.SNAPSHOT_PATH,
+    snapshotPath: env.snapshotFile.path,
     available: Boolean(snapshot),
     generatedAt: snapshot ? snapshot.generatedAt : null,
     sourceBackup: snapshot ? snapshot.sourceBackup : null,
@@ -298,7 +309,6 @@ function createEngine(env) {
 
 module.exports = {
   createEngine,
-  SNAPSHOT_PATH: snapshotModule.SNAPSHOT_PATH,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,

@@ -9,7 +9,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
 const ROOT = '99 - Meta/01 - Periodic Notes';
@@ -34,12 +34,13 @@ function withSections(sectionsByPeriod) {
   return settings;
 }
 
-function env({ settings = createDefaultSettings(), files = {} } = {}) {
+function env({ settings = createDefaultSettings(), files = {}, snapshot = null } = {}) {
   return createEnv({
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
+    snapshot,
     files,
   });
 }
@@ -53,11 +54,9 @@ function keysByPeriod(plan) {
 test('a focus-only day is planned only for the period whose focus section is enabled', async () => {
   const { env: e, writes } = env({
     settings: withSections({ weekly: ['focusSessions'] }),
-    files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
-      }),
-    },
+    snapshot: storedSnapshot({
+      activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
+    }),
   });
 
   const plan = await createEngine(e).planBackfill();
@@ -73,11 +72,9 @@ test('a focus-only day is planned only for the period whose focus section is ena
 test('a completion-only day is planned only where the tasks-done section is enabled', async () => {
   const { env: e } = env({
     settings: withSections({ monthly: ['tasksDone'], weekly: ['focusSessions'] }),
-    files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        activity: { '2026-07-03': { focusSessions: 0, tasksDone: 4 } },
-      }),
-    },
+    snapshot: storedSnapshot({
+      activity: { '2026-07-03': { focusSessions: 0, tasksDone: 4 } },
+    }),
   });
 
   const plan = await createEngine(e).planBackfill();
@@ -93,15 +90,13 @@ test('each period gates on its own switches, while tracked-hour days qualify eve
       monthly: ['tasksDone'],
       yearly: ['focusSessions', 'tasksDone'],
     }),
-    files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
-        activity: {
-          '2026-07-03': { focusSessions: 2, tasksDone: 0 },
-          '2026-08-20': { focusSessions: 0, tasksDone: 1 },
-        },
-      }),
-    },
+    snapshot: storedSnapshot({
+      days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
+      activity: {
+        '2026-07-03': { focusSessions: 2, tasksDone: 0 },
+        '2026-08-20': { focusSessions: 0, tasksDone: 1 },
+      },
+    }),
   });
 
   const plan = await createEngine(e).planBackfill();
@@ -121,14 +116,12 @@ test('each period gates on its own switches, while tracked-hour days qualify eve
 
 test('with both detail sections off, backfill stays hours-only', async () => {
   const { env: e } = env({
-    files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
-        activity: {
-          '2026-07-03': { focusSessions: 5, tasksDone: 3 },
-        },
-      }),
-    },
+    snapshot: storedSnapshot({
+      days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
+      activity: {
+        '2026-07-03': { focusSessions: 5, tasksDone: 3 },
+      },
+    }),
   });
 
   const plan = await createEngine(e).planBackfill();
@@ -144,11 +137,9 @@ test('with both detail sections off, backfill stays hours-only', async () => {
 
 test('activity with every detail section off is nothing to backfill', async () => {
   const { env: e, writes } = env({
-    files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        activity: { '2026-12-14': { focusSessions: 5, tasksDone: 3 } },
-      }),
-    },
+    snapshot: storedSnapshot({
+      activity: { '2026-12-14': { focusSessions: 5, tasksDone: 3 } },
+    }),
   });
 
   const plan = await createEngine(e).planBackfill();
@@ -173,10 +164,10 @@ test('activity-only keys keep the existing modify and skip decisions', async () 
   const malformed = '<!-- sp-hours:start -->\nno end marker\n';
   const { env: e, writes } = env({
     settings: withSections({ weekly: ['focusSessions'], monthly: ['focusSessions'] }),
+    snapshot: storedSnapshot({
+      activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
+    }),
     files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
-      }),
       [weekly]: complete,
       [monthly]: malformed,
     },
@@ -198,10 +189,10 @@ test('execution writes only eligible keys, rendering the activity they were plan
   const monthly = `${ROOT}/Monthly/2026-12.md`;
   const { env: e, writtenPaths, readFile } = env({
     settings: withSections({ weekly: ['focusSessions'] }),
+    snapshot: storedSnapshot({
+      activity: { '2026-12-14': { focusSessions: 2, tasksDone: 1 } },
+    }),
     files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        activity: { '2026-12-14': { focusSessions: 2, tasksDone: 1 } },
-      }),
       [monthly]: '# December\n',
     },
   });
@@ -233,11 +224,9 @@ test('execution never creates a note for a key that stopped being renderable', a
   const settings = withSections({ weekly: ['focusSessions'] });
   const { env: e, writes } = env({
     settings,
-    files: {
-      [SNAPSHOT_PATH]: storedSnapshot({
-        activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
-      }),
-    },
+    snapshot: storedSnapshot({
+      activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
+    }),
   });
   const engine = createEngine(e);
 

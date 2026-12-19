@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const periods = require('../src/periods.js');
 const {
   createEnv,
@@ -82,8 +82,8 @@ test('the plan counts missing notes, marker-less notes and existing blocks per p
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
+    snapshot: twoDaySnapshot(),
     files: {
-      [SNAPSHOT_PATH]: twoDaySnapshot(),
       [DAILY_TODAY]: '# Monday\n',
       [WEEKLY_NOTE]: `${block(WEEKLY_BODY)}\n`,
       [MONTHLY_JULY]: 'July journal.\n',
@@ -133,7 +133,7 @@ test('a single note is phrased in the singular in the summary', async () => {
     now: NOW,
     cp: weeklyOnlyConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: oneDaySnapshot() },
+    snapshot: oneDaySnapshot(),
   });
 
   const plan = await createEngine(env).planBackfill();
@@ -146,7 +146,7 @@ test('unconfigured periods are present but disabled with a reason and write noth
     now: NOW,
     cp: weeklyOnlyConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+    snapshot: twoDaySnapshot(),
   });
   const engine = createEngine(env);
 
@@ -175,7 +175,7 @@ test('with Calendar Plus missing every row is disabled and nothing is created', 
     now: NOW,
     cp: null,
     backups: null,
-    files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+    snapshot: twoDaySnapshot(),
   });
   const engine = createEngine(env);
 
@@ -261,7 +261,7 @@ test('disabled backfill rows use the shared cause and hint for every reason', as
       cp: item.cp(),
       backups: null,
       settings: item.settings ? item.settings() : createDefaultSettings(),
-      files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+      snapshot: twoDaySnapshot(),
     });
 
     const plan = await createEngine(env).planBackfill();
@@ -288,7 +288,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
       now: NOW,
       cp: fivePeriodConfig(),
       backups: null,
-      files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+      snapshot: twoDaySnapshot(),
     });
 
     const plan = await createEngine(env).planBackfill();
@@ -311,7 +311,6 @@ test('a plan with no tracked hours or enabled activity says how to create them',
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: {},
   });
 
   const plan = await createEngine(env).planBackfill();
@@ -329,8 +328,8 @@ test('an empty selection (a cancelled dialog) writes nothing and says how to pro
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: twoDaySnapshot(),
     files: {
-      [SNAPSHOT_PATH]: twoDaySnapshot(),
       [DAILY_TODAY]: '# Monday\n',
     },
   });
@@ -352,7 +351,6 @@ test('execution that loses the snapshot says how to make it available again', as
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: {},
   });
 
   const result = await createEngine(env).executeBackfill([
@@ -374,7 +372,7 @@ test('an unexpected plan failure uses the standard retry and report sentence', a
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+    snapshot: twoDaySnapshot(),
   });
   env.calendarPlus = () => {
     throw new Error('boom');
@@ -394,7 +392,7 @@ test('an unexpected execution failure keeps the consequence and adds retry guida
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+    snapshot: twoDaySnapshot(),
   });
   env.settings = () => {
     throw new Error('boom');
@@ -415,7 +413,6 @@ test('an unexpected execution failure keeps the consequence and adds retry guida
 
 test('executing writes exactly the planned counts, and a second run only skips', async () => {
   const files = {
-    [SNAPSHOT_PATH]: twoDaySnapshot(),
     [DAILY_TODAY]: '# Monday\n',
     [WEEKLY_NOTE]: `${block(WEEKLY_BODY)}\n`,
     [MONTHLY_JULY]: 'July journal.\n',
@@ -424,6 +421,7 @@ test('executing writes exactly the planned counts, and a second run only skips',
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
+    snapshot: twoDaySnapshot(),
     files,
   });
   const engine = createEngine(env);
@@ -481,12 +479,12 @@ test('an existing note without markers keeps every original byte when the block 
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: JSON.stringify({
+      generatedAt: '2026-12-14T09:00:00+03:00',
+      sourceBackup: '2026-12-14_085500.json',
+      days: { '2026-07-03': { 'Draw A Box': 3600000 } },
+    }),
     files: {
-      [SNAPSHOT_PATH]: JSON.stringify({
-        generatedAt: '2026-12-14T09:00:00+03:00',
-        sourceBackup: '2026-12-14_085500.json',
-        days: { '2026-07-03': { 'Draw A Box': 3600000 } },
-      }),
       [DAILY_NOTE]: original,
     },
   });
@@ -508,12 +506,12 @@ test('end insertion appends without trimming original bytes', async () => {
     cp: fivePeriodConfig(),
     backups: null,
     settings,
+    snapshot: JSON.stringify({
+      generatedAt: '2026-12-14T09:00:00+03:00',
+      sourceBackup: '2026-12-14_085500.json',
+      days: { '2026-07-03': { 'Draw A Box': 3600000 } },
+    }),
     files: {
-      [SNAPSHOT_PATH]: JSON.stringify({
-        generatedAt: '2026-12-14T09:00:00+03:00',
-        sourceBackup: '2026-12-14_085500.json',
-        days: { '2026-07-03': { 'Draw A Box': 3600000 } },
-      }),
       [DAILY_NOTE]: original,
     },
   });
@@ -535,8 +533,8 @@ Started {{time}}; yesterday {{yesterday}}; tomorrow {{tomorrow}}; minus {{date-1
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: oneDaySnapshot('2026-07-03', 3600000),
     files: {
-      [SNAPSHOT_PATH]: oneDaySnapshot('2026-07-03', 3600000),
       'Templates/Daily Note.md': template,
     },
   });
@@ -561,8 +559,8 @@ Monday {{monday:YYYY-MM-DD}}, Sunday {{sunday:YYYY-MM-DD}}, plus {{date+1d}}.
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: oneDaySnapshot('2026-12-14', 7200000),
     files: {
-      [SNAPSHOT_PATH]: oneDaySnapshot('2026-12-14', 7200000),
       'Templates/Weekly Note.md': template,
     },
   });
@@ -583,7 +581,7 @@ test('block-only notes contain nothing but the block and a newline', async () =>
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: oneDaySnapshot() },
+    snapshot: oneDaySnapshot(),
   });
 
   await createEngine(env).executeBackfill([
@@ -599,7 +597,7 @@ test('creating a note creates every missing parent folder, root first', async ()
     cp: fivePeriodConfig(),
     backups: null,
     folders: [],
-    files: { [SNAPSHOT_PATH]: oneDaySnapshot() },
+    snapshot: oneDaySnapshot(),
   });
 
   await createEngine(env).executeBackfill([
@@ -628,11 +626,11 @@ test('planning reads the newest backup into memory without writing anything', as
     ],
   });
 
-  const { env, readFile, writes, createdFolders } = createEnv({
+  const { env, snapshotText, snapshotWrites, writes, createdFolders } = createEnv({
     now: NOW,
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': freshBackup },
-    files: { [SNAPSHOT_PATH]: stale },
+    snapshot: stale,
   });
 
   const plan = await createEngine(env).planBackfill();
@@ -643,7 +641,8 @@ test('planning reads the newest backup into memory without writing anything', as
   assert.equal(plan.snapshot.sourceBackup, '2026-12-14_095500.json');
   assert.deepEqual(writes, []);
   assert.equal(createdFolders.size, 0);
-  assert.equal(JSON.parse(readFile(SNAPSHOT_PATH)).sourceBackup, '2026-12-01_100000.json');
+  assert.deepEqual(snapshotWrites, []);
+  assert.equal(JSON.parse(snapshotText()).sourceBackup, '2026-12-01_100000.json');
 });
 
 test('planning and cancelling with no snapshot writes nothing, not even the snapshot', async () => {
@@ -651,7 +650,7 @@ test('planning and cancelling with no snapshot writes nothing, not even the snap
     projects: { P1: 'Draw A Box' },
     task: [task('leaf', { projectId: 'P1', timeSpentOnDay: { '2026-12-14': 3600000 } })],
   });
-  const { env, writes, createdFolders } = createEnv({
+  const { env, writes, createdFolders, snapshotText, snapshotWrites } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
     backups: { '2026-12-14_095500.json': freshBackup },
@@ -662,7 +661,8 @@ test('planning and cancelling with no snapshot writes nothing, not even the snap
   assert.ok(plan.rows.length > 0);
   assert.deepEqual(writes, []);
   assert.equal(createdFolders.size, 0);
-  assert.equal(await env.vault.exists(SNAPSHOT_PATH), false);
+  assert.deepEqual(snapshotWrites, []);
+  assert.equal(snapshotText(), null);
 });
 
 test('executing persists the snapshot once, before writing notes', async () => {
@@ -670,7 +670,7 @@ test('executing persists the snapshot once, before writing notes', async () => {
     projects: { P1: 'Draw A Box' },
     task: [task('leaf', { projectId: 'P1', timeSpentOnDay: { '2026-12-14': 3600000 } })],
   });
-  const { env, writes, writesTo } = createEnv({
+  const { env, writes, snapshotWrites } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
     backups: { '2026-12-14_095500.json': freshBackup },
@@ -681,8 +681,12 @@ test('executing persists the snapshot once, before writing notes', async () => {
   ]);
 
   assert.equal(result.created, 1);
-  assert.equal(writesTo(SNAPSHOT_PATH).length, 1);
-  assert.equal(writes[0].path, SNAPSHOT_PATH, 'the snapshot is written before any note');
+  assert.equal(snapshotWrites.length, 1);
+  assert.ok(writes.length > 0);
+  assert.ok(
+    writes.every((write) => write.seq > snapshotWrites[0].seq),
+    'the snapshot is written before any note',
+  );
 });
 
 test('an existing note that cannot be read is skipped and never overwritten', async () => {
@@ -690,8 +694,8 @@ test('an existing note that cannot be read is skipped and never overwritten', as
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
+    snapshot: oneDaySnapshot(),
     files: {
-      [SNAPSHOT_PATH]: oneDaySnapshot(),
       [MONTHLY_DECEMBER]: 'private journal that cannot be read',
     },
   });
@@ -728,7 +732,7 @@ test('a create never lands on a path that became occupied during execution', asy
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: oneDaySnapshot() },
+    snapshot: oneDaySnapshot(),
   });
 
   // A synced note arrives after the plan but before the create is written:
@@ -757,7 +761,7 @@ test('a write failure is reported per note without aborting the rest', async () 
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    files: { [SNAPSHOT_PATH]: twoDaySnapshot() },
+    snapshot: twoDaySnapshot(),
   });
 
   const realWrite = env.vault.write;

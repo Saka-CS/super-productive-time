@@ -2072,7 +2072,7 @@ __define("engine.js", function (module, exports, __require) {
  *     Resolves to the file's text, or null when the file does not exist.
  *   @property {(path: string, data: string) => Promise<void>} vault.write
  *     Replaces the file's content; creates the file when absent. Used for new
- *     notes and the snapshot, where there is no prior content to race against.
+ *     notes, where there is no prior content to race against.
  *   @property {(path: string, transform: (data: string) => string|Promise<string>)
  *     => Promise<string|null>} vault.process
  *     Atomically rewrites an existing file: reads the latest text, applies
@@ -2087,10 +2087,21 @@ __define("engine.js", function (module, exports, __require) {
  *     All file paths under `prefix` (recursive). Reserved for backfill and
  *     bulk refresh; ticket 01 does not call it.
  *
+ * @property {SnapshotFile} snapshotFile
+ *   The hours snapshot's own file. The engine reads and writes the snapshot
+ *   only through this capability and never through `vault`; the adapter alone
+ *   decides where the file lives.
+ *   @typedef {Object} SnapshotFile
+ *   @property {string} path  where the file lives, as shown to the person
+ *   @property {() => Promise<string|null>} read
+ *     Resolves to the file's text, or null when the file does not exist.
+ *   @property {(text: string) => Promise<void>} write
+ *     Writes the whole file, creating any missing parent folder first.
+ *
  * @property {() => BackupsCapability|null} backups
  *   Live capability for Super Productivity's backups directory. `null` means
  *   "this platform cannot reach the filesystem" (mobile) — the engine then
- *   never builds a snapshot and renders only what is already in the vault.
+ *   never builds a snapshot and renders only from the existing snapshot file.
  *   @typedef {Object} BackupsCapability
  *   @property {() => Promise<string[]>} list   backup filenames, not paths
  *   @property {(name: string) => Promise<string>} read  raw JSON text
@@ -2168,7 +2179,7 @@ __define("engine.js", function (module, exports, __require) {
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
  * `status()`             fresh, read-only view for the settings page. Reads the
- *                        vault's existing snapshot only: it never builds one and
+ *                        existing snapshot file only: it never builds one and
  *                        never asks the backups capability, so it is safe on
  *                        mobile and with no backups directory. Nothing is
  *                        cached; every call re-reads Calendar Plus, the
@@ -2264,14 +2275,14 @@ const refreshModule = __require('./refresh.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
- * snapshot already in the vault is read.
+ * existing snapshot file is read.
  */
 async function readStatus(env) {
   const read = await snapshotModule.readSnapshot(env);
   const snapshot = read.snapshot;
 
   return {
-    snapshotPath: snapshotModule.SNAPSHOT_PATH,
+    snapshotPath: env.snapshotFile.path,
     available: Boolean(snapshot),
     generatedAt: snapshot ? snapshot.generatedAt : null,
     sourceBackup: snapshot ? snapshot.sourceBackup : null,
@@ -2346,7 +2357,6 @@ function createEngine(env) {
 
 module.exports = {
   createEngine,
-  SNAPSHOT_PATH: snapshotModule.SNAPSHOT_PATH,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
@@ -4003,9 +4013,10 @@ __define("snapshot.js", function (module, exports, __require) {
 
 // The hours snapshot: the single derived document every render reads.
 //
-// Fixed vault path, no setting. Desktop builds it from the newest readable
-// backup before a render; mobile never builds it and uses whatever sync
-// delivered. A failed build never deletes or rewrites an existing snapshot.
+// Read and written only through the environment's `snapshotFile`; where that
+// file lives is the adapter's business. Desktop builds it from the newest
+// readable backup before a render; mobile never builds it and uses whatever
+// sync delivered. A failed build never deletes or rewrites an existing snapshot.
 
 const {
   DAY_KEY,
@@ -4017,9 +4028,6 @@ const {
   readNewestReadable,
 } = __require('./backups.js');
 const { discoveryOf, backupsStatus } = __require('./discover.js');
-
-const SNAPSHOT_FOLDER = 'super-productive-time';
-const SNAPSHOT_PATH = `${SNAPSHOT_FOLDER}/snapshot.json`;
 
 function serialize(snapshot) {
   return `${JSON.stringify(snapshot, null, 2)}\n`;
@@ -4085,18 +4093,19 @@ async function resolveCapability(env) {
 /**
  * Builds the snapshot from the newest readable backup. With `write:false` the
  * snapshot is built in memory only, so a plan can count accurately without
- * changing a single byte of the vault. Never throws.
+ * writing the snapshot file. Never throws.
  */
 async function buildWith(env, capability, { write }) {
+  const path = env.snapshotFile.path;
   let readable;
   try {
     readable = await readNewestReadable(capability);
   } catch {
-    return { ok: false, reason: 'backups-unreadable', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+    return { ok: false, reason: 'backups-unreadable', snapshot: null, path: env.snapshotFile.path, ageMs: null };
   }
 
   if (!readable) {
-    return { ok: false, reason: 'no-readable-backup', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+    return { ok: false, reason: 'no-readable-backup', snapshot: null, path: env.snapshotFile.path, ageMs: null };
   }
 
   const snapshot = {
@@ -4107,17 +4116,16 @@ async function buildWith(env, capability, { write }) {
   };
 
   if (write === false) {
-    return { ok: true, reason: null, snapshot, path: SNAPSHOT_PATH, ageMs: 0 };
+    return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
   }
 
   try {
-    await env.vault.createFolder(SNAPSHOT_FOLDER);
-    await env.vault.write(SNAPSHOT_PATH, serialize(snapshot));
+    await env.snapshotFile.write(serialize(snapshot));
   } catch {
-    return { ok: false, reason: 'snapshot-write-failed', snapshot: null, path: SNAPSHOT_PATH, ageMs: null };
+    return { ok: false, reason: 'snapshot-write-failed', snapshot: null, path: env.snapshotFile.path, ageMs: null };
   }
 
-  return { ok: true, reason: null, snapshot, path: SNAPSHOT_PATH, ageMs: 0 };
+  return { ok: true, reason: null, snapshot, path: env.snapshotFile.path, ageMs: 0 };
 }
 
 /**
@@ -4143,7 +4151,7 @@ async function prepareSnapshot(env, options = {}) {
           ok: false,
           reason: resolved.reason || 'no-filesystem',
           snapshot: null,
-          path: SNAPSHOT_PATH,
+          path: env.snapshotFile.path,
           ageMs: null,
         };
   } catch {
@@ -4152,7 +4160,7 @@ async function prepareSnapshot(env, options = {}) {
       ok: false,
       reason: 'snapshot-build-failed',
       snapshot: null,
-      path: SNAPSHOT_PATH,
+      path: env.snapshotFile.path,
       ageMs: null,
     };
   }
@@ -4165,7 +4173,7 @@ async function prepareSnapshot(env, options = {}) {
   }
 
   // A non-persisting build is the freshest data available and lives only in
-  // memory, so planning counts from it without changing the vault.
+  // memory, so planning counts from it without writing the snapshot file.
   if (!write && build.ok && build.snapshot) {
     read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
   }
@@ -4179,13 +4187,13 @@ async function rebuildSnapshot(env, options = {}) {
 }
 
 /**
- * Reads the snapshot currently in the vault.
+ * Reads the snapshot file as it currently stands.
  * @returns {Promise<{snapshot: object|null, reason: string|null, ageMs: number|null}>}
  */
 async function readSnapshot(env) {
   let raw;
   try {
-    raw = await env.vault.read(SNAPSHOT_PATH);
+    raw = await env.snapshotFile.read();
   } catch {
     return { snapshot: null, reason: 'snapshot-unreadable', ageMs: null };
   }
@@ -4290,8 +4298,6 @@ function formatAge(ageMs) {
 }
 
 module.exports = {
-  SNAPSHOT_FOLDER,
-  SNAPSHOT_PATH,
   serialize,
   resolveCapability,
   prepareSnapshot,
@@ -4353,6 +4359,10 @@ const REFRESH_ALL_COMMAND_ID = 'refresh-all';
 // Obsidian itself prefixes every command id with the plugin id, so the raw id
 // stays short and the four commands stay consistent.
 const BACKFILL_COMMAND_ID = 'backfill';
+
+// Where the hours snapshot lives. Only this adapter knows the path; the
+// engine reaches the file through the environment's `snapshotFile`.
+const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 
 const SECTION_LABELS = {
   total: 'Total',
@@ -4599,25 +4609,28 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       }
     };
 
+    const read = async (path) => {
+      const file = vault.getAbstractFileByPath(normalizePath(path));
+      if (!(file instanceof TFile)) return null;
+      return vault.read(file);
+    };
+
+    const write = async (path, data) => {
+      const normalized = normalizePath(path);
+      const existing = vault.getAbstractFileByPath(normalized);
+      if (existing instanceof TFile) {
+        await vault.modify(existing, data);
+        return;
+      }
+      const parent = normalized.split('/').slice(0, -1).join('/');
+      if (parent) await ensureFolder(parent);
+      await vault.create(normalized, data);
+    };
+
     return {
       vault: {
-        async read(path) {
-          const file = vault.getAbstractFileByPath(normalizePath(path));
-          if (!(file instanceof TFile)) return null;
-          return vault.read(file);
-        },
-
-        async write(path, data) {
-          const normalized = normalizePath(path);
-          const existing = vault.getAbstractFileByPath(normalized);
-          if (existing instanceof TFile) {
-            await vault.modify(existing, data);
-            return;
-          }
-          const parent = normalized.split('/').slice(0, -1).join('/');
-          if (parent) await ensureFolder(parent);
-          await vault.create(normalized, data);
-        },
+        read,
+        write,
 
         // Translation only: normalise the path, require an existing note, and
         // let Obsidian run the read-transform-write atomically. A note that
@@ -4645,6 +4658,14 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
               normalized ? path.startsWith(`${normalized}/`) : true,
             );
         },
+      },
+
+      // The hours snapshot's own file. It still lives at its vault path for
+      // now; only this adapter knows where.
+      snapshotFile: {
+        path: SNAPSHOT_PATH,
+        read: () => read(SNAPSHOT_PATH),
+        write: (text) => write(SNAPSHOT_PATH, text),
       },
 
       discovery: () => this.discoveryCapability(),

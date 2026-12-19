@@ -16,7 +16,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const moment = require('moment');
 
-const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig, periodicNotePath: notePath, underEachNativeDigitLocale } = require('./helpers.js');
 
 const NOW = '2026-12-14T10:00:00+03:00';
@@ -70,7 +70,8 @@ function fixture({ snapshot, settings, files = {} }) {
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
-    files: { [SNAPSHOT_PATH]: snapshot, ...files },
+    snapshot,
+    files: { ...files },
   });
 }
 
@@ -137,7 +138,7 @@ test('backfill plans and creates the notes Calendar Plus names in native digits'
         list.map((key) => notePath(period, key)),
       );
       assert.deepEqual(
-        writtenPaths().filter((path) => path !== SNAPSHOT_PATH).sort(),
+        writtenPaths().sort(),
         expectedPaths.sort(),
         `${locale}: exactly the native-digit notes are written`,
       );

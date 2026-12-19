@@ -21,6 +21,9 @@ const PERIOD_FOLDERS = {
 /** The path of a periodic note in `fivePeriodConfig`'s folders. */
 const periodicNotePath = (period, key) => `${PERIODIC_ROOT}/${PERIOD_FOLDERS[period]}/${key}.md`;
 
+/** Where the fake snapshot file says it lives unless a test picks a path. */
+const DEFAULT_SNAPSHOT_PATH = '.obsidian/plugins/super-productive-time/snapshot.json';
+
 /** The suite's calendar week convention: Sunday-first, the week holding 1 January numbered first. */
 const SUNDAY_START_WEEK = Object.freeze({ dow: 0, doy: 6 });
 
@@ -103,6 +106,9 @@ function fivePeriodConfig({ withQuarterly = false } = {}) {
  * @param {object|null} [options.cp] live Calendar Plus options
  * @param {object} [options.settings] plugin settings
  * @param {string} [options.now] the clock, parseable by moment
+ * @param {string} [options.snapshotPath] where the in-memory snapshot file says it lives
+ * @param {string|null} [options.snapshot] initial snapshot file text; null or absent means no file
+ * @param {boolean} [options.snapshotWriteFails] every snapshot write rejects, leaving the text as it was
  */
 function createEnv(options = {}) {
   const {
@@ -113,6 +119,9 @@ function createEnv(options = {}) {
     cp = null,
     settings = null,
     now = '2026-12-20T10:00:00+03:00',
+    snapshotPath = DEFAULT_SNAPSHOT_PATH,
+    snapshot = null,
+    snapshotWriteFails = false,
   } = options;
 
   const mm = configureLocale();
@@ -121,13 +130,31 @@ function createEnv(options = {}) {
   const processes = [];
   const processHooks = [];
   const createdFolders = new Set();
+  // One counter across vault and snapshot writes, so a test can tell which
+  // came first without the two logs being merged.
+  let sequence = 0;
+  let snapshotText = snapshot;
+  const snapshotWrites = [];
+
+  // The hours snapshot's own capability: never part of the vault store.
+  const snapshotFile = {
+    path: snapshotPath,
+    async read() {
+      return snapshotText;
+    },
+    async write(text) {
+      if (snapshotWriteFails) throw new Error('snapshot write failed');
+      snapshotWrites.push({ content: text, seq: sequence++ });
+      snapshotText = text;
+    },
+  };
 
   const vault = {
     async read(path) {
       return store.has(path) ? store.get(path) : null;
     },
     async write(path, content) {
-      writes.push({ path, content });
+      writes.push({ path, content, seq: sequence++ });
       store.set(path, content);
     },
     // The atomic existing-note write. A hook can change or delete the note
@@ -174,6 +201,7 @@ function createEnv(options = {}) {
     vault,
     moment: mm,
     backups: () => backupsCapability,
+    snapshotFile,
     isDesktop: () => desktop,
     calendarPlus: () => cp,
     settings: () => settings || require('../src/settings.js').createDefaultSettings(),
@@ -186,6 +214,13 @@ function createEnv(options = {}) {
     writes,
     processes,
     createdFolders,
+    snapshotWrites,
+    /** The snapshot file's current text, or null when there is none. */
+    snapshotText: () => snapshotText,
+    /** Test-only: replaces the snapshot file, as sync delivering a new one would. */
+    setSnapshot(text) {
+      snapshotText = text;
+    },
     readFile: (path) => (store.has(path) ? store.get(path) : null),
     writtenPaths: () => writes.map((w) => w.path),
     writesTo: (path) => writes.filter((w) => w.path === path),
@@ -266,6 +301,7 @@ function backup({ task: active = [], archiveYoung, archiveOld, projects = {} } =
 }
 
 module.exports = {
+  DEFAULT_SNAPSHOT_PATH,
   SUNDAY_START_WEEK,
   WEEKLY_FOLDER,
   MONTHLY_FOLDER,

@@ -13,7 +13,6 @@ const assert = require('node:assert/strict');
 const { createEngine } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig, backup, task } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const NOW = '2026-12-14T10:00:00+03:00';
 const HOUR = 60 * 60 * 1000;
 
@@ -144,9 +143,9 @@ test('given the same snapshot, mobile and desktop render byte-identical blocks i
     desktop: false,
     backups: null,
     cp: fivePeriodConfig({ withQuarterly: true }),
+    snapshot: snapshot(),
     files: {
       ...noteFiles('---\ntags: journal\n---\n'),
-      [SNAPSHOT_PATH]: snapshot(),
     },
   });
   const desktopEngine = createEngine(desktop.env);
@@ -170,8 +169,8 @@ test('given the same snapshot, mobile and desktop render byte-identical blocks i
     );
   }
 
-  assert.ok(desktop.writesTo(SNAPSHOT_PATH).length >= 1);
-  assert.deepEqual(mobile.writesTo(SNAPSHOT_PATH), []);
+  assert.ok(desktop.snapshotWrites.length >= 1);
+  assert.deepEqual(mobile.snapshotWrites, []);
 });
 
 test('the shared rendering path never touches the backups capability on mobile', async () => {
@@ -180,7 +179,8 @@ test('the shared rendering path never touches the backups capability on mobile',
     desktop: false,
     backups: null,
     cp: fivePeriodConfig({ withQuarterly: true }),
-    files: { ...noteFiles(), [SNAPSHOT_PATH]: snapshot() },
+    snapshot: snapshot(),
+    files: { ...noteFiles() },
   });
 
   let touched = 0;
@@ -219,9 +219,9 @@ test('rendering from a synced snapshot reports its age so staleness is visible',
     desktop: false,
     backups: null,
     cp: fivePeriodConfig({ withQuarterly: true }),
+    snapshot: snapshot('2026-12-11T10:00:00+03:00'),
     files: {
       ...noteFiles('---\ntags: journal\n---\n'),
-      [SNAPSHOT_PATH]: snapshot('2026-12-11T10:00:00+03:00'),
     },
   });
   const engine = createEngine(env);
@@ -281,9 +281,9 @@ test('a note with one malformed marker is reported and left byte for byte alone 
     desktop: false,
     backups: null,
     cp: fivePeriodConfig({ withQuarterly: true }),
+    snapshot: snapshot(),
     files: {
       [PERIOD_NOTES.daily]: malformed,
-      [SNAPSHOT_PATH]: snapshot(),
     },
   });
 
@@ -305,10 +305,10 @@ test('creating a second note in the same period, and re-firing create for either
     desktop: false,
     backups: null,
     cp: fivePeriodConfig({ withQuarterly: true }),
+    snapshot: snapshot(),
     files: {
       [first]: '',
       [second]: '',
-      [SNAPSHOT_PATH]: snapshot(),
     },
   });
   const engine = createEngine(env);

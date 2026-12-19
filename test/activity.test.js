@@ -15,8 +15,6 @@ const assert = require('node:assert/strict');
 const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.js');
 const { createEnv, fivePeriodConfig, backup, task, entityState } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
-
 /** A UTC instant in milliseconds. */
 const at = (iso) => Date.parse(iso);
 
@@ -25,9 +23,9 @@ function withMetrics(base, metrics) {
 }
 
 async function rebuild(backupJson, now = '2026-12-14T10:00:00+03:00') {
-  const { env, readFile } = createEnv({ now, backups: { '2026-12-14_100000.json': backupJson } });
+  const { env, snapshotText } = createEnv({ now, backups: { '2026-12-14_100000.json': backupJson } });
   const result = await createEngine(env).rebuildSnapshot();
-  return { result, raw: readFile(SNAPSHOT_PATH) };
+  return { result, raw: snapshotText() };
 }
 
 test('the snapshot carries sorted per-day focus sessions and tasks done after the tracked-hours map', async () => {
@@ -198,7 +196,8 @@ async function render(note, { settings, ...snapshotOptions } = {}) {
     cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: settings || createDefaultSettings(),
-    files: { [note]: '', [SNAPSHOT_PATH]: storedSnapshot(snapshotOptions) },
+    snapshot: storedSnapshot(snapshotOptions),
+    files: { [note]: '' },
   });
   const outcome = await createEngine(env).refreshNote(note);
   return { outcome, content: readFile(note) };
