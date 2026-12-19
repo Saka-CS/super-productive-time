@@ -332,13 +332,13 @@ test('focus sessions and tasks done are offered for every period, in settings or
     'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek',
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byWeek', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth',
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'change', 'byProject', 'byMonth', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
-    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth',
+    'total', 'daysWorked', 'average', 'focusSessions', 'tasksDone', 'byProject', 'byMonth', 'byWeekday',
   ]);
 });
 
