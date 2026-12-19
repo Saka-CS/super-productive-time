@@ -2131,7 +2131,11 @@ async function scenarioM(runRoot) {
 
   await check('the settings tab shows the renamed and new section labels', async () => {
     const text = await panelText(ctx.plugin.settingTabs[0]);
-    for (const label of ['Tracked days', 'Average', 'Focus sessions', 'Tasks done', 'Tasks created', 'Change']) {
+    const labels = [
+      'Tracked days', 'Average', 'Weekend share', 'Focus sessions', 'Tasks done', 'Tasks created', 'Change',
+      'Share shift', 'By weekday',
+    ];
+    for (const label of labels) {
       assert.ok(text.includes(label), `settings should offer "${label}"`);
     }
     assert.equal(text.includes('Days worked'), false, 'the old label is gone');
