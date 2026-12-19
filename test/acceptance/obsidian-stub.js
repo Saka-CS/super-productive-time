@@ -339,10 +339,13 @@ function normalizePath(input) {
 // The vault, backed by a real directory.
 // ---------------------------------------------------------------------------
 
-function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
+function createVault({ root, fs, configDir = '.obsidian', excludedPrefix = configDir }) {
   const files = new Map();
   const folders = new Map();
   const listeners = { create: [], modify: [], delete: [], rename: [] };
+  // Every path read through the Vault API or the adapter, so a run can prove a
+  // file was never read.
+  const reads = [];
 
   const rootAbs = path.resolve(root);
 
@@ -420,7 +423,8 @@ function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
   }
 
   const vault = {
-    configDir: '.obsidian',
+    configDir,
+    reads,
 
     // Like Obsidian, the Vault API does not index the config folder: plugins
     // reach files there only through the adapter.
@@ -479,6 +483,7 @@ function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
     async read(fileOrPath) {
       const normalized =
         typeof fileOrPath === 'string' ? normalizePath(fileOrPath) : normalizePath(fileOrPath.path);
+      reads.push(normalized);
       return fs.readFileSync(absolute(normalized), 'utf8');
     },
 
@@ -525,6 +530,7 @@ function createVault({ root, fs, excludedPrefix = '.obsidian' }) {
         return statOf(vaultPath) !== null;
       },
       async read(vaultPath) {
+        reads.push(normalizePath(vaultPath));
         return fs.readFileSync(absolute(vaultPath), 'utf8');
       },
       async write(vaultPath, data) {
@@ -600,14 +606,15 @@ class Plugin {
  * @param {string} options.fakeHome       absolute path standing in for the home directory
  * @param {Object} options.cpOptions      Calendar Plus' live options
  * @param {boolean} [options.desktop]
+ * @param {string} [options.configDir]  the vault's config folder, `.obsidian` by default
  * @param {Object} options.fs             the guarded filesystem
  */
-function createObsidian({ vaultRoot, fakeHome, cpOptions, desktop = true, fs }) {
+function createObsidian({ vaultRoot, fakeHome, cpOptions, desktop = true, configDir, fs }) {
   const moment = createMoment();
   const notices = [];
   const fsOpens = [];
 
-  const vault = createVault({ root: vaultRoot, fs });
+  const vault = createVault({ root: vaultRoot, fs, configDir });
 
   const layoutCallbacks = [];
 

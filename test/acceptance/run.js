@@ -219,6 +219,7 @@ async function setup({
   preNotes = {},
   cpOptions = null,
   withoutCalendarPlus = false,
+  configDir = '.obsidian',
 }) {
   const root = path.join(runRoot, label);
   paths.assertDisposableRoot(root);
@@ -228,20 +229,20 @@ async function setup({
   const vaultRoot = path.join(root, 'vault');
   const fakeHome = path.join(root, 'fake-home');
   const backupsDir = path.join(fakeHome, '.config', 'superProductivity', 'backups');
-  const pluginDir = path.join(vaultRoot, '.obsidian', 'plugins', 'super-productive-time');
+  const pluginDir = path.join(vaultRoot, configDir, 'plugins', 'super-productive-time');
 
-  for (const directory of [vaultRoot, path.join(vaultRoot, '.obsidian', 'plugins'), backupsDir]) {
+  for (const directory of [vaultRoot, path.join(vaultRoot, configDir, 'plugins'), backupsDir]) {
     gfs.mkdirSync(directory, { recursive: true });
   }
 
   // Install exactly the folder a person would copy out of the repository.
   copyDirectory(PLUGIN_SOURCE, pluginDir, gfs);
   const manifest = JSON.parse(gfs.readFileSync(path.join(pluginDir, 'manifest.json'), 'utf8'));
-  manifest.dir = '.obsidian/plugins/super-productive-time';
+  manifest.dir = `${configDir}/plugins/super-productive-time`;
 
   // Enable it the way Obsidian's community-plugins settings does.
   gfs.writeFileSync(
-    path.join(vaultRoot, '.obsidian', 'community-plugins.json'),
+    path.join(vaultRoot, configDir, 'community-plugins.json'),
     `${JSON.stringify(['calendar-plus', 'super-productive-time'], null, 2)}\n`,
   );
 
@@ -271,6 +272,7 @@ async function setup({
     fakeHome,
     cpOptions: liveCalendarPlus,
     desktop,
+    configDir,
     fs: gfs,
   });
 
@@ -2261,6 +2263,81 @@ async function scenarioM(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario N — the snapshot follows the running plugin's folder
+// ---------------------------------------------------------------------------
+
+async function scenarioN(runRoot) {
+  group("Scenario N — the snapshot lives in the running plugin's folder");
+
+  const configDir = '.obsidian-mobile';
+  const ownSnapshot = `${configDir}/plugins/super-productive-time/snapshot.json`;
+  const custom = await setup({ runRoot, label: 'n-config-dir', configDir });
+
+  await check('with a non-default config folder the snapshot is written in that folder', async () => {
+    assert.equal(custom.harness.vault.configDir, configDir);
+    assert.equal(custom.exists(ownSnapshot), true, `the snapshot must be at ${ownSnapshot}`);
+    assert.equal(JSON.parse(custom.read(ownSnapshot)).sourceBackup, fixture.BACKUP_NAMES.base);
+    assert.equal(custom.exists('.obsidian'), false, 'nothing may be written under a pinned .obsidian');
+    assert.equal(custom.exists(OLD_VAULT_FOLDER), false, 'the load must not create a vault folder');
+    const status = await custom.plugin.engine.status();
+    assert.equal(status.snapshotPath, ownSnapshot);
+    const text = await panelText(custom.plugin.settingTabs[0]);
+    assert.ok(text.includes(`Snapshot: ${ownSnapshot}`));
+  });
+
+  await check('with a non-default config folder a new note renders from that snapshot', async () => {
+    const note = await createPeriodNote(custom, 'daily', KEYS.daily);
+    assert.notEqual(note.text, note.preDecoration, 'the note must gain an hours block');
+    assert.ok(note.text.includes(START));
+    assert.equal(custom.exists('.obsidian'), false);
+  });
+
+  // A desktop vault that still holds a snapshot at the old vault path, with
+  // numbers no backup contains, so rendering from it would be visible.
+  const oldText = `${JSON.stringify({
+    generatedAt: '2026-12-19T08:00:00+03:00',
+    sourceBackup: '2026-12-19_080000.json',
+    days: { [KEYS.daily]: { 'Old Vault Project': 36000000 } },
+  })}\n`;
+  const legacy = await setup({
+    runRoot,
+    label: 'n-old-vault-snapshot',
+    preNotes: { [OLD_VAULT_SNAPSHOT]: oldText },
+  });
+  legacy.seedsOldVaultSnapshot = true;
+
+  await check('on desktop a snapshot at the old vault path is never read and the rebuild writes only the plugin folder', async () => {
+    assert.equal(JSON.parse(legacy.read(SNAPSHOT_PATH)).sourceBackup, fixture.BACKUP_NAMES.base);
+
+    const note = await createPeriodNote(legacy, 'daily', KEYS.daily);
+    assert.ok(note.text.includes(START), 'the note renders from the plugin-folder snapshot');
+    assert.equal(note.text.includes('Old Vault Project'), false, 'the old vault snapshot must not be rendered');
+
+    legacy.addBackup('moreMonday');
+    await legacy.plugin.rebuildSnapshot();
+    assert.equal(JSON.parse(legacy.read(SNAPSHOT_PATH)).sourceBackup, fixture.BACKUP_NAMES.moreMonday);
+
+    const status = await legacy.plugin.engine.status();
+    assert.equal(status.snapshotPath, SNAPSHOT_PATH);
+
+    assert.ok(legacy.harness.vault.reads.includes(SNAPSHOT_PATH), 'the read log sees snapshot reads');
+    assert.deepEqual(
+      legacy.harness.vault.reads.filter((read) => read.startsWith(`${OLD_VAULT_FOLDER}/`)),
+      [],
+      'nothing under the old vault folder may be read',
+    );
+    assert.equal(legacy.read(OLD_VAULT_SNAPSHOT), oldText, 'the old vault snapshot is left byte-identical');
+    assert.deepEqual(legacy.gfs.readdirSync(path.join(legacy.vaultRoot, OLD_VAULT_FOLDER)), ['snapshot.json']);
+    const snapshotWrites = legacy.guard.writes.filter((written) => written.endsWith('snapshot.json'));
+    assert.ok(snapshotWrites.length > 0, 'the rebuild must write a snapshot');
+    for (const written of snapshotWrites) {
+      if (written === path.join(legacy.vaultRoot, OLD_VAULT_SNAPSHOT)) continue; // the seed itself
+      assert.equal(written, path.join(legacy.vaultRoot, SNAPSHOT_PATH));
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -2288,6 +2365,7 @@ async function main() {
     await scenarioK(runRoot);
     await scenarioL(runRoot);
     await scenarioM(runRoot);
+    await scenarioN(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
