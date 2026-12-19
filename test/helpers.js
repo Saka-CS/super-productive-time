@@ -181,6 +181,35 @@ function createEnv(options = {}) {
   };
 }
 
+/** Locales with their own digits, one per distinct digit system under test (ADR-0006). */
+const NATIVE_DIGIT_LOCALES = ['ar', 'fa', 'hi'];
+
+/**
+ * Runs a scenario once under each native-digit locale under test.
+ *
+ * `build(locale)` constructs the environment first (createEnv resets the shared
+ * moment to `en`); only then is the shared moment switched to the locale and the
+ * Calendar Plus week convention applied, as Calendar Plus does at runtime. The
+ * shared moment always returns to `en`, even when the scenario throws.
+ *
+ * @param {(locale: string) => any} build
+ * @param {(fixture: any, locale: string) => Promise<void>|void} scenario
+ * @param {Object} [options]
+ * @param {{dow: number, doy: number}} [options.week] the calendar's week convention; defaults to the suite's Sunday-start weeks
+ */
+async function underEachNativeDigitLocale(build, scenario, { week = { dow: 0, doy: 6 } } = {}) {
+  for (const locale of NATIVE_DIGIT_LOCALES) {
+    const fixture = build(locale);
+    try {
+      moment.locale(locale);
+      moment.updateLocale(locale, { week });
+      await scenario(fixture, locale);
+    } finally {
+      moment.locale('en');
+    }
+  }
+}
+
 /** Envelope for a Super Productivity task entity. */
 function task(id, fields = {}) {
   return {
@@ -222,6 +251,8 @@ module.exports = {
   MONTHLY_FOLDER,
   configureLocale,
   createEnv,
+  NATIVE_DIGIT_LOCALES,
+  underEachNativeDigitLocale,
   weeklyOnlyConfig,
   fivePeriodConfig,
   task,
