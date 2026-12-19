@@ -416,12 +416,10 @@ function contentForCreate({
   period,
   date,
   format,
-  moment,
-  now,
-  calendarPlus,
+  context,
 }) {
   if (mode !== 'template') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { ...context, eol: '\n' });
     return `${block}\n`;
   }
 
@@ -430,16 +428,16 @@ function contentForCreate({
     period,
     date,
     format,
-    moment,
-    now,
+    context.moment,
+    context.now,
   );
   if (resolved.trim() === '') {
-    const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol: '\n' });
+    const block = renderBlock(recognition, snapshot, settings, { ...context, eol: '\n' });
     return `${block}\n`;
   }
 
   const eol = detectEol(templateContents);
-  const block = renderBlock(recognition, snapshot, settings, { moment, now, calendarPlus, eol });
+  const block = renderBlock(recognition, snapshot, settings, { ...context, eol });
   return applyBlock(resolved, block, insertion).content;
 }
 
@@ -497,6 +495,9 @@ async function executeBackfill(env, selection) {
     const insertion = settings.insertion || 'after-frontmatter';
     const cpOptions = env.calendarPlus();
     const now = env.now();
+    // One render context for the whole backfill: the live Calendar Plus
+    // options read above, never re-read per note.
+    const renderContext = { moment: env.moment, calendarPlus: cpOptions };
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
@@ -549,9 +550,7 @@ async function executeBackfill(env, selection) {
               period: row.period,
               date,
               format: options.format,
-              moment: env.moment,
-              now,
-              calendarPlus: cpOptions,
+              context: { ...renderContext, now },
             });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
@@ -576,9 +575,8 @@ async function executeBackfill(env, selection) {
           }
 
           const block = renderBlock(recognition, snapshot, settings, {
-            moment: env.moment,
+            ...renderContext,
             now: env.now(),
-            calendarPlus: cpOptions,
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
@@ -599,9 +597,8 @@ async function executeBackfill(env, selection) {
               insertion,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
-                  moment: env.moment,
+                  ...renderContext,
                   now: env.now(),
-                  calendarPlus: cpOptions,
                   eol: detectEol(latestContent),
                 }),
             });
