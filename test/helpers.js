@@ -7,12 +7,27 @@
 
 const moment = require('moment');
 
-const WEEKLY_FOLDER = '99 - Meta/01 - Periodic Notes/Weekly';
-const MONTHLY_FOLDER = '99 - Meta/01 - Periodic Notes/Monthly';
+const PERIODIC_ROOT = '99 - Meta/01 - Periodic Notes';
+const WEEKLY_FOLDER = `${PERIODIC_ROOT}/Weekly`;
+const MONTHLY_FOLDER = `${PERIODIC_ROOT}/Monthly`;
+const PERIOD_FOLDERS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
 
+/** The path of a periodic note in `fivePeriodConfig`'s folders. */
+const periodicNotePath = (period, key) => `${PERIODIC_ROOT}/${PERIOD_FOLDERS[period]}/${key}.md`;
+
+/** The suite's calendar week convention: Sunday-first, the week holding 1 January numbered first. */
+const SUNDAY_START_WEEK = Object.freeze({ dow: 0, doy: 6 });
+
+/** Puts the shared moment back in `en` with the suite's Sunday-start weeks. */
 function configureLocale() {
   moment.locale('en');
-  moment.updateLocale('en', { week: { dow: 0, doy: 6 } });
+  moment.updateLocale('en', { week: { ...SUNDAY_START_WEEK } });
   return moment;
 }
 
@@ -190,21 +205,25 @@ const NATIVE_DIGIT_LOCALES = ['ar', 'fa', 'hi'];
  * `build(locale)` constructs the environment first (createEnv resets the shared
  * moment to `en`); only then is the shared moment switched to the locale and the
  * Calendar Plus week convention applied, as Calendar Plus does at runtime. The
- * shared moment always returns to `en`, even when the scenario throws.
+ * shared moment always returns to `en`, and each locale gets back the week
+ * convention it had before, even when the scenario throws.
  *
  * @param {(locale: string) => any} build
  * @param {(fixture: any, locale: string) => Promise<void>|void} scenario
  * @param {Object} [options]
  * @param {{dow: number, doy: number}} [options.week] the calendar's week convention; defaults to the suite's Sunday-start weeks
  */
-async function underEachNativeDigitLocale(build, scenario, { week = { dow: 0, doy: 6 } } = {}) {
+async function underEachNativeDigitLocale(build, scenario, { week = SUNDAY_START_WEEK } = {}) {
   for (const locale of NATIVE_DIGIT_LOCALES) {
     const fixture = build(locale);
+    const data = moment.localeData(locale);
+    const ownWeek = { dow: data.firstDayOfWeek(), doy: data.firstDayOfYear() };
     try {
       moment.locale(locale);
-      moment.updateLocale(locale, { week });
+      moment.updateLocale(locale, { week: { ...week } });
       await scenario(fixture, locale);
     } finally {
+      moment.updateLocale(locale, { week: ownWeek });
       moment.locale('en');
     }
   }
@@ -247,8 +266,10 @@ function backup({ task: active = [], archiveYoung, archiveOld, projects = {} } =
 }
 
 module.exports = {
+  SUNDAY_START_WEEK,
   WEEKLY_FOLDER,
   MONTHLY_FOLDER,
+  periodicNotePath,
   configureLocale,
   createEnv,
   NATIVE_DIGIT_LOCALES,

@@ -16,24 +16,32 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const moment = require('moment');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.js');
-const { createEnv, fivePeriodConfig, underEachNativeDigitLocale } = require('./helpers.js');
+const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
+const {
+  configureLocale,
+  createEnv,
+  fivePeriodConfig,
+  periodicNotePath: notePath,
+  underEachNativeDigitLocale,
+} = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
-const FOLDER = '99 - Meta/01 - Periodic Notes';
 const HOUR = 3600000;
 
-// Calendar Plus's names for week 51 of 2026 and December 2026 (`gggg-[W]ww`,
-// `YYYY-MM`) in each locale's own digits.
+// Calendar Plus's names for Tue 15 December, week 51, December, Q4 and 2026
+// (`YYYY-MM-DD`, `gggg-[W]ww`, `YYYY-MM`, `YYYY-[Q]Q`, `YYYY`) in each locale's
+// own digits.
 const NATIVE_KEYS = {
-  ar: { weekly: '٢٠٢٦-W٥١', monthly: '٢٠٢٦-١٢', yearly: '٢٠٢٦' },
-  fa: { weekly: '۲۰۲۶-W۵۱', monthly: '۲۰۲۶-۱۲', yearly: '۲۰۲۶' },
-  hi: { weekly: '२०२६-W५१', monthly: '२०२६-१२', yearly: '२०२६' },
+  ar: { daily: '٢٠٢٦-١٢-١٥', weekly: '٢٠٢٦-W٥١', monthly: '٢٠٢٦-١٢', quarterly: '٢٠٢٦-Q٤', yearly: '٢٠٢٦' },
+  fa: { daily: '۲۰۲۶-۱۲-۱۵', weekly: '۲۰۲۶-W۵۱', monthly: '۲۰۲۶-۱۲', quarterly: '۲۰۲۶-Q۴', yearly: '۲۰۲۶' },
+  hi: { daily: '२०२६-१२-१५', weekly: '२०२६-W५१', monthly: '२०२६-१२', quarterly: '२०२६-Q४', yearly: '२०२६' },
 };
-const ENGLISH_KEYS = { weekly: '2026-W51', monthly: '2026-12', yearly: '2026' };
-
-const FOLDERS = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
-const notePath = (period, key) => `${FOLDER}/${FOLDERS[period]}/${key}.md`;
+const ENGLISH_KEYS = {
+  daily: '2026-12-15',
+  weekly: '2026-W51',
+  monthly: '2026-12',
+  quarterly: '2026-Q4',
+  yearly: '2026',
+};
 
 /** One project's tracked hours on every day from `from` through `to` inclusive. */
 function everyDay(from, to, hours, project = 'Draw A Box') {
@@ -48,7 +56,7 @@ function everyDay(from, to, hours, project = 'Draw A Box') {
 }
 
 /** Only the days on or before `day`, as a snapshot built that day holds. */
-function through(day, days) {
+function daysThrough(day, days) {
   return Object.fromEntries(Object.entries(days).filter(([key]) => key <= day));
 }
 
@@ -69,6 +77,7 @@ function allSections(period) {
     change: true,
     byProject: true,
     byWeek: period === 'monthly',
+    byMonth: period === 'quarterly' || period === 'yearly',
   });
   return settings;
 }
@@ -76,7 +85,7 @@ function allSections(period) {
 function fixture(path, { now, days, settings }) {
   return createEnv({
     now,
-    cp: fivePeriodConfig(),
+    cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     files: { [path]: '', [SNAPSHOT_PATH]: snapshotJson(days) },
@@ -92,7 +101,7 @@ async function englishRun(period, options, { week } = {}) {
     const outcome = await createEngine(env).refreshNote(path);
     assert.equal(outcome.status, 'written', 'the English run renders');
   } finally {
-    moment.updateLocale('en', { week: { dow: 0, doy: 6 } });
+    configureLocale();
   }
   return readFile(path);
 }
@@ -145,7 +154,7 @@ test('a partial weekly note in native digits counts elapsed days from today and 
   // Today is Tuesday 15 December: K = 3 of 7.
   const options = {
     now: '2026-12-15T09:00:00+03:00',
-    days: through('2026-12-15', WEEK_DAYS),
+    days: daysThrough('2026-12-15', WEEK_DAYS),
     settings: allSections('weekly'),
   };
   const expected = await englishRun('weekly', options);
@@ -172,6 +181,43 @@ test('a monthly note in native digits renders its week rows and compares with th
     expected
       .replace('vs Nov', `vs ${localized('2026-11-01', 'MMM')}`)
       .replace(/\| Dec /g, `| ${localized('2026-12-01', 'MMM')} `),
+  );
+});
+
+test('a daily note named in native digits renders the same block as in English', async () => {
+  // Tuesday 15 December: 1.5 hours of Draw A Box and one of Read; Monday only Read.
+  const options = {
+    now: '2026-12-15T21:00:00+03:00',
+    days: {
+      '2026-12-14': { Read: HOUR },
+      '2026-12-15': { 'Draw A Box': 1.5 * HOUR, Read: HOUR },
+    },
+    settings: allSections('daily'),
+  };
+  const expected = await englishRun('daily', options);
+  assert.match(expected, /\*\*Total: 2\.50 h\*\*/);
+  assert.match(expected, /\| Draw A Box \| 1\.50 h \| 60% \|\n\| Read \| 1\.00 h \| 40% \|/);
+
+  await expectEachNativeRun('daily', options, () => expected);
+});
+
+test('a quarterly note in native digits renders its month rows and compares with the previous quarter', async () => {
+  // Today is 10 December: K = 71 of 92. Q3 one hour a day, Q4 two.
+  const options = {
+    now: '2026-12-10T09:00:00+03:00',
+    days: { ...everyDay('2026-07-01', '2026-09-30', 1), ...everyDay('2026-10-01', '2026-12-10', 2) },
+    settings: allSections('quarterly'),
+  };
+  const expected = await englishRun('quarterly', options);
+  assert.match(expected, /\*\*Total: 142\.00 h\*\* - \*\*Tracked days: 71 \/ 71\*\*/);
+  assert.match(expected, /\*\*vs Q3: \+1\.00 h\/day \(\+100%\) \(71 \/ 92\)\*\*/);
+  assert.match(expected, /\| Oct \| 62\.00 h \|\n\| Nov \| 60\.00 h \|\n\| Dec \| 20\.00 h \|/);
+
+  await expectEachNativeRun('quarterly', options, () =>
+    expected
+      .replace('| Oct |', `| ${localized('2026-10-01', 'MMM')} |`)
+      .replace('| Nov |', `| ${localized('2026-11-01', 'MMM')} |`)
+      .replace('| Dec |', `| ${localized('2026-12-01', 'MMM')} |`),
   );
 });
 
@@ -210,7 +256,7 @@ test('with a Monday-start calendar week, native-digit weekly notes keep the same
 test('refresh-all, refresh-today and decoration on creation refresh notes named in native digits', async () => {
   const options = {
     now: '2026-12-15T09:00:00+03:00',
-    days: through('2026-12-15', WEEK_DAYS),
+    days: daysThrough('2026-12-15', WEEK_DAYS),
     settings: allSections('weekly'),
   };
 
