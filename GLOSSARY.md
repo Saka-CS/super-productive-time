@@ -47,6 +47,10 @@ calendar's own digits, so in an Arabic calendar the weekly key is `٢٠٢٦-W٥�
 **Day key** — The name that identifies one calendar day, `2026-12-13`, always written in Western
 digits whatever the calendar's language. Unlike a period key, it is never shown as a note title.
 
+**Month key** — The name that groups a yearly note's days by month, `2026-12`, written in Western
+digits by the same rule and the same helper as a day key. It looks like a monthly period key but is
+never a note title; in an Arabic calendar the monthly note is still `٢٠٢٦-١٢`.
+
 **Work week** — The seven-day span a weekly period covers. Which day starts it, and which week
 is numbered first in a year, come from the calendar's convention; both are read from that one
 convention rather than chosen per note.

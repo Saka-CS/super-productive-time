@@ -17,9 +17,8 @@ const assert = require('node:assert/strict');
 const moment = require('moment');
 
 const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
-const { createEnv, fivePeriodConfig, underEachNativeDigitLocale } = require('./helpers.js');
+const { createEnv, fivePeriodConfig, periodicNotePath: notePath, underEachNativeDigitLocale } = require('./helpers.js');
 
-const ROOT = '99 - Meta/01 - Periodic Notes';
 const NOW = '2026-12-14T10:00:00+03:00';
 const HOUR = 3600000;
 
@@ -54,15 +53,6 @@ const KEYS = {
     yearly: ['२०२६'],
   },
 };
-
-const FOLDERS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
-const notePath = (period, key) => `${ROOT}/${FOLDERS[period]}/${key}.md`;
 
 function snapshotJson({ days = {}, activity } = {}) {
   const value = {

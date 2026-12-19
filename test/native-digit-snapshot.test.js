@@ -13,7 +13,7 @@ process.env.TZ = 'Etc/GMT-3';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, SNAPSHOT_PATH, createDefaultSettings } = require('../src/engine.js');
 const {
   createEnv,
   fivePeriodConfig,
@@ -23,7 +23,6 @@ const {
   underEachNativeDigitLocale,
 } = require('./helpers.js');
 
-const SNAPSHOT_PATH = 'super-productive-time/snapshot.json';
 const BACKUP_NAME = '2026-12-14_100000.json';
 const NOW = '2026-12-14T10:00:00+03:00';
 
