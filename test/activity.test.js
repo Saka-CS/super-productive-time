@@ -333,18 +333,19 @@ test('focus sessions and tasks done are offered for every period, in settings or
   assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
   assert.deepEqual(engine.applicableSections('weekly'), [
     'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
+    'shareShift',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
     'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
-    'byWeek', 'byWeekday',
+    'shareShift', 'byWeek', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
     'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
-    'byMonth', 'byWeekday',
+    'shareShift', 'byMonth', 'byWeekday',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject', 'byMonth',
-    'byWeekday',
+    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject',
+    'shareShift', 'byMonth', 'byWeekday',
   ]);
 });
 
