@@ -146,7 +146,7 @@ test('any JSON file can be the newest backup, chosen by file time', async () => 
   });
   const { env, readFile, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     files: { [WEEKLY_NOTE]: '' },
   });
   const engine = createEngine(env);
@@ -183,7 +183,7 @@ test('a corrupt newest JSON file falls back to the newest readable one by file t
   });
   const { env, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     files: { [WEEKLY_NOTE]: '' },
   });
 
@@ -224,7 +224,7 @@ test('a manually set backups directory overrides detection for the next build an
   settings.backupsDir = CUSTOM;
   const { env, readFile, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     settings,
     files: { [WEEKLY_NOTE]: '' },
   });
@@ -288,7 +288,7 @@ test('no backups anywhere is explained and rendering completes from the last sna
   const discovery = profile({ dirs: {} });
   const { env, readFile, snapshotText } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     snapshot: existingSnapshot(),
     files: { [WEEKLY_NOTE]: '' },
   });
@@ -313,7 +313,7 @@ test('an unreadable candidate is reported, not thrown, and does not block render
   const discovery = profile({ dirs: {}, unreadable: [FLATPAK] });
   const { env, readFile } = envWith(discovery, {
     now: '2026-12-14T10:00:00+03:00',
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     snapshot: existingSnapshot(),
     files: { [WEEKLY_NOTE]: '' },
   });

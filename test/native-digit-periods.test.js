@@ -85,7 +85,7 @@ function allSections(period) {
 function fixture(path, { now, days, settings }) {
   return createEnv({
     now,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot: snapshotJson(days),

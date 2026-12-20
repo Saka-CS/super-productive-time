@@ -13,9 +13,8 @@
  * ===========================================================================
  *
  * `createEngine(env)` receives one object. Tests build the same object by hand.
- * Getters are functions because the values are live: Calendar Plus replaces
- * its options object on every settings write, and the settings tab mutates the
- * plugin settings object in place.
+ * Getters are functions because the values are live: the settings tab mutates
+ * the plugin settings object in place, and the engine reads no other plugin.
  *
  * @typedef {Object} EngineEnv
  * @property {VaultAdapter} vault
@@ -80,23 +79,18 @@
  *   into a filesystem capability at all. Optional for older environments: when
  *   absent, `backups()` remains the signal.
  *
- * @property {() => object|null} calendarPlus
- *   Live `app.plugins.plugins['calendar-plus'].options`, or null when the
- *   plugin is absent/disabled. Period objects are
- *   `{ enabled, format, folder, template }` for `daily`, `weekly`, `monthly`,
- *   `quarterly` and `yearly`. Only `readCalendarConfiguration` (calendar.js)
- *   calls this, once per operation.
- *
  * @property {() => object} settings
- *   The plugin's own settings (see settings.js). Read live on every operation.
+ *   The plugin's own settings (see settings.js), including each period's
+ *   `{ enabled, folder, format }`. Read live on every operation; only
+ *   `readCalendarConfiguration` (calendar.js) turns the period fields into the
+ *   operation's calendar configuration.
  *
  * @property {() => moment.Moment} now
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
  *   The app's moment instance (the one Obsidian exposes). Week start and
- *   week-numbering come from its locale, which Calendar Plus configures; the
- *   engine never invents a second week convention.
+ *   week-numbering come from its locale.
  *
  * ===========================================================================
  * Public operations
@@ -122,10 +116,9 @@
  *
  * `recognizeNote(path)`  the period a note belongs to, or why it is not one.
  *                        A refusal may carry an internal `diagnostics` object
- *                        with the inferred period kind/series and, for a wrong
+ *                        with the inferred period and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period series as
- *                        {series, period, configured, reason, reasonText}.
+ * `periodStatus()`       every period as {period, configured, reason, reasonText}.
  *                        `reasonText` is the shared catalog cause followed by
  *                        its fix; configured rows have a null reason.
  * `applicableSections(period)`
@@ -135,8 +128,8 @@
  *                        existing snapshot file only: it never builds one and
  *                        never asks the backups capability, so it is safe on
  *                        mobile and with no backups directory. Nothing is
- *                        cached; every call re-reads Calendar Plus, the
- *                        plugin settings and the snapshot. Resolves to
+ *                        cached; every call re-reads the plugin
+ *                        settings and the snapshot. Resolves to
  *                        {snapshotPath, available, generatedAt, sourceBackup,
  *                         ageMs, age, trackedDays, activityDays, reason,
  *                         periods}. `activityDays` counts distinct days with
@@ -184,7 +177,7 @@
  *   `results`    one `{path,status,reason,changed,failed,notice}` per note
  *
  * Both rebuild the snapshot once on desktop before rendering, never throw, and
- * explain a missing or unconfigured Calendar Plus without writing anything.
+ * explain a period that is not set up without writing anything.
  *
  * ---------------------------------------------------------------------------
  * Backfill operations

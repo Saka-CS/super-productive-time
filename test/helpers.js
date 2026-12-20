@@ -2,8 +2,8 @@
 
 // Test fixtures for the Super Productive Time engine.
 //
-// Every test constructs its own environment (vault, backups, Calendar Plus
-// options, settings, clock). Nothing is shared between tests.
+// Every test constructs its own environment (vault, backups, plugin settings
+// with their period configuration, clock). Nothing is shared between tests.
 
 const moment = require('moment');
 
@@ -35,10 +35,10 @@ function configureLocale() {
 }
 
 function emptyPeriod(overrides = {}) {
-  return { enabled: false, format: '', folder: '', template: '', ...overrides };
+  return { enabled: false, format: '', folder: '', ...overrides };
 }
 
-/** Calendar Plus options with only the weekly period configured. */
+/** Period configuration (switch, folder, format) with only weekly usable. */
 function weeklyOnlyConfig(overrides = {}) {
   return {
     daily: emptyPeriod({ format: 'YYYY-MM-DD' }),
@@ -46,53 +46,41 @@ function weeklyOnlyConfig(overrides = {}) {
       enabled: true,
       format: 'gggg-[W]ww',
       folder: WEEKLY_FOLDER,
-      template: 'Templates/Weekly Note.md',
       ...overrides,
     },
     monthly: emptyPeriod({ format: 'YYYY-MM' }),
     quarterly: emptyPeriod({ format: 'YYYY-[Q]Q' }),
     yearly: emptyPeriod({ format: 'YYYY' }),
-    secondDaily: emptyPeriod({ format: 'YYYY-MM-DD' }),
   };
 }
 
-/** Calendar Plus options with the five periods configured, as in the real vault. */
+/** Period configuration with daily, weekly, monthly and yearly usable, as in the real vault. */
 function fivePeriodConfig({ withQuarterly = false } = {}) {
   return {
-    daily: {
-      enabled: true,
-      format: 'YYYY-MM-DD',
-      folder: '99 - Meta/01 - Periodic Notes/Daily',
-      template: 'Templates/Daily Note.md',
-    },
-    weekly: {
-      enabled: true,
-      format: 'gggg-[W]ww',
-      folder: WEEKLY_FOLDER,
-      template: 'Templates/Weekly Note.md',
-    },
-    monthly: {
-      enabled: true,
-      format: 'YYYY-MM',
-      folder: MONTHLY_FOLDER,
-      template: '',
-    },
+    daily: { enabled: true, format: 'YYYY-MM-DD', folder: `${PERIODIC_ROOT}/Daily` },
+    weekly: { enabled: true, format: 'gggg-[W]ww', folder: WEEKLY_FOLDER },
+    monthly: { enabled: true, format: 'YYYY-MM', folder: MONTHLY_FOLDER },
     quarterly: withQuarterly
-      ? {
-          enabled: true,
-          format: 'YYYY-[Q]Q',
-          folder: '99 - Meta/01 - Periodic Notes/Quarterly',
-          template: '',
-        }
+      ? { enabled: true, format: 'YYYY-[Q]Q', folder: `${PERIODIC_ROOT}/Quarterly` }
       : emptyPeriod({ format: 'YYYY-[Q]Q' }),
-    yearly: {
-      enabled: true,
-      format: 'YYYY',
-      folder: '99 - Meta/01 - Periodic Notes/Yearly',
-      template: '',
-    },
-    secondDaily: emptyPeriod({ format: 'YYYY-MM-DD' }),
+    yearly: { enabled: true, format: 'YYYY', folder: `${PERIODIC_ROOT}/Yearly` },
   };
+}
+
+/**
+ * The plugin settings an environment reports: `base` with each period's
+ * switch, folder and format taken from `calendar`. Built on every read, so a
+ * test that changes `calendar` (or `base`) mid-test sees it on the next
+ * operation, exactly as an edit in the settings tab would.
+ */
+function settingsWithCalendar(base, calendar) {
+  if (!calendar) return base;
+  const periods = { ...(base.periods || {}) };
+  for (const [period, config] of Object.entries(calendar)) {
+    const { enabled, folder, format } = config;
+    periods[period] = { ...(periods[period] || {}), enabled, folder, format };
+  }
+  return { ...base, periods };
 }
 
 /**
@@ -103,8 +91,8 @@ function fivePeriodConfig({ withQuarterly = false } = {}) {
  * @param {string[]} [options.folders] initial vault folders
  * @param {Object<string, (object|string)>|null} [options.backups] backup filename → parsed JSON or raw text; null means "no filesystem capability" (mobile)
  * @param {boolean} [options.desktop] whether this is a desktop app; defaults to `backups !== null`, so an env without backups is mobile
- * @param {object|null} [options.cp] live Calendar Plus options
- * @param {object} [options.settings] plugin settings
+ * @param {object|null} [options.calendar] each period's `{enabled, folder, format}`, laid over `settings`
+ * @param {object} [options.settings] plugin settings; defaults to a fresh install's
  * @param {string} [options.now] the clock, parseable by moment
  * @param {string} [options.snapshotPath] where the in-memory snapshot file says it lives
  * @param {string|null} [options.snapshot] initial snapshot file text; null or absent means no file
@@ -116,7 +104,7 @@ function createEnv(options = {}) {
     folders = [],
     backups = null,
     desktop = backups !== null,
-    cp = null,
+    calendar = null,
     settings = null,
     now = '2026-12-20T10:00:00+03:00',
     snapshotPath = DEFAULT_SNAPSHOT_PATH,
@@ -125,6 +113,7 @@ function createEnv(options = {}) {
   } = options;
 
   const mm = configureLocale();
+  const baseSettings = settings || require('../src/settings.js').createDefaultSettings();
   const store = new Map(Object.entries(files));
   const writes = [];
   const processes = [];
@@ -203,8 +192,7 @@ function createEnv(options = {}) {
     backups: () => backupsCapability,
     snapshotFile,
     isDesktop: () => desktop,
-    calendarPlus: () => cp,
-    settings: () => settings || require('../src/settings.js').createDefaultSettings(),
+    settings: () => settingsWithCalendar(baseSettings, calendar),
     now: () => mm(now),
   };
 

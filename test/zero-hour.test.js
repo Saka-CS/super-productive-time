@@ -51,7 +51,7 @@ function withSections(periods, names) {
 function env({ settings, files, ...rest } = {}) {
   return createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     settings: settings || createDefaultSettings(),
     files,
     ...rest,

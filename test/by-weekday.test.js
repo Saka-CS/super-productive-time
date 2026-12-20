@@ -50,7 +50,7 @@ function withByWeekday(period, settings = createDefaultSettings()) {
 async function render(note, { now = '2026-12-20T09:00:00+03:00', settings, days = DAYS, extra } = {}) {
   const { env, readFile } = createEnv({
     now,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: settings || createDefaultSettings(),
     snapshot: snapshot(days, extra),
@@ -124,7 +124,7 @@ test('with a Monday-start calendar the rows start on Monday and Sunday comes las
     moment.updateLocale('en', { week: { dow: 1, doy: 4 } });
     const { env, readFile } = createEnv({
       now: '2026-12-20T09:00:00+03:00',
-      cp: fivePeriodConfig({ withQuarterly: true }),
+      calendar: fivePeriodConfig({ withQuarterly: true }),
       backups: null,
       settings: withByWeekday('monthly'),
       snapshot: snapshot(DAYS),
@@ -202,7 +202,7 @@ test('an Arabic calendar labels the rows with Arabic short weekday names', async
   const note = periodicNotePath('monthly', '٢٠٢٦-١٢');
   const { env, readFile } = createEnv({
     now: '2026-12-20T09:00:00+03:00',
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: withByWeekday('monthly'),
     snapshot: snapshot(DAYS),

@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.js');
 const {
   WEEKLY_FOLDER,
   createEnv,
@@ -12,7 +12,7 @@ const {
 } = require('./helpers.js');
 
 test('recognises a weekly note in the configured weekly folder and knows its seven days', () => {
-  const { env } = createEnv({ cp: weeklyOnlyConfig() });
+  const { env } = createEnv({ calendar: weeklyOnlyConfig() });
   const engine = createEngine(env);
 
   const result = engine.recognizeNote(
@@ -34,7 +34,7 @@ test('recognises a weekly note in the configured weekly folder and knows its sev
 });
 
 test('a week that starts in the previous year belongs to its week-year', () => {
-  const { env } = createEnv({ cp: weeklyOnlyConfig() });
+  const { env } = createEnv({ calendar: weeklyOnlyConfig() });
   const engine = createEngine(env);
 
   const result = engine.recognizeNote(
@@ -55,13 +55,13 @@ test('a week that starts in the previous year belongs to its week-year', () => {
 });
 
 test('notes outside every period folder or with unparseable titles are not periodic notes', () => {
-  const { env } = createEnv({ cp: weeklyOnlyConfig() });
+  const { env } = createEnv({ calendar: weeklyOnlyConfig() });
   const engine = createEngine(env);
 
   const outside = engine.recognizeNote('Journal/2026-W51.md');
   assert.equal(outside.recognized, false);
   assert.equal(outside.reason, 'not-in-period-folder');
-  assert.deepEqual(outside.diagnostics, { period: 'weekly', series: 'weekly' });
+  assert.deepEqual(outside.diagnostics, { period: 'weekly' });
 
   for (const path of [
     '99 - Meta/01 - Periodic Notes/Weekly/2026-W51-notes.md',
@@ -72,16 +72,15 @@ test('notes outside every period folder or with unparseable titles are not perio
     assert.equal(result.reason, 'title-does-not-match-format', path);
     assert.deepEqual(result.diagnostics, {
       period: 'weekly',
-      series: 'weekly',
       format: 'gggg-[W]ww',
     });
   }
 });
 
-test('a weekly format mixing week and month tokens is read the way Calendar Plus reads it', () => {
-  const cp = weeklyOnlyConfig();
-  cp.weekly.format = 'YYYY-MM-[W]ww';
-  const { env } = createEnv({ cp });
+test('a weekly format mixing week and month tokens is read by its week tokens', () => {
+  const calendar = weeklyOnlyConfig();
+  calendar.weekly.format = 'YYYY-MM-[W]ww';
+  const { env } = createEnv({ calendar });
 
   const result = createEngine(env).recognizeNote(
     '99 - Meta/01 - Periodic Notes/Weekly/2026-12-W51.md',
@@ -94,9 +93,9 @@ test('a weekly format mixing week and month tokens is read the way Calendar Plus
 });
 
 test('a weekly format containing a slash is parsed from its last segment', () => {
-  const cp = weeklyOnlyConfig();
-  cp.weekly.format = '2026/gggg-[W]ww';
-  const { env } = createEnv({ cp });
+  const calendar = weeklyOnlyConfig();
+  calendar.weekly.format = '2026/gggg-[W]ww';
+  const { env } = createEnv({ calendar });
 
   const result = createEngine(env).recognizeNote(
     '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md',
@@ -108,9 +107,9 @@ test('a weekly format containing a slash is parsed from its last segment', () =>
 });
 
 test('the longest matching folder wins when period folders are nested', () => {
-  const cp = fivePeriodConfig();
-  cp.monthly.folder = `${WEEKLY_FOLDER}/Monthly`;
-  const { env } = createEnv({ cp });
+  const calendar = fivePeriodConfig();
+  calendar.monthly.folder = `${WEEKLY_FOLDER}/Monthly`;
+  const { env } = createEnv({ calendar });
   const engine = createEngine(env);
 
   const monthly = engine.recognizeNote(
@@ -131,49 +130,46 @@ test('the longest matching folder wins when period folders are nested', () => {
 });
 
 test('unconfigured periods are reported with their reason and never decorate notes', () => {
-  const cp = fivePeriodConfig();
-  const { env } = createEnv({ cp });
+  const calendar = fivePeriodConfig();
+  const { env } = createEnv({ calendar });
   const engine = createEngine(env);
 
   const status = Object.fromEntries(
-    engine.periodStatus().map((entry) => [entry.series, entry]),
+    engine.periodStatus().map((entry) => [entry.period, entry]),
   );
 
   assert.equal(status.weekly.configured, true);
   assert.equal(status.weekly.reason, null);
   assert.equal(status.quarterly.configured, false);
-  assert.equal(status.quarterly.reason, 'disabled-in-calendar-plus');
+  assert.equal(status.quarterly.reason, 'disabled-in-settings');
 
-  cp.daily.folder = '';
+  calendar.daily.folder = '';
   const emptyFolder = createEngine(env);
   assert.equal(
-    emptyFolder.periodStatus().find((entry) => entry.series === 'daily').reason,
+    emptyFolder.periodStatus().find((entry) => entry.period === 'daily').reason,
     'empty-folder',
   );
 
   const onlyWeekly = weeklyOnlyConfig();
   onlyWeekly.weekly.folder = '';
-  const { env: emptyEnv } = createEnv({ cp: onlyWeekly });
+  const { env: emptyEnv } = createEnv({ calendar: onlyWeekly });
   const notReady = createEngine(emptyEnv).recognizeNote('2026-W51.md');
   assert.equal(notReady.recognized, false);
   assert.equal(notReady.reason, 'no-configured-period');
   assert.deepEqual(notReady.diagnostics, {
     period: 'weekly',
-    series: 'weekly',
     format: 'gggg-[W]ww',
     reason: 'empty-folder',
   });
 });
 
 test('a period switched off in the plugin settings is skipped', () => {
-  const cp = weeklyOnlyConfig();
-  const settings = createDefaultSettings();
-  settings.periods.weekly.enabled = false;
-  const { env } = createEnv({ cp, settings });
+  const calendar = weeklyOnlyConfig({ enabled: false });
+  const { env } = createEnv({ calendar });
   const engine = createEngine(env);
 
   assert.equal(
-    engine.periodStatus().find((entry) => entry.series === 'weekly').reason,
+    engine.periodStatus().find((entry) => entry.period === 'weekly').reason,
     'disabled-in-settings',
   );
   assert.equal(
@@ -182,32 +178,8 @@ test('a period switched off in the plugin settings is skipped', () => {
   );
 });
 
-test('a note in a second daily folder is not a periodic note', () => {
-  const cp = fivePeriodConfig();
-  cp.secondDaily = {
-    enabled: true,
-    format: 'YYYY-MM-DD',
-    folder: 'Journal/Daily',
-    template: '',
-  };
-  const { env } = createEnv({ cp });
-  const engine = createEngine(env);
-
-  const result = engine.recognizeNote('Journal/Daily/2026-12-14.md');
-
-  assert.equal(result.recognized, false);
-  assert.equal(result.reason, 'not-in-period-folder');
-});
-
 test('the period status lists exactly the five periods', () => {
-  const cp = fivePeriodConfig({ withQuarterly: true });
-  cp.secondDaily = {
-    enabled: true,
-    format: 'YYYY-MM-DD',
-    folder: cp.daily.folder,
-    template: '',
-  };
-  const { env } = createEnv({ cp });
+  const { env } = createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) });
 
   const status = createEngine(env).periodStatus();
 
@@ -219,7 +191,7 @@ test('the period status lists exactly the five periods', () => {
 });
 
 test('all five configured periods are recognised with their own keys and spans', () => {
-  const { env } = createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) });
+  const { env } = createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) });
   const engine = createEngine(env);
 
   const cases = [
@@ -240,7 +212,7 @@ test('all five configured periods are recognised with their own keys and spans',
 });
 
 test('titles must round-trip through the configured format, not merely look like a date', () => {
-  const { env } = createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) });
+  const { env } = createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) });
   const engine = createEngine(env);
 
   const nearMisses = [
@@ -264,11 +236,11 @@ test('titles must round-trip through the configured format, not merely look like
 });
 
 test('an ambiguous period kind leaves the recognition outcome without inference metadata', () => {
-  const cp = weeklyOnlyConfig();
-  cp.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' };
-  cp.daily = { enabled: true, format: 'YYYY-MM', folder: '', template: '' };
-  cp.monthly = { enabled: false, format: 'YYYY-MM', folder: '', template: '' };
-  const { env } = createEnv({ cp });
+  const calendar = weeklyOnlyConfig();
+  calendar.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '' };
+  calendar.daily = { enabled: true, format: 'YYYY-MM', folder: '' };
+  calendar.monthly = { enabled: false, format: 'YYYY-MM', folder: '' };
+  const { env } = createEnv({ calendar });
 
   const result = createEngine(env).recognizeNote('2026-12.md');
 
@@ -279,20 +251,18 @@ test('an ambiguous period kind leaves the recognition outcome without inference 
 
 test('inference reads a weekly format the same way recognition does', () => {
   const slash = weeklyOnlyConfig();
-  slash.weekly = { enabled: true, format: '2026/gggg-[W]ww', folder: '', template: '' };
-  const first = createEngine(createEnv({ cp: slash }).env).recognizeNote('2026-W51.md');
+  slash.weekly = { enabled: true, format: '2026/gggg-[W]ww', folder: '' };
+  const first = createEngine(createEnv({ calendar: slash }).env).recognizeNote('2026-W51.md');
   assert.equal(first.reason, 'no-configured-period');
   assert.deepEqual(first.diagnostics, {
     period: 'weekly',
-    series: 'weekly',
     format: '2026/gggg-[W]ww',
     reason: 'empty-folder',
   });
 
   const mixed = weeklyOnlyConfig();
-  mixed.weekly = { enabled: true, format: 'YYYY-MM-[W]ww', folder: '', template: '' };
-  const second = createEngine(createEnv({ cp: mixed }).env).recognizeNote('2026-12-W51.md');
+  mixed.weekly = { enabled: true, format: 'YYYY-MM-[W]ww', folder: '' };
+  const second = createEngine(createEnv({ calendar: mixed }).env).recognizeNote('2026-12-W51.md');
   assert.equal(second.reason, 'no-configured-period');
   assert.equal(second.diagnostics.period, 'weekly');
-  assert.equal(second.diagnostics.series, 'weekly');
 });

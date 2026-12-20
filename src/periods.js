@@ -3,23 +3,19 @@
 // Period recognition.
 //
 // Every function here receives the calendar configuration (calendar.js) the
-// current operation built; nothing reads its source directly or caches it.
-// `env.settings()` supplies the plugin's own per-period switches.
+// current operation built; nothing reads the settings directly or caches them.
 //
 // A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
 
-const { PERIODS, periodSettings } = require('./settings.js');
+const { PERIODS } = require('./settings.js');
 const { causeHint, describeReason } = require('./diagnosis.js');
 const { formatDayKey } = require('./backups.js');
 const { readCalendarConfiguration } = require('./calendar.js');
 
-/** One series per period (ADR-0009): series and period name the same thing. */
-const SERIES = PERIODS;
-
-const UNIT_BY_SERIES = {
+const UNIT_BY_PERIOD = {
   daily: 'day',
   weekly: 'week',
   monthly: 'month',
@@ -61,9 +57,9 @@ function removeEscapedCharacters(format) {
 }
 
 /**
- * Calendar Plus parses the last `/` segment of a format, because a filename
- * cannot contain one. Recognition must read the same segment or a format with
- * a slash would name a note the plugin cannot recognise.
+ * Only the last `/` segment of a format names the file, because a filename
+ * cannot contain a slash. Recognition reads that segment, as the tools that
+ * create periodic notes do.
  */
 function effectiveFormat(format) {
   const value = String(format || '');
@@ -72,12 +68,11 @@ function effectiveFormat(format) {
 
 /**
  * A weekly format that names both a week and a month/day is ambiguous to
- * moment: it silently ignores the week tokens. Calendar Plus re-parses with
- * the month/day tokens stripped, and recognition must do exactly the same or
- * the plugin and Calendar Plus would disagree about which week a note is.
+ * moment: it silently ignores the week tokens. Recognition re-parses with the
+ * month/day tokens stripped, so the week tokens decide which week a note is.
  */
-function isAmbiguousWeeklyFormat(format, series) {
-  if (series !== 'weekly') return false;
+function isAmbiguousWeeklyFormat(format, period) {
+  if (period !== 'weekly') return false;
   const clean = removeEscapedCharacters(format);
   return (
     /w{1,2}/i.test(clean) &&
@@ -86,17 +81,16 @@ function isAmbiguousWeeklyFormat(format, series) {
 }
 
 /**
- * The date a period key names, mirroring Calendar Plus' `getDateFromFilename`.
- * Returns null when the key does not parse.
+ * The date a period key names. Returns null when the key does not parse.
  */
-function parsePeriodKey(moment, key, series, format) {
+function parsePeriodKey(moment, key, period, format) {
   const pattern = effectiveFormat(format);
   if (!pattern) return null;
 
   const parsed = moment(key, pattern, true);
   if (!parsed.isValid()) return null;
 
-  if (isAmbiguousWeeklyFormat(pattern, series)) {
+  if (isAmbiguousWeeklyFormat(pattern, period)) {
     const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
     return moment(key, stripped, false);
   }
@@ -105,169 +99,95 @@ function parsePeriodKey(moment, key, series, format) {
 }
 
 /**
- * Resolves the calendar configuration into the periods this plugin may
- * decorate. Returns both the usable periods and why the others are not.
+ * Applies the usable-period rule to every period: a period is usable when it
+ * is on, its folder is set and its format is set. An empty folder never means
+ * the whole vault. Returns one entry per period, in period order, with
+ * `configured` and the stable `reason` it is not usable (null when it is).
+ * Type inference needs the unusable entries too: a note may match the Daily
+ * format while the Daily folder is missing.
  */
-function resolvePeriods(calendar, settings) {
-  const configured = [];
-  const unconfigured = [];
-  if (!calendar.available) return { configured, unconfigured };
-
-  for (const series of SERIES) {
-    const raw = calendar.series[series];
-    const period = series;
-    const format = raw ? raw.format : '';
-    const folder = raw ? normalizeFolder(raw.folder) : '';
-    const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled) };
+function periodEntries(calendar) {
+  return PERIODS.map((period) => {
+    const raw = calendar.periods[period];
+    const format = raw.format;
+    const folder = normalizeFolder(raw.folder);
 
     let reason = null;
-    if (!raw || !raw.enabled) reason = 'disabled-in-calendar-plus';
+    if (!raw.enabled) reason = 'disabled-in-settings';
     else if (!folder) reason = 'empty-folder';
-    else if (!periodSettings(settings, period).enabled) {
-      reason = 'disabled-in-settings';
-    } else if (!format.trim()) {
-      reason = 'empty-format';
-    }
+    else if (!format.trim()) reason = 'empty-format';
 
-    if (reason) unconfigured.push({ ...entry, reason });
-    else configured.push(entry);
-  }
-
-  return { configured, unconfigured };
+    return { period, format, folder, configured: reason === null, reason };
+  });
 }
 
-/**
- * Every configured series, in series order, with its configured state. Type
- * inference needs the series that are *not* usable too: a note may match the
- * Daily format while the Daily folder is missing.
- */
-function seriesEntries(calendar, settings) {
-  if (!calendar.available) return [];
-  const { configured, unconfigured } = resolvePeriods(calendar, settings);
-  const bySeries = new Map();
-  for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
-  for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
-  return SERIES.map((series) => bySeries.get(series)).filter(Boolean);
+/** The periods this plugin may decorate. */
+function usablePeriods(calendar) {
+  return periodEntries(calendar).filter((entry) => entry.configured);
 }
 
-/** Whether a basename round-trips through one series' configured format. */
+/** Whether a basename round-trips through one period's configured format. */
 function matchesFormat(moment, entry, key) {
   if (!entry.format) return false;
-  const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+  const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
   return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
 }
 
 /**
- * Matches a note's basename against every series' filename format, using
- * the same effective-format and weekly-format rules recognition uses.
- *
- * @returns {{key: string, matches: object[], kinds: string[]}}
+ * The one period whose filename format a note's basename matches, usable or
+ * not. Zero or several matching periods are ambiguous and return null.
  */
-function inferFromFormat(env, calendar, path) {
+function singleInferredPeriod(env, calendar, path) {
   const key = basenameOf(path).replace(/\.md$/i, '');
-  const matches = seriesEntries(calendar, env.settings()).filter((entry) =>
+  const matches = periodEntries(calendar).filter((entry) =>
     matchesFormat(env.moment, entry, key),
   );
-  const kinds = [];
-  for (const entry of matches) {
-    if (!kinds.includes(entry.period)) kinds.push(entry.period);
-  }
-  return { key, matches, kinds };
+  return matches.length === 1 ? matches[0] : null;
 }
 
 /**
- * The one period kind a note's filename format identifies, with the series to
- * blame. Zero or several matching kinds are ambiguous and return null.
- */
-function singleInferredSeries(env, calendar, path) {
-  const inferred = inferFromFormat(env, calendar, path);
-  if (inferred.kinds.length !== 1) return null;
-
-  const kind = inferred.kinds[0];
-  const chosen = inferred.matches.find((entry) => entry.period === kind);
-  return { kind, chosen };
-}
-
-/**
- * Diagnosis for a note whose period is not ready. Exactly one matching kind is
- * specific enough to name; zero or several fall back to the generic message.
+ * Diagnosis for a note whose period is not ready. Exactly one matching period
+ * is specific enough to name; zero or several fall back to the generic message.
  */
 function noConfiguredPeriodDiagnostics(env, calendar, path) {
-  const match = singleInferredSeries(env, calendar, path);
+  const match = singleInferredPeriod(env, calendar, path);
   if (!match) return null;
-
-  const { kind, chosen } = match;
   return {
-    period: kind,
-    series: chosen.series,
-    format: chosen.format || null,
-    reason: chosen.reason || 'not-configured',
+    period: match.period,
+    format: match.format || null,
+    reason: match.reason,
   };
 }
 
 /** Diagnosis for a note outside every configured folder, when unambiguous. */
 function outsideFolderDiagnostics(env, calendar, path) {
-  const match = singleInferredSeries(env, calendar, path);
-  if (!match) return null;
-  return { period: match.kind, series: match.chosen.series };
+  const match = singleInferredPeriod(env, calendar, path);
+  return match ? { period: match.period } : null;
 }
 
-/** Diagnosis for a note inside exactly one series' folder but with a wrong title. */
+/** Diagnosis for a note inside exactly one period's folder but with a wrong title. */
 function titleFormatDiagnostics(candidates) {
   if (candidates.length !== 1) return null;
   const [entry] = candidates;
   if (!entry.format) return null;
-  return { period: entry.period, series: entry.series, format: entry.format };
+  return { period: entry.period, format: entry.format };
 }
 
 /**
- * Adds the status row text to one period series. The reason prose comes from
- * the shared diagnosis catalog, so a status row and a Notice can never describe
- * the same cause differently. The text is the cause followed by its fix; the
- * settings panel prefixes the period label.
+ * One period's public status row: {period, configured, reason, reasonText}.
+ * The reason prose comes from the shared diagnosis catalog, so a status row
+ * and a Notice can never describe the same cause differently. The text is the
+ * cause followed by its fix; the settings panel prefixes the period label.
  */
-function withReasonText(entry) {
-  // `enabled` is an internal inference input; the public status row shape is
-  // {series, period, configured, reason, reasonText}. Typing inference reads
-  // the private entries before they reach here.
-  const row = { ...entry };
-  delete row.enabled;
+function statusRow(entry) {
+  const row = { period: entry.period, configured: entry.configured, reason: entry.reason };
   if (!entry.reason) return { ...row, reasonText: null };
-  const { cause, hint } = describeReason(entry.reason, {
-    series: entry.series,
-    period: entry.period,
-  });
-  return { ...row, reasonText: causeHint({ cause, hint }) };
+  return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
 }
 
 /** `calendar` is the operation's configuration; a lone status read builds its own. */
 function periodStatus(env, calendar = readCalendarConfiguration(env)) {
-  if (!calendar.available) {
-    return SERIES.map((series) =>
-      withReasonText({
-        series,
-        period: series,
-        configured: false,
-        reason: 'calendar-plus-missing',
-      }),
-    );
-  }
-
-  const { configured, unconfigured } = resolvePeriods(calendar, env.settings());
-  const bySeries = new Map();
-  for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
-  for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
-
-  return SERIES.map((series) =>
-    withReasonText(
-      bySeries.get(series) || {
-        series,
-        period: series,
-        configured: false,
-        reason: 'not-configured',
-      },
-    ),
-  );
+  return periodEntries(calendar).map(statusRow);
 }
 
 function rangeDays(parsed, unit) {
@@ -289,15 +209,12 @@ function rangeDays(parsed, unit) {
  */
 function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
   const normalized = normalizePath(path);
-  if (!calendar.available) {
-    return { recognized: false, reason: 'calendar-plus-missing' };
-  }
 
   if (!/\.md$/i.test(normalized)) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  const { configured } = resolvePeriods(calendar, env.settings());
+  const configured = usablePeriods(calendar);
   if (configured.length === 0) {
     const diagnostics = noConfiguredPeriodDiagnostics(env, calendar, normalized);
     return {
@@ -310,7 +227,7 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
   const key = basenameOf(normalized).replace(/\.md$/i, '');
   const candidates = configured
     .filter((entry) => isInsideFolder(normalized, entry.folder))
-    .sort((a, b) => b.folder.length - a.folder.length || SERIES.indexOf(a.series) - SERIES.indexOf(b.series));
+    .sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
 
   if (candidates.length === 0) {
     const diagnostics = outsideFolderDiagnostics(env, calendar, normalized);
@@ -323,16 +240,14 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
 
   const moment = env.moment;
   for (const entry of candidates) {
-    if (!entry.format) continue;
-    const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+    const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
     if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
 
-    const unit = UNIT_BY_SERIES[entry.series];
+    const unit = UNIT_BY_PERIOD[entry.period];
     const start = parsed.clone().startOf(unit);
     const end = parsed.clone().endOf(unit);
     return {
       recognized: true,
-      series: entry.series,
       period: entry.period,
       key,
       format: entry.format,
@@ -352,17 +267,13 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
 }
 
 module.exports = {
-  SERIES,
-  UNIT_BY_SERIES,
+  UNIT_BY_PERIOD,
   normalizePath,
   normalizeFolder,
   basenameOf,
   parentOf,
   effectiveFormat,
-  parsePeriodKey,
-  resolvePeriods,
-  seriesEntries,
-  inferFromFormat,
+  usablePeriods,
   periodStatus,
   recognizeNote,
 };

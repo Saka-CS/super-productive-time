@@ -78,7 +78,7 @@ function outsideMarkers(content) {
 }
 
 function emptyPeriod(overrides = {}) {
-  return { enabled: false, format: '', folder: '', template: '', ...overrides };
+  return { enabled: false, format: '', folder: '', ...overrides };
 }
 
 test('all periods for today refreshes each existing daily, weekly, monthly, quarterly and yearly note', async () => {
@@ -94,7 +94,7 @@ test('all periods for today refreshes each existing daily, weekly, monthly, quar
   );
   const { env, readFile, snapshotWrites, writes } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: originals,
   });
@@ -132,7 +132,7 @@ test('all periods for today refreshes each existing daily, weekly, monthly, quar
 test('all periods for today creates nothing for periods that have no note', async () => {
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: { [DAILY_NOTE]: noteWithStaleBlock('daily') },
   });
@@ -158,7 +158,7 @@ test('refresh all periodic notes refreshes every recognized note and leaves unre
 
   const { env, readFile, store, writes } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: {
       [YESTERDAY_NOTE]: noteWithStaleBlock('yesterday'),
@@ -212,7 +212,7 @@ test('refresh all periodic notes keeps text outside the markers byte-identical a
   ].join('\r\n');
   const { env, readFile, writesTo } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     snapshot: JSON.stringify({
       generatedAt: NOW,
       sourceBackup: '2026-12-14_100000.json',
@@ -240,7 +240,7 @@ test('all periods for today keeps text outside the markers and a second run chan
   const original = noteWithStaleBlock('week');
   const { env, readFile, writesTo } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     snapshot: JSON.stringify({
       generatedAt: NOW,
       sourceBackup: '2026-12-14_100000.json',
@@ -272,7 +272,7 @@ test('a bulk refresh reports the count and the snapshot age from the injected cl
   });
   const { env, snapshotWrites } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot,
     files: { [WEEKLY_NOTE]: noteWithStaleBlock('week') },
@@ -292,11 +292,11 @@ test('a bulk refresh reports the count and the snapshot age from the injected cl
 });
 
 test('with no period configured both bulk refreshes explain why and write nothing', async () => {
-  const cp = fivePeriodConfig({ withQuarterly: true });
-  for (const entry of Object.values(cp)) entry.enabled = false;
+  const calendar = fivePeriodConfig({ withQuarterly: true });
+  for (const entry of Object.values(calendar)) entry.enabled = false;
   const { env, writes, readFile } = createEnv({
     now: NOW,
-    cp,
+    calendar,
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: { [DAILY_NOTE]: noteWithStaleBlock('daily') },
   });
@@ -311,9 +311,8 @@ test('with no period configured both bulk refreshes explain why and write nothin
     assert.equal(outcome.reason, 'no-configured-period');
     assert.equal(
       outcome.notice,
-      'Super Productive Time: no periodic notes are ready in Calendar Plus. Enable the periods ' +
-        'you use and set their Daily, Weekly, Monthly, Quarterly and Yearly folders in Calendar ' +
-        'Plus settings, and check they are on in Super Productive Time settings; nothing was written.',
+      'Super Productive Time: no periodic notes are set up. Turn on the periods you use and ' +
+        'set their folders and filename formats in Super Productive Time settings; nothing was written.',
     );
   }
 
@@ -321,10 +320,9 @@ test('with no period configured both bulk refreshes explain why and write nothin
   assert.equal(readFile(DAILY_NOTE), noteWithStaleBlock('daily'));
 });
 
-test('without Calendar Plus both bulk refreshes explain why and write nothing', async () => {
+test('on a fresh install both bulk refreshes ask for folders and write nothing', async () => {
   const { env, writes } = createEnv({
     now: NOW,
-    cp: null,
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: { [DAILY_NOTE]: noteWithStaleBlock('daily') },
   });
@@ -332,12 +330,7 @@ test('without Calendar Plus both bulk refreshes explain why and write nothing', 
 
   for (const outcome of [await engine.refreshToday(), await engine.refreshAll()]) {
     assert.equal(outcome.status, 'skipped');
-    assert.equal(outcome.reason, 'calendar-plus-missing');
-    assert.equal(
-      outcome.notice,
-      'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable ' +
-        'Calendar Plus, then reload Obsidian; nothing was written.',
-    );
+    assert.equal(outcome.reason, 'no-configured-period');
   }
   assert.deepEqual(writes, []);
 });
@@ -347,7 +340,7 @@ test('refreshing a note that is not a periodic note says so clearly and writes n
   const nearMiss = `${WEEKLY_FOLDER}/2026-W99.md`;
   const { env, writes, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: { [unrelated]: 'Journal text.\n', [nearMiss]: 'Near miss.\n' },
   });
@@ -359,8 +352,8 @@ test('refreshing a note that is not a periodic note says so clearly and writes n
   assert.equal(
     outside.notice,
     "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
-      'Daily folder. Move it into the Daily folder or change the Daily folder in Calendar Plus ' +
-      'settings; nothing was written.',
+      'Daily folder. Move it into the Daily folder or change the Daily folder in Super ' +
+      'Productive Time settings; nothing was written.',
   );
 
   const title = await engine.refreshNote(nearMiss);
@@ -370,7 +363,7 @@ test('refreshing a note that is not a periodic note says so clearly and writes n
     title.notice,
     "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
       'Weekly filename format (gggg-[W]ww). Rename the note to match that format or change the ' +
-      'format in Calendar Plus settings; nothing was written.',
+      'format in Super Productive Time settings; nothing was written.',
   );
 
   assert.deepEqual(writes, []);
@@ -379,30 +372,27 @@ test('refreshing a note that is not a periodic note says so clearly and writes n
 });
 
 test('disabled periods and periods with an empty folder are never decorated', async () => {
-  const cp = {
+  const calendar = {
     daily: {
       enabled: true,
       format: 'YYYY-MM-DD',
       folder: 'Periodic/Daily',
-      template: '',
     },
     weekly: {
       enabled: false,
       format: 'gggg-[W]ww',
       folder: 'Periodic/Weekly',
-      template: '',
     },
-    monthly: { enabled: true, format: 'YYYY-MM', folder: '', template: '' },
+    monthly: { enabled: true, format: 'YYYY-MM', folder: '' },
     quarterly: emptyPeriod({ format: 'YYYY-[Q]Q' }),
     yearly: emptyPeriod({ format: 'YYYY' }),
-    secondDaily: emptyPeriod({ format: 'YYYY-MM-DD' }),
   };
   const daily = 'Periodic/Daily/2026-12-14.md';
   const disabledWeekly = 'Periodic/Weekly/2026-W51.md';
   const unconfiguredMonthly = '2026-12.md';
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    cp,
+    calendar,
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: {
       [daily]: noteWithStaleBlock('daily'),
@@ -429,7 +419,7 @@ test('one failing note is reported without aborting the rest of the refresh', as
   const generatedAt = '2026-12-14T08:00:00+03:00';
   const { env, readFile, writesTo } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: JSON.stringify({
       generatedAt,
@@ -471,7 +461,7 @@ test('one failing note is reported without aborting the rest of the refresh', as
 test('a bulk refresh reads the newest backup once for the whole operation', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: {
       [YESTERDAY_NOTE]: noteWithStaleBlock('yesterday'),

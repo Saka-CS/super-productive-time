@@ -64,7 +64,7 @@ test('a failing snapshot write keeps the previous snapshot readable and is repor
     snapshotPath: PLUGIN_SNAPSHOT,
     snapshot: previous,
     snapshotWriteFails: true,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     backups: { '2026-12-14_100000.json': oneTaskBackup() },
     files: { [WEEKLY_NOTE]: '' },
   });
@@ -88,7 +88,7 @@ test('a snapshot left at the old vault path is never read', async () => {
   const fixture = createEnv({
     now: NOW,
     snapshotPath: PLUGIN_SNAPSHOT,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     backups: null,
     files: { [OLD_VAULT_SNAPSHOT]: storedSnapshot(), [WEEKLY_NOTE]: '' },
   });
@@ -114,7 +114,7 @@ test('mobile never writes the snapshot file in create, refresh, bulk refresh or 
     backups: null,
     snapshotPath: PLUGIN_SNAPSHOT,
     snapshot: storedSnapshot(),
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     files: { [periodicNotePath('weekly', '2026-W51')]: '' },
   });
   const engine = createEngine(fixture.env);

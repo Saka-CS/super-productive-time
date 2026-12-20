@@ -143,7 +143,7 @@ function storedSnapshot({ days = DAYS, activity = ACTIVITY } = {}) {
 async function render(note, { settings, ...snapshotOptions } = {}) {
   const { env, readFile } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: settings || createDefaultSettings(),
     snapshot: storedSnapshot(snapshotOptions),
@@ -247,7 +247,7 @@ const EVERY_DETAIL = ['focusSessions', 'tasksDone', 'tasksCreated'];
 function createdOnlyEnv(files, extra = {}) {
   return createEnv({
     now: '2026-12-14T10:00:00+03:00',
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: withSections(EVERY_DETAIL),
     snapshot: storedSnapshot({ days: {}, activity: CREATED_ONLY }),

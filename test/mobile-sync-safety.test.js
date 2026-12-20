@@ -79,7 +79,7 @@ function mobileEnv(extra = {}) {
     now: NOW,
     desktop: false,
     backups: null,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     files: { ...noteFiles(), ...extra.files },
     ...extra,
   });
@@ -91,7 +91,7 @@ test('mobile creating a note in each of the five periods with no snapshot writes
     now: NOW,
     desktop: false,
     backups: null,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     files,
   });
   // Literally no filesystem capability: not even a getter to call.
@@ -134,7 +134,7 @@ test('given the same snapshot, mobile and desktop render byte-identical blocks i
   const desktop = createEnv({
     now: NOW,
     desktop: true,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: noteFiles('---\ntags: journal\n---\n'),
   });
@@ -142,7 +142,7 @@ test('given the same snapshot, mobile and desktop render byte-identical blocks i
     now: NOW,
     desktop: false,
     backups: null,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),
     files: {
       ...noteFiles('---\ntags: journal\n---\n'),
@@ -178,7 +178,7 @@ test('the shared rendering path never touches the backups capability on mobile',
     now: NOW,
     desktop: false,
     backups: null,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),
     files: { ...noteFiles() },
   });
@@ -218,7 +218,7 @@ test('rendering from a synced snapshot reports its age so staleness is visible',
     now: NOW,
     desktop: false,
     backups: null,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot('2026-12-11T10:00:00+03:00'),
     files: {
       ...noteFiles('---\ntags: journal\n---\n'),
@@ -259,7 +259,7 @@ test('a note that already has markers, as one that arrived by sync would, is nev
   const { env, readFile, writes } = createEnv({
     now: NOW,
     desktop: true,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     // A fresher desktop backup is available; the stale synced block must win.
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: { [PERIOD_NOTES.daily]: synced },
@@ -280,7 +280,7 @@ test('a note with one malformed marker is reported and left byte for byte alone 
     now: NOW,
     desktop: false,
     backups: null,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),
     files: {
       [PERIOD_NOTES.daily]: malformed,
@@ -304,7 +304,7 @@ test('creating a second note in the same period, and re-firing create for either
     now: NOW,
     desktop: false,
     backups: null,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),
     files: {
       [first]: '',

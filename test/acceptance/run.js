@@ -3,9 +3,9 @@
 // The acceptance run.
 //
 // Installs the real `super-productive-time/` folder into a throwaway vault,
-// enables it in the vault's community-plugins settings, configures Calendar
-// Plus for all five periods, and drives the real adapter through every user
-// flow the plugin has. Every expectation is compared against
+// enables it in the vault's community-plugins settings as the only community
+// plugin, sets each period's switch, folder and format in its own settings
+// tab, and drives the real adapter through every user flow the plugin has. Every expectation is compared against
 // `expected.js`, which was computed by hand from the synthetic backup.
 //
 // Usage:  npm run acceptance [-- --keep]
@@ -217,8 +217,7 @@ async function setup({
   desktop = true,
   backup = 'base',
   preNotes = {},
-  cpOptions = null,
-  withoutCalendarPlus = false,
+  periods = fixture.periodSettings(),
   configDir = '.obsidian',
 }) {
   const root = path.join(runRoot, label);
@@ -240,10 +239,11 @@ async function setup({
   const manifest = JSON.parse(gfs.readFileSync(path.join(pluginDir, 'manifest.json'), 'utf8'));
   manifest.dir = `${configDir}/plugins/super-productive-time`;
 
-  // Enable it the way Obsidian's community-plugins settings does.
+  // Enable it the way Obsidian's community-plugins settings does. It is the
+  // only community plugin in the vault.
   gfs.writeFileSync(
     path.join(vaultRoot, configDir, 'community-plugins.json'),
-    `${JSON.stringify(['calendar-plus', 'super-productive-time'], null, 2)}\n`,
+    `${JSON.stringify(['super-productive-time'], null, 2)}\n`,
   );
 
   const write = (vaultPath, text) => {
@@ -255,8 +255,6 @@ async function setup({
   for (const folder of Object.values(FOLDER)) {
     gfs.mkdirSync(path.join(vaultRoot, folder), { recursive: true });
   }
-  write(fixture.TEMPLATES.daily, fixture.dailyTemplateText());
-  write(fixture.TEMPLATES.weekly, fixture.weeklyTemplateText());
   write(fixture.UNRELATED_NOTE, fixture.UNRELATED_TEXT);
   for (const [vaultPath, text] of Object.entries(preNotes)) write(vaultPath, text);
 
@@ -266,23 +264,13 @@ async function setup({
   const backupName = fixture.BACKUP_NAMES[backup];
   gfs.writeFileSync(path.join(backupsDir, backupName), fixture.backupText(backupObject), 'utf8');
 
-  const liveCalendarPlus = cpOptions || fixture.calendarPlusOptions();
   const harness = createObsidian({
     vaultRoot,
     fakeHome,
-    cpOptions: liveCalendarPlus,
     desktop,
     configDir,
     fs: gfs,
   });
-
-  // A vault where Calendar Plus is not installed at all. The load-time Notice
-  // has to explain the fix without depending on a plugin that is not there.
-  if (withoutCalendarPlus) {
-    delete harness.app.plugins.plugins['calendar-plus'];
-    delete harness.app.plugins.manifests['calendar-plus'];
-    harness.app.plugins.enabledPlugins.delete('calendar-plus');
-  }
 
   globalThis.window = { require: harness.windowRequire };
 
@@ -290,6 +278,14 @@ async function setup({
   const plugin = new PluginClass(harness.app, manifest);
   await plugin.onload();
   await harness.runLayoutReady();
+
+  // What the plugin loaded with, before the person touches its settings.
+  const loaded = {
+    settings: JSON.parse(JSON.stringify(plugin.settings)),
+    dataJson: fs.existsSync(path.join(pluginDir, 'data.json')),
+    notices: harness.notices.slice(),
+  };
+  if (periods) await configurePeriods(plugin, periods);
 
   const ctx = {
     label,
@@ -313,7 +309,9 @@ async function setup({
     mdFiles: (folder) => markdownUnder(vaultRoot, folder),
     periodPath: (period, key = KEYS[period]) => `${FOLDER[period]}/${key}.md`,
     command: (id) => plugin.commands.find((command) => command.id === id),
-    calendarPlusOptions: liveCalendarPlus,
+    loaded,
+    /** The live per-period settings, as the settings tab edits them. */
+    periodSettings: () => plugin.settings.periods,
     addBackup(variant) {
       const name = fixture.BACKUP_NAMES[variant];
       const build = fixture.BACKUP_BUILDERS[variant];
@@ -326,13 +324,43 @@ async function setup({
   return ctx;
 }
 
-/** Creates a periodic note the way Calendar Plus would: template content, then the create event. */
+/**
+ * Sets each period's switch, folder and filename format the way a person
+ * does: through the controls of the plugin's own settings tab.
+ */
+async function configurePeriods(plugin, periods) {
+  const tab = plugin.settingTabs[0];
+  tab.display();
+  const settings = tab.containerEl.settings;
+  for (const [period, config] of Object.entries(periods)) {
+    const heading = settings.findIndex((setting) => setting.heading && setting.name === PERIOD_HEADINGS[period]);
+    assert.notEqual(heading, -1, `the settings tab has a ${period} group`);
+    const control = (name, kind) => {
+      const setting = settings.slice(heading + 1).find((candidate) => candidate.name === name);
+      assert.ok(setting, `the ${period} group has a "${name}" setting`);
+      return setting.components.find((component) => component.kind === kind);
+    };
+    await control('Tracked hours block', 'toggle').change(config.enabled);
+    await control('Folder', 'text').change(config.folder);
+    await control('Filename format', 'text').change(config.format);
+  }
+}
+
+const PERIOD_HEADINGS = {
+  daily: 'Daily notes',
+  weekly: 'Weekly notes',
+  monthly: 'Monthly notes',
+  quarterly: 'Quarterly notes',
+  yearly: 'Yearly notes',
+};
+
+/** Creates a periodic note the way another tool would: journal content, then the create event. */
 async function createPeriodNote(ctx, period, key = KEYS[period]) {
-  const options = ctx.calendarPlusOptions[period];
-  const templateText = fixture.noteContentFor(period, '2026-12-14', options.format);
+  const options = ctx.periodSettings()[period];
+  const journalText = fixture.noteContentFor(period, '2026-12-14', options.format);
   const vaultPath = ctx.periodPath(period, key);
-  await ctx.harness.vault.create(vaultPath, templateText);
-  return { vaultPath, preDecoration: templateText, text: ctx.read(vaultPath) };
+  await ctx.harness.vault.create(vaultPath, journalText);
+  return { vaultPath, preDecoration: journalText, text: ctx.read(vaultPath) };
 }
 
 // ---------------------------------------------------------------------------
@@ -344,10 +372,27 @@ async function scenarioA(runRoot) {
 
   const ctx = await setup({ runRoot, label: 'a-creation' });
 
-  await check('the plugin starts from defaults with no data.json written', () => {
-    assert.equal(ctx.exists('.obsidian/plugins/super-productive-time/data.json'), false);
-    assert.deepEqual(ctx.plugin.settings, createDefaultSettings());
-    assert.equal(ctx.notes().filter((notice) => notice.includes('Calendar Plus')).length, 0);
+  await check('the plugin starts from defaults with no data.json written and no startup Notice', () => {
+    assert.equal(ctx.loaded.dataJson, false);
+    assert.deepEqual(ctx.loaded.settings, createDefaultSettings());
+    assert.deepEqual(ctx.loaded.notices, []);
+  });
+
+  await check('it runs with no other community plugin installed', () => {
+    assert.deepEqual(
+      JSON.parse(ctx.read('.obsidian/community-plugins.json')),
+      ['super-productive-time'],
+    );
+    assert.deepEqual(Object.keys(ctx.harness.app.plugins.manifests), ['super-productive-time']);
+    assert.deepEqual(Object.keys(ctx.harness.app.plugins.plugins), []);
+  });
+
+  await check('the settings tab set every period and saved them to data.json', () => {
+    const saved = JSON.parse(ctx.read('.obsidian/plugins/super-productive-time/data.json'));
+    for (const [period, config] of Object.entries(fixture.periodSettings())) {
+      const { enabled, folder, format } = saved.periods[period];
+      assert.deepEqual({ enabled, folder, format }, config, period);
+    }
   });
 
   await check('loading the plugin on desktop refreshes the derived snapshot without creating a note', () => {
@@ -677,8 +722,7 @@ async function scenarioC(runRoot) {
     facts.scenarioC.executed = { created: 6, modified: 2, skipped: 0 };
   });
 
-  await check('a created note contains only the block, though a template file exists', () => {
-    assert.ok(ctx.exists(fixture.TEMPLATES.daily), 'the vault holds a daily template');
+  await check('a created daily note contains only the block', () => {
     const text = ctx.read(ctx_path('daily', '2026-12-14'));
     assert.equal(text, `${blockOf(expected.daily.body)}\n`);
   });
@@ -1017,23 +1061,28 @@ async function scenarioF(runRoot) {
 // Scenario G — actionable recognition notices
 // ---------------------------------------------------------------------------
 
-/** The triggering vault: Daily enabled with no folder, every other period off. */
-function recognitionCalendarPlus() {
+/** The triggering vault: Daily on with no folder, every other period off. */
+function recognitionPeriods() {
   return {
-    daily: { enabled: true, format: 'YYYY-MM-DD', folder: '', template: '' },
-    weekly: { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' },
-    monthly: { enabled: false, format: 'YYYY-MM', folder: '', template: '' },
-    quarterly: { enabled: false, format: 'YYYY-[Q]Q', folder: '', template: '' },
-    yearly: { enabled: false, format: 'YYYY', folder: '', template: '' },
-    secondDaily: { enabled: false, format: 'YYYY-MM-DD', folder: '', template: '' },
+    daily: { enabled: true, format: 'YYYY-MM-DD', folder: '' },
+    weekly: { enabled: false, format: 'gggg-[W]ww', folder: '' },
+    monthly: { enabled: false, format: 'YYYY-MM', folder: '' },
+    quarterly: { enabled: false, format: 'YYYY-[Q]Q', folder: '' },
+    yearly: { enabled: false, format: 'YYYY', folder: '' },
   };
 }
 
+/** Puts these switches, folders and formats into the live settings, as the tab would. */
+function setPeriods(ctx, periods) {
+  for (const [period, config] of Object.entries(periods)) {
+    Object.assign(ctx.periodSettings()[period], config);
+  }
+}
+
 const GENERIC_NOT_READY =
-  "Super Productive Time: this note isn't a periodic note because no periodic notes are ready " +
-  'in Calendar Plus. Enable the periods you use and set their Daily, Weekly, Monthly, Quarterly ' +
-  'and Yearly folders in Calendar Plus settings, and check they are on in Super Productive Time ' +
-  'settings; nothing was written.';
+  "Super Productive Time: this note isn't a periodic note because no periodic notes are set " +
+  'up. Turn on the periods you use and set their folders and filename formats in Super ' +
+  'Productive Time settings; nothing was written.';
 
 async function scenarioG(runRoot) {
   group('Scenario G — actionable recognition notices');
@@ -1043,7 +1092,7 @@ async function scenarioG(runRoot) {
   const ctx = await setup({
     runRoot,
     label: 'g-recognition',
-    cpOptions: recognitionCalendarPlus(),
+    periods: recognitionPeriods(),
     preNotes: { [triggerPath]: triggerText },
   });
   ctx.clearNotices();
@@ -1052,43 +1101,27 @@ async function scenarioG(runRoot) {
     await refreshActiveNote(ctx, triggerPath);
     assert.equal(
       ctx.lastNotice(),
-      "Super Productive Time: this note isn't a periodic note: no Daily folder is set in " +
-        'Calendar Plus. Set the Daily folder in Calendar Plus settings; nothing was written.',
-    );
-    assert.equal(ctx.read(triggerPath), triggerText);
-  });
-
-  await check('a period disabled in Calendar Plus is named with its setting', async () => {
-    ctx.calendarPlusOptions.daily.enabled = false;
-    await refreshActiveNote(ctx, triggerPath);
-    assert.equal(
-      ctx.lastNotice(),
-      "Super Productive Time: this note isn't a periodic note: Daily is disabled in Calendar " +
-        'Plus. Enable Daily in Calendar Plus settings; nothing was written.',
+      "Super Productive Time: this note isn't a periodic note: no Daily folder is set. " +
+        'Set the Daily folder in Super Productive Time settings; nothing was written.',
     );
     assert.equal(ctx.read(triggerPath), triggerText);
   });
 
   await check('a period switched off in this plugin points at this plugin settings', async () => {
-    ctx.calendarPlusOptions.daily.enabled = true;
-    ctx.calendarPlusOptions.daily.folder = FOLDER.daily;
-    ctx.plugin.settings.periods.daily.enabled = false;
+    setPeriods(ctx, { daily: { enabled: false, folder: FOLDER.daily } });
     await refreshActiveNote(ctx, triggerPath);
     assert.equal(
       ctx.lastNotice(),
-      "Super Productive Time: this note isn't a periodic note: Daily is switched off in Super " +
-        'Productive Time. Turn Daily back on in Super Productive Time settings; nothing was written.',
+      "Super Productive Time: this note isn't a periodic note: Daily is switched off. " +
+        'Turn Daily on in Super Productive Time settings; nothing was written.',
     );
-    ctx.plugin.settings.periods.daily.enabled = true;
     assert.equal(ctx.read(triggerPath), triggerText);
   });
 
   await check('a note whose period kind cannot be inferred gets the generic guidance', async () => {
-    // Return to a vault where Daily is the only enabled period and it has no
-    // folder, so no period series is ready.
-    const offline = recognitionCalendarPlus();
-    ctx.harness.app.plugins.plugins['calendar-plus'].options = offline;
-    ctx.calendarPlusOptions = offline;
+    // Return to a vault where Daily is the only period on and it has no
+    // folder, so no period is set up.
+    setPeriods(ctx, recognitionPeriods());
 
     const journalPath = 'Journal/entry.md';
     const journalText = 'A journal entry.\n';
@@ -1102,17 +1135,16 @@ async function scenarioG(runRoot) {
     const ambiguousPath = 'Journal/2026-12.md';
     const ambiguousText = 'A note.\n';
     ctx.write(ambiguousPath, ambiguousText);
-    ctx.calendarPlusOptions.daily.format = 'YYYY-MM';
-    ctx.calendarPlusOptions.monthly.format = 'YYYY-MM';
+    setPeriods(ctx, { daily: { format: 'YYYY-MM' }, monthly: { format: 'YYYY-MM' } });
     await refreshActiveNote(ctx, ambiguousPath);
     assert.equal(ctx.lastNotice(), GENERIC_NOT_READY);
     assert.equal(ctx.read(ambiguousPath), ambiguousText);
   });
 
   await check('a note outside the folders names the inferred Daily folder', async () => {
-    // Put Calendar Plus back the way a configured vault looks, then open a
+    // Put the settings back the way a configured vault looks, then open a
     // daily-shaped note somewhere outside every period folder.
-    ctx.harness.app.plugins.plugins['calendar-plus'].options = fixture.calendarPlusOptions();
+    setPeriods(ctx, fixture.periodSettings());
     const outsidePath = 'Journal/2026-12-14.md';
     const outsideText = 'Outside every period folder.\n';
     ctx.write(outsidePath, outsideText);
@@ -1120,13 +1152,13 @@ async function scenarioG(runRoot) {
     assert.equal(
       ctx.lastNotice(),
       "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
-        'Daily folder. Move it into the Daily folder or change the Daily folder in Calendar ' +
-        'Plus settings; nothing was written.',
+        'Daily folder. Move it into the Daily folder or change the Daily folder in Super ' +
+        'Productive Time settings; nothing was written.',
     );
     assert.equal(ctx.read(outsidePath), outsideText);
   });
 
-  await check('a wrong title in one series folder names that filename format', async () => {
+  await check('a wrong title in one period folder names that filename format', async () => {
     const nearMissPath = `${FOLDER.daily}/2026-12-14-extra.md`;
     const nearMissText = 'A near miss.\n';
     ctx.write(nearMissPath, nearMissText);
@@ -1135,7 +1167,7 @@ async function scenarioG(runRoot) {
       ctx.lastNotice(),
       "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
         'Daily filename format (YYYY-MM-DD). Rename the note to match that format or change the ' +
-        'format in Calendar Plus settings; nothing was written.',
+        'format in Super Productive Time settings; nothing was written.',
     );
     assert.equal(ctx.read(nearMissPath), nearMissText);
   });
@@ -1143,13 +1175,11 @@ async function scenarioG(runRoot) {
   await check('no recognition notice exposes an internal reason code', () => {
     const notices = ctx.notes().join('\n');
     for (const code of [
-      'calendar-plus-missing',
       'no-configured-period',
       'not-in-period-folder',
       'title-does-not-match-format',
       'not-a-markdown-note',
       'empty-folder',
-      'disabled-in-calendar-plus',
       'disabled-in-settings',
     ]) {
       assert.equal(notices.includes(code), false, `a Notice leaked the code ${code}`);
@@ -1162,9 +1192,9 @@ async function scenarioG(runRoot) {
 // Scenario H — actionable bulk refresh notices
 // ---------------------------------------------------------------------------
 
-/** Calendar Plus with every period switched off, so nothing is ready. */
-function noPeriodsReadyCalendarPlus() {
-  const options = recognitionCalendarPlus();
+/** Every period switched off, so nothing is set up. */
+function noPeriodsReady() {
+  const options = recognitionPeriods();
   for (const entry of Object.values(options)) {
     entry.enabled = false;
     entry.folder = '';
@@ -1182,7 +1212,7 @@ async function scenarioH(runRoot) {
     const ctx = await setup({
       runRoot,
       label: 'h-no-periods',
-      cpOptions: noPeriodsReadyCalendarPlus(),
+      periods: noPeriodsReady(),
       preNotes: { [dailyPath]: dailyText },
     });
     const before = treeHash(ctx.vaultRoot, Object.values(FOLDER));
@@ -1193,31 +1223,30 @@ async function scenarioH(runRoot) {
 
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: no periodic notes are ready in Calendar Plus. Enable the periods ' +
-        'you use and set their Daily, Weekly, Monthly, Quarterly and Yearly folders in Calendar ' +
-        'Plus settings, and check they are on in Super Productive Time settings; nothing was written.',
+      'Super Productive Time: no periodic notes are set up. Turn on the periods you use and ' +
+        'set their folders and filename formats in Super Productive Time settings; nothing was written.',
     );
     assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before);
     assert.equal(ctx.read(dailyPath), dailyText);
   });
 
-  await check('bulk refresh without Calendar Plus gives the install/enable/reload fix and writes nothing', async () => {
+  await check('bulk refresh on a fresh install asks for folders and writes nothing', async () => {
     const ctx = await setup({
       runRoot,
-      label: 'h-calendar-plus-missing',
+      label: 'h-fresh-install',
+      periods: null,
       preNotes: { [dailyPath]: dailyText },
     });
-    delete ctx.harness.app.plugins.plugins['calendar-plus'];
     const before = treeHash(ctx.vaultRoot, Object.values(FOLDER));
 
     ctx.clearNotices();
     await ctx.command('refresh-all').callback();
-    await waitFor(() => ctx.notes().length > 0, 'the Calendar Plus missing Notice');
+    await waitFor(() => ctx.notes().length > 0, 'the not-set-up Notice');
 
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable ' +
-        'Calendar Plus, then reload Obsidian; nothing was written.',
+      'Super Productive Time: no periodic notes are set up. Turn on the periods you use and ' +
+        'set their folders and filename formats in Super Productive Time settings; nothing was written.',
     );
     assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before);
     assert.equal(ctx.read(dailyPath), dailyText);
@@ -1407,58 +1436,54 @@ async function panelText(tab) {
 async function scenarioJ(runRoot) {
   group('Scenario J — actionable settings status panel');
 
-  const cpOptions = fixture.calendarPlusOptions();
-  cpOptions.weekly.folder = '';
-  cpOptions.quarterly.enabled = false;
-  cpOptions.yearly.format = '';
-  cpOptions.secondDaily = {
-    enabled: true,
-    format: 'YYYY-MM-DD',
-    folder: cpOptions.daily.folder,
-    template: '',
-  };
+  const periods = fixture.periodSettings();
+  periods.weekly.folder = '';
+  periods.monthly.enabled = false;
+  periods.quarterly.enabled = false;
+  periods.yearly.format = '';
 
-  const ctx = await setup({ runRoot, label: 'j-status-panel', cpOptions });
-  ctx.plugin.settings.periods.monthly.enabled = false;
+  const ctx = await setup({ runRoot, label: 'j-status-panel', periods });
   const tab = ctx.plugin.settingTabs[0];
 
-  await check('period rows name the cause and the setting to fix', async () => {
+  await check('period rows name the cause and point to this plugin settings', async () => {
     const text = await panelText(tab);
-    assert.ok(text.includes('Daily: configured'));
-    assert.ok(
-      text.includes(
-        'Weekly: not configured — no Weekly folder is set in Calendar Plus. ' +
-          'Set the Weekly folder in Calendar Plus settings.',
-      ),
-    );
-    assert.ok(
-      text.includes(
-        'Monthly: not configured — Monthly is switched off in Super Productive Time. ' +
-          'Turn Monthly back on in Super Productive Time settings.',
-      ),
-    );
-    assert.ok(
-      text.includes(
-        'Quarterly: not configured — Quarterly is disabled in Calendar Plus. ' +
-          'Enable Quarterly in Calendar Plus settings.',
-      ),
-    );
-    assert.ok(
-      text.includes(
-        'Yearly: not configured — no Yearly filename format is set in Calendar Plus. ' +
-          'Set a filename format for Yearly in Calendar Plus settings.',
-      ),
-    );
+    assert.ok(text.includes('Daily: set up'));
+    for (const row of [
+      'Weekly: not set up — no Weekly folder is set. ' +
+        'Set the Weekly folder in Super Productive Time settings.',
+      'Monthly: not set up — Monthly is switched off. ' +
+        'Turn Monthly on in Super Productive Time settings.',
+      'Quarterly: not set up — Quarterly is switched off. ' +
+        'Turn Quarterly on in Super Productive Time settings.',
+      'Yearly: not set up — no Yearly filename format is set. ' +
+        'Set a filename format for Yearly in Super Productive Time settings.',
+    ]) {
+      assert.ok(text.includes(row), row);
+    }
   });
 
   await check('the panel lists exactly the five periods, with no second daily row', async () => {
     const text = [].concat(await panelText(tab)).join('\n');
     assert.equal(/Second daily/i.test(text), false, 'a second daily row is listed');
-    const rows = text.match(/\b(Daily|Weekly|Monthly|Quarterly|Yearly): (?:not )?configured\b/g) || [];
+    const rows = text.match(/\b(Daily|Weekly|Monthly|Quarterly|Yearly): (?:not )?set up\b/g) || [];
     assert.deepEqual(
       rows.map((row) => row.split(':')[0]),
       ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'],
     );
+  });
+
+  await check('setting a folder in the tab applies to the next operation without reload', async () => {
+    const weeklyPath = `${FOLDER.weekly}/2026-W51.md`;
+    ctx.write(weeklyPath, '# Week 51\n');
+    await refreshActiveNote(ctx, weeklyPath);
+    assert.equal(ctx.read(weeklyPath), '# Week 51\n', 'without a folder the note is left alone');
+
+    await configurePeriods(ctx.plugin, { weekly: fixture.periodSettings().weekly });
+    const text = settingsText(tab.containerEl);
+    assert.ok(text.includes('Weekly: set up'), 'the status panel follows the change');
+
+    await refreshActiveNote(ctx, weeklyPath);
+    assert.ok(ctx.read(weeklyPath).includes(START), 'the next refresh writes the block');
   });
 
   await check('the valid backups row keeps its old wording', () => {
@@ -1593,10 +1618,8 @@ async function scenarioJ(runRoot) {
     assertNoRawCodes(
       text,
       [
-        'calendar-plus-missing',
         'empty-folder',
         'empty-format',
-        'disabled-in-calendar-plus',
         'disabled-in-settings',
           'no-snapshot',
         'invalid-snapshot',
@@ -1648,21 +1671,13 @@ async function scenarioJ(runRoot) {
 // Scenario K — startup, Detect, and fallback failures
 // ---------------------------------------------------------------------------
 
-const STARTUP_MISSING_CALENDAR_PLUS =
-  'Super Productive Time: Calendar Plus is not installed or enabled. Install and enable it, ' +
-  "then reload Obsidian; periodic notes won't be updated until then.";
-
 async function scenarioK(runRoot) {
   group('Scenario K — startup, Detect, and fallback failures');
 
-  await check('starting without Calendar Plus says how to install it and what stays off', async () => {
-    const ctx = await setup({
-      runRoot,
-      label: 'k-startup-missing-calendar-plus',
-      withoutCalendarPlus: true,
-    });
+  await check('starting on a fresh install is quiet and writes no note', async () => {
+    const ctx = await setup({ runRoot, label: 'k-startup-fresh-install', periods: null });
 
-    assert.deepEqual(ctx.notes(), [STARTUP_MISSING_CALENDAR_PLUS]);
+    assert.deepEqual(ctx.notes(), []);
     for (const folder of Object.values(FOLDER)) {
       assert.equal(ctx.mdFiles(folder).length, 0, `${folder} must hold no note after startup`);
     }
@@ -1945,13 +1960,13 @@ async function openBackfillModal(ctx) {
 async function scenarioL(runRoot) {
   group('Scenario L — actionable backfill warnings and results');
 
-  const cpOptions = fixture.calendarPlusOptions();
-  cpOptions.daily.enabled = false;
-  cpOptions.weekly.folder = '';
-  cpOptions.monthly.format = '';
+  const periods = fixture.periodSettings();
+  periods.daily.enabled = false;
+  periods.weekly.folder = '';
+  periods.monthly.format = '';
+  periods.quarterly.enabled = false;
 
-  const ctx = await setup({ runRoot, label: 'l-backfill-disabled', desktop: false, cpOptions });
-  ctx.plugin.settings.periods.quarterly.enabled = false;
+  const ctx = await setup({ runRoot, label: 'l-backfill-disabled', desktop: false, periods });
   ctx.write(SNAPSHOT_PATH, backfillSnapshot());
 
   await check('a disabled row names the period, cause, fix and consequence', async () => {
@@ -1959,17 +1974,17 @@ async function scenarioL(runRoot) {
 
     const expected = {
       Daily:
-        'Daily: Daily is disabled in Calendar Plus. ' +
-        'Enable Daily in Calendar Plus settings. Nothing will be written.',
+        'Daily: Daily is switched off. ' +
+        'Turn Daily on in Super Productive Time settings. Nothing will be written.',
       Weekly:
-        'Weekly: no Weekly folder is set in Calendar Plus. ' +
-        'Set the Weekly folder in Calendar Plus settings. Nothing will be written.',
+        'Weekly: no Weekly folder is set. ' +
+        'Set the Weekly folder in Super Productive Time settings. Nothing will be written.',
       Monthly:
-        'Monthly: no Monthly filename format is set in Calendar Plus. ' +
-        'Set a filename format for Monthly in Calendar Plus settings. Nothing will be written.',
+        'Monthly: no Monthly filename format is set. ' +
+        'Set a filename format for Monthly in Super Productive Time settings. Nothing will be written.',
       Quarterly:
-        'Quarterly: Quarterly is switched off in Super Productive Time. ' +
-        'Turn Quarterly back on in Super Productive Time settings. Nothing will be written.',
+        'Quarterly: Quarterly is switched off. ' +
+        'Turn Quarterly on in Super Productive Time settings. Nothing will be written.',
     };
 
     for (const [label, text] of Object.entries(expected)) {
@@ -1991,7 +2006,6 @@ async function scenarioL(runRoot) {
     assertNoRawCodes(
       text,
       [
-        'disabled-in-calendar-plus',
         'empty-folder',
         'empty-format',
         'disabled-in-settings',
@@ -2001,20 +2015,21 @@ async function scenarioL(runRoot) {
     );
   });
 
-  const missing = await setup({ runRoot, label: 'l-backfill-no-calendar-plus', desktop: false });
-  missing.write(SNAPSHOT_PATH, backfillSnapshot());
-  delete missing.harness.app.plugins.plugins['calendar-plus'];
+  const fresh = await setup({ runRoot, label: 'l-backfill-fresh-install', desktop: false, periods: null });
+  fresh.write(SNAPSHOT_PATH, backfillSnapshot());
 
-  await check('with Calendar Plus missing every row names the install and reload fix', async () => {
-    const modal = await openBackfillModal(missing);
-    for (const label of Object.values(BACKFILL_LABELS)) {
+  await check('on a fresh install every row says what to set up in this plugin settings', async () => {
+    const modal = await openBackfillModal(fresh);
+    const expected = {
+      daily: 'Daily: no Daily folder is set. Set the Daily folder in Super Productive Time settings.',
+      weekly: 'Weekly: no Weekly folder is set. Set the Weekly folder in Super Productive Time settings.',
+      monthly: 'Monthly: Monthly is switched off. Turn Monthly on in Super Productive Time settings.',
+      quarterly: 'Quarterly: Quarterly is switched off. Turn Quarterly on in Super Productive Time settings.',
+      yearly: 'Yearly: Yearly is switched off. Turn Yearly on in Super Productive Time settings.',
+    };
+    for (const [period, label] of Object.entries(BACKFILL_LABELS)) {
       const row = settingNamed(modal.contentEl, label);
-      assert.equal(
-        row.desc,
-        `${label}: Calendar Plus is not installed or enabled. ` +
-          'Install and enable Calendar Plus, then reload Obsidian. Nothing will be written.',
-        label,
-      );
+      assert.equal(row.desc, `${expected[period]} Nothing will be written.`, label);
       assert.equal(toggleOf(row).disabled, true, label);
     }
   });

@@ -196,7 +196,7 @@ function storedSnapshot({ days = DAYS, activity = ACTIVITY } = {}) {
 async function render(note, { settings, ...snapshotOptions } = {}) {
   const { env, readFile } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: settings || createDefaultSettings(),
     snapshot: storedSnapshot(snapshotOptions),
@@ -329,7 +329,7 @@ test('focus sessions and tasks done opt in strictly, and legacy settings keep th
 });
 
 test('focus sessions and tasks done are offered for every period, in settings order', () => {
-  const engine = createEngine(createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) }).env);
+  const engine = createEngine(createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) }).env);
   assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
   assert.deepEqual(engine.applicableSections('weekly'), [
     'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
@@ -361,7 +361,7 @@ test('a rebuilt snapshot feeds the same counts into the note', async () => {
   );
   const { env, readFile } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_100000.json': json },
     settings: withActivity(['daily']),
     files: { [NOTES.daily]: '' },

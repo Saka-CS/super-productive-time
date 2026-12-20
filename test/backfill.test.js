@@ -80,7 +80,7 @@ function selectionFrom(plan, only = null) {
 test('the plan counts missing notes, marker-less notes and existing blocks per period', async () => {
   const { env, writes, createdFolders } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     snapshot: twoDaySnapshot(),
     files: {
@@ -131,7 +131,7 @@ test('the plan counts missing notes, marker-less notes and existing blocks per p
 test('a single note is phrased in the singular in the summary', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     backups: null,
     snapshot: oneDaySnapshot(),
   });
@@ -144,7 +144,7 @@ test('a single note is phrased in the singular in the summary', async () => {
 test('unconfigured periods are present but disabled with a reason and write nothing', async () => {
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     backups: null,
     snapshot: twoDaySnapshot(),
   });
@@ -154,7 +154,7 @@ test('unconfigured periods are present but disabled with a reason and write noth
   const daily = plan.rows.find((row) => row.period === 'daily');
   assert.equal(daily.configured, false);
   assert.equal(daily.label, 'Daily');
-  assert.match(daily.reasonText, /disabled in Calendar Plus/);
+  assert.equal(daily.reason, 'disabled-in-settings');
   assert.equal(daily.create, 0);
   assert.equal(daily.modify, 0);
 
@@ -170,97 +170,53 @@ test('unconfigured periods are present but disabled with a reason and write noth
   assert.equal(writes.filter((write) => write.path !== `${ROOT}/Weekly/2026-W27.md` && write.path !== WEEKLY_NOTE).length, 0);
 });
 
-test('with Calendar Plus missing every row is disabled and nothing is created', async () => {
-  const { env, writes } = createEnv({
-    now: NOW,
-    cp: null,
-    backups: null,
-    snapshot: twoDaySnapshot(),
-  });
-  const engine = createEngine(env);
-
-  const plan = await engine.planBackfill();
-  assert.equal(plan.rows.length, 5);
-  for (const row of plan.rows) {
-    assert.equal(row.configured, false, row.period);
-    assert.match(row.reasonText, /Calendar Plus is not installed or enabled/);
-  }
-
-  const result = await engine.executeBackfill(
-    plan.rows.map((row) => row.period),
-  );
-
-  assert.equal(result.created, 0);
-  assert.equal(result.modified, 0);
-  assert.deepEqual(writes, []);
-});
-
 test('disabled backfill rows use the shared cause and hint for every reason', async () => {
   const cases = [
     {
       name: 'missing folder',
       period: 'weekly',
       reason: 'empty-folder',
-      cp: () => {
+      calendar: () => {
         const config = fivePeriodConfig();
         config.weekly.folder = '';
         return config;
       },
       text:
-        'no Weekly folder is set in Calendar Plus. ' +
-        'Set the Weekly folder in Calendar Plus settings.',
+        'no Weekly folder is set. ' +
+        'Set the Weekly folder in Super Productive Time settings.',
     },
     {
-      name: 'disabled in Calendar Plus',
-      period: 'daily',
-      reason: 'disabled-in-calendar-plus',
-      cp: () => weeklyOnlyConfig(),
-      text: 'Daily is disabled in Calendar Plus. Enable Daily in Calendar Plus settings.',
-    },
-    {
-      name: 'disabled in this plugin',
+      name: 'switched off',
       period: 'monthly',
       reason: 'disabled-in-settings',
-      cp: () => fivePeriodConfig(),
-      settings: () => {
-        const settings = createDefaultSettings();
-        settings.periods.monthly.enabled = false;
-        return settings;
+      calendar: () => {
+        const config = fivePeriodConfig();
+        config.monthly.enabled = false;
+        return config;
       },
-      text:
-        'Monthly is switched off in Super Productive Time. ' +
-        'Turn Monthly back on in Super Productive Time settings.',
+      text: 'Monthly is switched off. Turn Monthly on in Super Productive Time settings.',
     },
     {
       name: 'missing filename format',
       period: 'monthly',
       reason: 'empty-format',
-      cp: () => {
+      calendar: () => {
         const config = fivePeriodConfig();
         config.monthly.format = '';
         return config;
       },
       text:
-        'no Monthly filename format is set in Calendar Plus. ' +
-        'Set a filename format for Monthly in Calendar Plus settings.',
-    },
-    {
-      name: 'Calendar Plus missing',
-      period: 'daily',
-      reason: 'calendar-plus-missing',
-      cp: () => null,
-      text:
-        'Calendar Plus is not installed or enabled. ' +
-        'Install and enable Calendar Plus, then reload Obsidian.',
+        'no Monthly filename format is set. ' +
+        'Set a filename format for Monthly in Super Productive Time settings.',
     },
   ];
 
   for (const item of cases) {
     const { env } = createEnv({
       now: NOW,
-      cp: item.cp(),
+      calendar: item.calendar(),
       backups: null,
-      settings: item.settings ? item.settings() : createDefaultSettings(),
+      settings: createDefaultSettings(),
       snapshot: twoDaySnapshot(),
     });
 
@@ -278,7 +234,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
   const realPeriodStatus = periods.periodStatus;
   periods.periodStatus = (env) =>
     realPeriodStatus(env).map((entry) =>
-      entry.series === 'daily'
+      entry.period === 'daily'
         ? { ...entry, configured: false, reason: 'future-unknown-reason', reasonText: null }
         : entry,
     );
@@ -286,7 +242,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
   try {
     const { env } = createEnv({
       now: NOW,
-      cp: fivePeriodConfig(),
+      calendar: fivePeriodConfig(),
       backups: null,
       snapshot: twoDaySnapshot(),
     });
@@ -298,7 +254,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
     assert.equal(
       row.reasonText,
       'Daily is not configured as expected. ' +
-        'Check the period in Calendar Plus settings and in Super Productive Time settings.',
+        'Check the period in Super Productive Time settings.',
     );
     assert.equal(row.reasonText.includes('future-unknown-reason'), false);
   } finally {
@@ -309,7 +265,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
 test('a plan with no tracked hours or enabled activity says how to create them', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
   });
 
@@ -326,7 +282,7 @@ test('a plan with no tracked hours or enabled activity says how to create them',
 test('an empty selection (a cancelled dialog) writes nothing and says how to proceed', async () => {
   const { env, writes } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: twoDaySnapshot(),
     files: {
@@ -349,7 +305,7 @@ test('an empty selection (a cancelled dialog) writes nothing and says how to pro
 test('execution that loses the snapshot says how to make it available again', async () => {
   const { env, writes } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
   });
 
@@ -371,11 +327,11 @@ test('execution that loses the snapshot says how to make it available again', as
 test('an unexpected plan failure uses the standard retry and report sentence', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: twoDaySnapshot(),
   });
-  env.calendarPlus = () => {
+  env.vault.exists = async () => {
     throw new Error('boom');
   };
 
@@ -391,7 +347,7 @@ test('an unexpected plan failure uses the standard retry and report sentence', a
 test('an unexpected execution failure keeps the consequence and adds retry guidance', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: twoDaySnapshot(),
   });
@@ -420,7 +376,7 @@ test('executing writes exactly the planned counts, and a second run only skips',
   };
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     snapshot: twoDaySnapshot(),
     files,
@@ -478,7 +434,7 @@ test('an existing note without markers keeps every original byte when the block 
   const original = `---\ntags: journal\n---\n# Friday\n\nWrote this after lunch.  \n\nLast line without newline`;
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: JSON.stringify({
       generatedAt: '2026-12-14T09:00:00+03:00',
@@ -504,7 +460,7 @@ test('end insertion appends without trimming original bytes', async () => {
   settings.insertion = 'end';
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings,
     snapshot: JSON.stringify({
@@ -522,11 +478,10 @@ test('end insertion appends without trimming original bytes', async () => {
   assert.equal(readFile(DAILY_NOTE), `${original}\n${block(DAILY_BODY)}\n`);
 });
 
-test('a created note contains only the block, even when templates are configured and present', async () => {
-  // fivePeriodConfig names a daily and a weekly template; both files exist.
+test('a created note contains only the block, even when template files exist in the vault', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: twoDaySnapshot(),
     files: {
@@ -557,7 +512,7 @@ test('a created note contains only the block, even when templates are configured
 test('plan rows carry no template or create-mode choice', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     snapshot: twoDaySnapshot(),
   });
@@ -577,7 +532,7 @@ test('plan rows carry no template or create-mode choice', async () => {
 test('the backfill warning tells the person to back up their vault first', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: oneDaySnapshot(),
   });
@@ -591,7 +546,7 @@ test('the backfill warning tells the person to back up their vault first', async
 test('creating a note creates every missing parent folder, root first', async () => {
   const { env, createdFolders, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     folders: [],
     snapshot: oneDaySnapshot(),
@@ -625,7 +580,7 @@ test('planning reads the newest backup into memory without writing anything', as
 
   const { env, snapshotText, snapshotWrites, writes, createdFolders } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': freshBackup },
     snapshot: stale,
   });
@@ -649,7 +604,7 @@ test('planning and cancelling with no snapshot writes nothing, not even the snap
   });
   const { env, writes, createdFolders, snapshotText, snapshotWrites } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: { '2026-12-14_095500.json': freshBackup },
   });
 
@@ -669,7 +624,7 @@ test('executing persists the snapshot once, before writing notes', async () => {
   });
   const { env, writes, snapshotWrites } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: { '2026-12-14_095500.json': freshBackup },
   });
 
@@ -689,7 +644,7 @@ test('executing persists the snapshot once, before writing notes', async () => {
 test('an existing note that cannot be read is skipped and never overwritten', async () => {
   const { env, readFile, writesTo } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: oneDaySnapshot(),
     files: {
@@ -727,7 +682,7 @@ test('an existing note that cannot be read is skipped and never overwritten', as
 test('a create never lands on a path that became occupied during execution', async () => {
   const { env, store, readFile, writesTo } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: oneDaySnapshot(),
   });
@@ -756,7 +711,7 @@ test('a create never lands on a path that became occupied during execution', asy
 test('a write failure is reported per note without aborting the rest', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: twoDaySnapshot(),
   });

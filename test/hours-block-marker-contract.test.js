@@ -55,7 +55,7 @@ const BLOCK_CR = withEol(BLOCK, '\r');
 function makeEnv(content, options = {}) {
   const created = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings: options.settings,
     snapshot: SNAPSHOT,
@@ -628,7 +628,7 @@ test('refresh all counts ambiguous and malformed notes as failed and leaves them
   const current = `${BLOCK}\n`;
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: SNAPSHOT,
     files: {
@@ -661,7 +661,7 @@ test('backfill planning skips ambiguous and malformed notes with dedicated reaso
   const unclosed = ['---', 'tags: journal', '', START, ''].join('\n');
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: SNAPSHOT,
     files: {
@@ -701,7 +701,7 @@ test('backfill still modifies an existing markerless note', async () => {
   const content = '---\ntags: journal\n---\n# Week 51\n';
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: SNAPSHOT,
     files: { [WEEKLY_NOTE]: content },

@@ -126,7 +126,7 @@ async function snapshotsBuiltUnderEachLocale() {
 function englishPhoneWith(snapshot) {
   return createEnv({
     now: '2026-12-15T10:00:00+03:00',
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings: withActivity(),
     snapshot,

@@ -37,7 +37,7 @@ function withSections(sectionsByPeriod) {
 function env({ settings = createDefaultSettings(), files = {}, snapshot = null } = {}) {
   return createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot,

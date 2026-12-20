@@ -35,33 +35,17 @@ const FOLDERS = {
   yearly: '99 - Meta/01 - Periodic Notes/Yearly',
 };
 
-const TEMPLATES = {
-  daily: 'Templates/Daily Note.md',
-  weekly: 'Templates/Weekly Note.md',
-};
-
-/** Calendar Plus options for all five periods, as a real vault configures them. */
-function calendarPlusOptions() {
+/**
+ * Each period's switch, folder and filename format, as a person sets them in
+ * this plugin's settings tab for all five periods.
+ */
+function periodSettings() {
   return {
-    shouldConfirmBeforeCreate: false,
-    weekStart: 'locale',
-    localeOverride: 'system-default',
-    daily: {
-      enabled: true,
-      format: 'YYYY-MM-DD',
-      folder: FOLDERS.daily,
-      template: TEMPLATES.daily,
-    },
-    weekly: {
-      enabled: true,
-      format: 'gggg-[W]ww',
-      folder: FOLDERS.weekly,
-      template: TEMPLATES.weekly,
-    },
-    monthly: { enabled: true, format: 'YYYY-MM', folder: FOLDERS.monthly, template: '' },
-    quarterly: { enabled: true, format: 'YYYY-[Q]Q', folder: FOLDERS.quarterly, template: '' },
-    yearly: { enabled: true, format: 'YYYY', folder: FOLDERS.yearly, template: '' },
-    secondDaily: { enabled: false, format: 'YYYY-MM-DD', folder: '', template: '' },
+    daily: { enabled: true, format: 'YYYY-MM-DD', folder: FOLDERS.daily },
+    weekly: { enabled: true, format: 'gggg-[W]ww', folder: FOLDERS.weekly },
+    monthly: { enabled: true, format: 'YYYY-MM', folder: FOLDERS.monthly },
+    quarterly: { enabled: true, format: 'YYYY-[Q]Q', folder: FOLDERS.quarterly },
+    yearly: { enabled: true, format: 'YYYY', folder: FOLDERS.yearly },
   };
 }
 
@@ -403,10 +387,10 @@ function activityByDay(backup) {
 }
 
 // ---------------------------------------------------------------------------
-// Templates and journal text
+// Journal text of notes created by another tool
 // ---------------------------------------------------------------------------
 
-function dailyTemplateText() {
+function dailyNoteText() {
   return [
     '---',
     'date: {{date}}',
@@ -425,7 +409,7 @@ function dailyTemplateText() {
   ].join('\n');
 }
 
-function weeklyTemplateText() {
+function weeklyNoteText() {
   return [
     '---',
     'week: {{title}}',
@@ -441,8 +425,11 @@ function weeklyTemplateText() {
   ].join('\n');
 }
 
-/** Calendar Plus' token expansion, for simulating the notes it creates. */
-function resolveTemplate(text, period, date, format) {
+/**
+ * Template-style token expansion, for simulating the journal text a
+ * periodic-notes tool puts in a note before this plugin sees it.
+ */
+function expandTokens(text, period, date, format) {
   const parsed = moment(date, 'YYYY-MM-DD', true);
   const now = moment(CLOCK);
   let result = String(text);
@@ -486,10 +473,10 @@ function resolveTemplate(text, period, date, format) {
   return result;
 }
 
-/** The note content Calendar Plus would create for a period, before decoration. */
+/** The note content another tool would create for a period, before decoration. */
 function noteContentFor(period, date, format) {
-  if (period === 'daily') return resolveTemplate(dailyTemplateText(), 'daily', date, format);
-  if (period === 'weekly') return resolveTemplate(weeklyTemplateText(), 'weekly', date, format);
+  if (period === 'daily') return expandTokens(dailyNoteText(), 'daily', date, format);
+  if (period === 'weekly') return expandTokens(weeklyNoteText(), 'weekly', date, format);
   return '';
 }
 
@@ -505,13 +492,12 @@ module.exports = {
   PARENT_ID,
   PROJECTS,
   FOLDERS,
-  TEMPLATES,
   BACKUP_NAMES,
   BACKUP_BUILDERS,
   JOURNAL_LINE,
   UNRELATED_NOTE,
   UNRELATED_TEXT,
-  calendarPlusOptions,
+  periodSettings,
   baseBackup,
   laterBackup,
   moreMondayBackup,
@@ -521,8 +507,8 @@ module.exports = {
   backupText,
   leafHoursByDay,
   activityByDay,
-  dailyTemplateText,
-  weeklyTemplateText,
-  resolveTemplate,
+  dailyNoteText,
+  weeklyNoteText,
+  expandTokens,
   noteContentFor,
 };

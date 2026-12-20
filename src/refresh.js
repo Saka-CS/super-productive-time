@@ -7,7 +7,7 @@
 // handling, rendering and insertion keep living in one place.
 
 const {
-  resolvePeriods,
+  usablePeriods,
   recognizeNote,
   normalizePath,
   basenameOf,
@@ -16,25 +16,17 @@ const { readCalendarConfiguration } = require('./calendar.js');
 const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = require('./decorate.js');
 const {
-  describeReason,
   noPeriodsReady,
   withConsequence,
   noRenderableActivitySkippedClause,
 } = require('./diagnosis.js');
 
-/** The five period series "all periods for today" covers. */
-const TODAY_SERIES = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
-
 function plural(count, singular, many) {
   return count === 1 ? singular : many;
 }
 
-function noPeriodOutcome(reason) {
-  const parts =
-    reason === 'calendar-plus-missing'
-      ? describeReason('calendar-plus-missing')
-      : noPeriodsReady();
-
+/** The outcome when no period is usable: nothing can be refreshed. */
+function noPeriodOutcome() {
   return {
     action: 'refresh',
     status: 'skipped',
@@ -44,37 +36,24 @@ function noPeriodOutcome(reason) {
     failed: 0,
     changed: false,
     snapshot: null,
-    reason,
-    notice: `${NOTICE_PREFIX}${withConsequence(parts, 'nothing was written')}`,
+    reason: 'no-configured-period',
+    notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), 'nothing was written')}`,
     results: [],
   };
 }
 
-function configuredPeriods(env, calendar) {
-  if (!calendar.available) return { reason: 'calendar-plus-missing', configured: [] };
-
-  const { configured } = resolvePeriods(calendar, env.settings());
-  if (configured.length === 0) return { reason: 'no-configured-period', configured: [] };
-  return { reason: null, configured };
-}
-
-/** The exact path Calendar Plus would use for this period entry and date. */
+/** The exact path of this period's note for a date. */
 function periodNotePath(entry, date) {
   return normalizePath(`${entry.folder}/${date.format(entry.format)}.md`);
 }
 
-/** Existing notes among the five periods containing today. Missing ones are not reported. */
+/** Existing notes of the usable periods containing today. Missing ones are not reported. */
 async function todayPaths(env, configured) {
-  const wanted = configured.filter(
-    (entry) => TODAY_SERIES.includes(entry.series) && entry.format,
-  );
-  if (wanted.length === 0) return null;
-
   const today = env.now();
   const paths = [];
   const seen = new Set();
 
-  for (const entry of wanted) {
+  for (const entry of configured) {
     const path = periodNotePath(entry, today);
     if (seen.has(path)) continue;
     seen.add(path);
@@ -224,8 +203,8 @@ async function refreshPaths(env, calendar, paths, scope) {
 /** Refreshes the existing notes of the five periods that contain today. */
 async function refreshToday(env) {
   const calendar = readCalendarConfiguration(env);
-  const { reason, configured } = configuredPeriods(env, calendar);
-  if (reason) return noPeriodOutcome(reason);
+  const configured = usablePeriods(calendar);
+  if (configured.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
@@ -233,7 +212,6 @@ async function refreshToday(env) {
   } catch {
     paths = [];
   }
-  if (paths === null) return noPeriodOutcome('no-configured-period');
 
   return refreshPaths(env, calendar, paths, ' for today');
 }
@@ -241,8 +219,8 @@ async function refreshToday(env) {
 /** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
   const calendar = readCalendarConfiguration(env);
-  const { reason, configured } = configuredPeriods(env, calendar);
-  if (reason) return noPeriodOutcome(reason);
+  const configured = usablePeriods(calendar);
+  if (configured.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
@@ -255,7 +233,6 @@ async function refreshAll(env) {
 }
 
 module.exports = {
-  TODAY_SERIES,
   refreshToday,
   refreshAll,
 };

@@ -32,7 +32,7 @@ function snapshot(overrides = {}) {
 test('status reports the snapshot path, age, tracked-day count and every period', async () => {
   const { env, writes } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings: createDefaultSettings(),
     snapshotPath: SNAPSHOT_PATH,
@@ -50,21 +50,21 @@ test('status reports the snapshot path, age, tracked-day count and every period'
   assert.equal(status.trackedDays, 2);
   assert.equal(status.reason, null);
 
-  const periods = Object.fromEntries(status.periods.map((entry) => [entry.series, entry]));
+  const periods = Object.fromEntries(status.periods.map((entry) => [entry.period, entry]));
   assert.equal(periods.daily.configured, true);
   assert.equal(periods.daily.reason, null);
   for (const entry of status.periods) {
     assert.equal(
       Object.hasOwn(entry, 'enabled'),
       false,
-      `${entry.series} must not publish an internal enabled flag`,
+      `${entry.period} must not publish an internal enabled flag`,
     );
   }
   assert.equal(periods.weekly.configured, true);
   assert.equal(periods.monthly.configured, true);
   assert.equal(periods.quarterly.configured, false);
-  assert.equal(periods.quarterly.reason, 'disabled-in-calendar-plus');
-  assert.match(periods.quarterly.reasonText, /Calendar Plus/i);
+  assert.equal(periods.quarterly.reason, 'disabled-in-settings');
+  assert.match(periods.quarterly.reasonText, /Super Productive Time settings/);
   assert.equal(periods.yearly.configured, true);
 
   assert.deepEqual(writes, []);
@@ -73,78 +73,56 @@ test('status reports the snapshot path, age, tracked-day count and every period'
 test('period status rows carry the shared cause and hint with their period label', async () => {
   const cases = [
     {
-      reason: 'calendar-plus-missing',
-      series: 'daily',
-      cp: () => null,
-      settings: () => createDefaultSettings(),
-      text:
-        'Calendar Plus is not installed or enabled. ' +
-        'Install and enable Calendar Plus, then reload Obsidian.',
-    },
-    {
-      reason: 'disabled-in-calendar-plus',
-      series: 'quarterly',
-      cp: () => fivePeriodConfig(),
-      settings: () => createDefaultSettings(),
-      text: 'Quarterly is disabled in Calendar Plus. Enable Quarterly in Calendar Plus settings.',
+      reason: 'disabled-in-settings',
+      period: 'quarterly',
+      calendar: () => fivePeriodConfig(),
+      text: 'Quarterly is switched off. Turn Quarterly on in Super Productive Time settings.',
     },
     {
       reason: 'empty-folder',
-      series: 'weekly',
-      cp: () => {
+      period: 'weekly',
+      calendar: () => {
         const config = fivePeriodConfig();
         config.weekly.folder = '';
         return config;
       },
-      settings: () => createDefaultSettings(),
-      text:
-        'no Weekly folder is set in Calendar Plus. ' +
-        'Set the Weekly folder in Calendar Plus settings.',
+      text: 'no Weekly folder is set. Set the Weekly folder in Super Productive Time settings.',
     },
     {
       reason: 'empty-format',
-      series: 'weekly',
-      cp: () => {
+      period: 'weekly',
+      calendar: () => {
         const config = fivePeriodConfig();
         config.weekly.format = '';
         return config;
       },
-      settings: () => createDefaultSettings(),
       text:
-        'no Weekly filename format is set in Calendar Plus. ' +
-        'Set a filename format for Weekly in Calendar Plus settings.',
+        'no Weekly filename format is set. ' +
+        'Set a filename format for Weekly in Super Productive Time settings.',
     },
     {
       reason: 'disabled-in-settings',
-      series: 'daily',
-      cp: () => {
+      period: 'daily',
+      calendar: () => {
         const config = fivePeriodConfig();
         // A switched-off period is reported as switched off even when its
-        // Calendar Plus filename format is also empty.
-        config.daily.format = '';
+        // folder and filename format are also empty.
+        config.daily = { enabled: false, folder: '', format: '' };
         return config;
       },
-      settings: () => {
-        const settings = createDefaultSettings();
-        settings.periods.daily.enabled = false;
-        return settings;
-      },
-      text:
-        'Daily is switched off in Super Productive Time. ' +
-        'Turn Daily back on in Super Productive Time settings.',
+      text: 'Daily is switched off. Turn Daily on in Super Productive Time settings.',
     },
   ];
 
   for (const item of cases) {
     const { env } = createEnv({
       now: NOW,
-      cp: item.cp(),
+      calendar: item.calendar(),
       backups: null,
-      settings: item.settings(),
     });
 
     const entry = (await createEngine(env).status()).periods.find(
-      (candidate) => candidate.series === item.series,
+      (candidate) => candidate.period === item.period,
     );
 
     assert.equal(entry.configured, false, item.reason);
@@ -159,7 +137,7 @@ test('with no snapshot, status says so and never builds one or touches the backu
   const { env, writes, snapshotWrites } = createEnv({
     now: NOW,
     snapshotPath: SNAPSHOT_PATH,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: {
       '2026-12-20_080000.json': JSON.stringify({
         task: { ids: [], entities: {} },
@@ -190,7 +168,7 @@ test('with no snapshot, status says so and never builds one or touches the backu
 test('an unreadable snapshot is reported without counting any days', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: '{ not json',
   });
@@ -203,7 +181,7 @@ test('an unreadable snapshot is reported without counting any days', async () =>
 });
 
 test('the no-snapshot row tells a phone to turn on plugin-folder sync as well as desktop refresh', async () => {
-  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null });
+  const { env } = createEnv({ now: NOW, calendar: fivePeriodConfig(), backups: null });
   const status = await createEngine(env).status();
 
   assert.deepEqual(snapshotUnavailableText(status.reason), {
@@ -215,7 +193,7 @@ test('the no-snapshot row tells a phone to turn on plugin-folder sync as well as
 });
 
 test('the unreadable-snapshot row tells a phone to turn on plugin-folder sync as well as desktop rebuild', async () => {
-  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null, snapshot: '{ not json' });
+  const { env } = createEnv({ now: NOW, calendar: fivePeriodConfig(), backups: null, snapshot: '{ not json' });
   const status = await createEngine(env).status();
   const unreadable =
     'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
@@ -230,12 +208,13 @@ test('the unreadable-snapshot row tells a phone to turn on plugin-folder sync as
   );
 });
 
-test('status reads Calendar Plus, settings and the snapshot afresh on every call', async () => {
-  const cp = fivePeriodConfig();
+test('status reads the settings and the snapshot afresh on every call', async () => {
   const settings = createDefaultSettings();
+  for (const [period, config] of Object.entries(fivePeriodConfig())) {
+    Object.assign(settings.periods[period], config);
+  }
   const { env, setSnapshot } = createEnv({
     now: NOW,
-    cp,
     backups: null,
     settings,
     snapshot: snapshot(),
@@ -244,23 +223,22 @@ test('status reads Calendar Plus, settings and the snapshot afresh on every call
 
   const before = await engine.status();
   assert.equal(
-    before.periods.find((entry) => entry.series === 'weekly').configured,
+    before.periods.find((entry) => entry.period === 'weekly').configured,
     true,
   );
 
-  // Calendar Plus replaces its options object on every write; mutate the live
-  // object to prove nothing was cached.
-  cp.weekly.folder = '';
+  // The settings tab mutates the live settings object; nothing may be cached.
+  settings.periods.weekly.folder = '';
   const afterConfig = await engine.status();
   assert.equal(
-    afterConfig.periods.find((entry) => entry.series === 'weekly').reason,
+    afterConfig.periods.find((entry) => entry.period === 'weekly').reason,
     'empty-folder',
   );
 
   settings.periods.daily.enabled = false;
   const afterSettings = await engine.status();
   assert.equal(
-    afterSettings.periods.find((entry) => entry.series === 'daily').reason,
+    afterSettings.periods.find((entry) => entry.period === 'daily').reason,
     'disabled-in-settings',
   );
 
@@ -275,21 +253,10 @@ test('status reads Calendar Plus, settings and the snapshot afresh on every call
   assert.equal(afterSnapshot.trackedDays, 1);
 });
 
-test('status reports missing Calendar Plus for every period', async () => {
-  const { env } = createEnv({ now: NOW, cp: null, backups: null });
-
-  const status = await createEngine(env).status();
-
-  for (const entry of status.periods) {
-    assert.equal(entry.configured, false);
-    assert.equal(entry.reason, 'calendar-plus-missing');
-  }
-});
-
 test('activity days count the union of tracked, focus and tasks-done days', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: snapshot({
       activity: {
@@ -314,7 +281,7 @@ test('activity days count the union of tracked, focus and tasks-done days', asyn
 test('activity days count only valid YYYY-MM-DD day keys', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: snapshot({
       activity: {
@@ -335,7 +302,7 @@ test('activity days count only valid YYYY-MM-DD day keys', async () => {
 test('without an activity object, activity days fall back to tracked days', async () => {
   const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: snapshot(),
   });
@@ -346,7 +313,7 @@ test('without an activity object, activity days fall back to tracked days', asyn
 });
 
 test('with no snapshot, activity days are zero', async () => {
-  const { env } = createEnv({ now: NOW, cp: fivePeriodConfig(), backups: null });
+  const { env } = createEnv({ now: NOW, calendar: fivePeriodConfig(), backups: null });
 
   const status = await createEngine(env).status();
 

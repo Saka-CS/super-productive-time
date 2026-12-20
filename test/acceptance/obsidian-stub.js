@@ -16,7 +16,7 @@ const { CLOCK } = require('./expected.js');
 
 // ---------------------------------------------------------------------------
 // A moment with a frozen clock. The real moment instance stays the source of
-// the week convention, exactly as Calendar Plus configures it in Obsidian.
+// the week convention: Sunday-start weeks, the week holding 1 January first.
 // ---------------------------------------------------------------------------
 
 function createMoment() {
@@ -604,12 +604,11 @@ class Plugin {
  * @param {Object} options
  * @param {string} options.vaultRoot      absolute path of the throwaway vault
  * @param {string} options.fakeHome       absolute path standing in for the home directory
- * @param {Object} options.cpOptions      Calendar Plus' live options
  * @param {boolean} [options.desktop]
  * @param {string} [options.configDir]  the vault's config folder, `.obsidian` by default
  * @param {Object} options.fs             the guarded filesystem
  */
-function createObsidian({ vaultRoot, fakeHome, cpOptions, desktop = true, configDir, fs }) {
+function createObsidian({ vaultRoot, fakeHome, desktop = true, configDir, fs }) {
   const moment = createMoment();
   const notices = [];
   const fsOpens = [];
@@ -643,14 +642,12 @@ function createObsidian({ vaultRoot, fakeHome, cpOptions, desktop = true, config
       },
     },
     plugins: {
+      // The only community plugin installed is this one.
       manifests: {
-        'calendar-plus': { id: 'calendar-plus', name: 'Calendar Plus', version: '2.1.13' },
         'super-productive-time': { id: 'super-productive-time', name: 'Super Productive Time', version: '1.0.0' },
       },
-      enabledPlugins: new Set(['calendar-plus', 'super-productive-time']),
-      plugins: {
-        'calendar-plus': { options: cpOptions },
-      },
+      enabledPlugins: new Set(['super-productive-time']),
+      plugins: {},
       getPlugin(id) {
         return app.plugins.plugins[id] || null;
       },

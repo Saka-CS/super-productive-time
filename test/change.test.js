@@ -57,7 +57,7 @@ function withChange(period, extra = {}) {
 async function render(path, { now, settings, days, activity }) {
   const { env, readFile } = createEnv({
     now,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot: snapshotJson(days, activity),
@@ -344,7 +344,7 @@ test('change defaults off for every period and is offered only on weekly, monthl
   }
   assert.equal(mergeSettings({ periods: { weekly: { sections: {} } } }).periods.weekly.sections.change, false);
 
-  const engine = createEngine(createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) }).env);
+  const engine = createEngine(createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) }).env);
   for (const period of ['weekly', 'monthly', 'quarterly']) {
     const sections = engine.applicableSections(period);
     const at = sections.indexOf('tasksCreated');
@@ -379,7 +379,7 @@ test('labels follow the moment locale for the weekday and the prior month name',
   settings.periods.monthly.sections.change = true;
   const { env, readFile } = createEnv({
     now: '2026-12-15T10:00:00+03:00',
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot: snapshotJson(days),
