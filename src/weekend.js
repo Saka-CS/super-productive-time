@@ -9,10 +9,7 @@
 // helpers below; it decides nothing about order, joins or wording.
 
 const { readCalendarConfiguration } = require('./calendar.js');
-
-const ENGLISH_DAY_NAMES = [
-  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
-];
+const { DAY_NAMES, hasWeekendShare } = require('./weekdays.js');
 
 const NOTE = 'Notes show no weekend share while the weekend is empty or has all seven days.';
 
@@ -25,11 +22,17 @@ function listInWords(names) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/**
+ * The weekend in words. It stays English while the cells use Obsidian's display
+ * language: the plugin's settings text is English throughout, and localised
+ * names inside an English sentence ("samedi and dimanche. Used for …") would
+ * read worse than either language alone.
+ */
 function describe(order, weekendDays) {
   let days;
   if (weekendDays.length === 0) days = 'No weekend days';
   else if (weekendDays.length >= 7) days = 'Every day';
-  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => ENGLISH_DAY_NAMES[day]));
+  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES[day]));
   return `${days}. Used for the weekend share.`;
 }
 
@@ -69,8 +72,8 @@ function weekendStrip(env) {
     };
   });
 
-  const empty = weekendDays.length === 0 || weekendDays.length >= 7;
-  return { cells, description: describe(order, weekendDays), note: empty ? NOTE : null };
+  const note = hasWeekendShare(weekendDays) ? null : NOTE;
+  return { cells, description: describe(order, weekendDays), note };
 }
 
 /** The weekend with `day` switched in or out, sorted. */

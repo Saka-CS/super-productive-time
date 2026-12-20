@@ -51,7 +51,7 @@ test('status reports the snapshot path, age, tracked-day count and every period'
   assert.equal(status.reason, null);
 
   const periods = Object.fromEntries(status.periods.map((entry) => [entry.period, entry]));
-  assert.equal(periods.daily.configured, true);
+  assert.equal(periods.daily.usable, true);
   assert.equal(periods.daily.reason, null);
   for (const entry of status.periods) {
     assert.equal(
@@ -60,12 +60,12 @@ test('status reports the snapshot path, age, tracked-day count and every period'
       `${entry.period} must not publish an internal enabled flag`,
     );
   }
-  assert.equal(periods.weekly.configured, true);
-  assert.equal(periods.monthly.configured, true);
-  assert.equal(periods.quarterly.configured, false);
+  assert.equal(periods.weekly.usable, true);
+  assert.equal(periods.monthly.usable, true);
+  assert.equal(periods.quarterly.usable, false);
   assert.equal(periods.quarterly.reason, 'disabled-in-settings');
   assert.match(periods.quarterly.reasonText, /Super Productive Time settings/);
-  assert.equal(periods.yearly.configured, true);
+  assert.equal(periods.yearly.usable, true);
 
   assert.deepEqual(writes, []);
 });
@@ -125,7 +125,7 @@ test('period status rows carry the shared cause and hint with their period label
       (candidate) => candidate.period === item.period,
     );
 
-    assert.equal(entry.configured, false, item.reason);
+    assert.equal(entry.usable, false, item.reason);
     assert.equal(entry.reason, item.reason, item.reason);
     assert.equal(entry.reasonText, item.text, item.reason);
     assert.equal(entry.reasonText.includes(item.reason), false, `${item.reason} leaked`);
@@ -223,7 +223,7 @@ test('status reads the settings and the snapshot afresh on every call', async ()
 
   const before = await engine.status();
   assert.equal(
-    before.periods.find((entry) => entry.period === 'weekly').configured,
+    before.periods.find((entry) => entry.period === 'weekly').usable,
     true,
   );
 

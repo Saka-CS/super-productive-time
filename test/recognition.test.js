@@ -138,9 +138,9 @@ test('unconfigured periods are reported with their reason and never decorate not
     engine.periodStatus().map((entry) => [entry.period, entry]),
   );
 
-  assert.equal(status.weekly.configured, true);
+  assert.equal(status.weekly.usable, true);
   assert.equal(status.weekly.reason, null);
-  assert.equal(status.quarterly.configured, false);
+  assert.equal(status.quarterly.usable, false);
   assert.equal(status.quarterly.reason, 'disabled-in-settings');
 
   calendar.daily.folder = '';
@@ -155,7 +155,7 @@ test('unconfigured periods are reported with their reason and never decorate not
   const { env: emptyEnv } = createEnv({ calendar: onlyWeekly });
   const notReady = createEngine(emptyEnv).recognizeNote('2026-W51.md');
   assert.equal(notReady.recognized, false);
-  assert.equal(notReady.reason, 'no-configured-period');
+  assert.equal(notReady.reason, 'no-usable-period');
   assert.deepEqual(notReady.diagnostics, {
     period: 'weekly',
     format: 'gggg-[W]ww',
@@ -187,7 +187,7 @@ test('the period status lists exactly the five periods', () => {
     status.map((entry) => entry.period),
     ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'],
   );
-  assert.equal(status.every((entry) => entry.configured), true);
+  assert.equal(status.every((entry) => entry.usable), true);
 });
 
 test('all five configured periods are recognised with their own keys and spans', () => {
@@ -245,7 +245,7 @@ test('an ambiguous period kind leaves the recognition outcome without inference 
   const result = createEngine(env).recognizeNote('2026-12.md');
 
   assert.equal(result.recognized, false);
-  assert.equal(result.reason, 'no-configured-period');
+  assert.equal(result.reason, 'no-usable-period');
   assert.equal(result.diagnostics, undefined);
 });
 
@@ -253,7 +253,7 @@ test('inference reads a weekly format the same way recognition does', () => {
   const slash = weeklyOnlyConfig();
   slash.weekly = { enabled: true, format: '2026/gggg-[W]ww', folder: '' };
   const first = createEngine(createEnv({ calendar: slash }).env).recognizeNote('2026-W51.md');
-  assert.equal(first.reason, 'no-configured-period');
+  assert.equal(first.reason, 'no-usable-period');
   assert.deepEqual(first.diagnostics, {
     period: 'weekly',
     format: '2026/gggg-[W]ww',
@@ -263,6 +263,6 @@ test('inference reads a weekly format the same way recognition does', () => {
   const mixed = weeklyOnlyConfig();
   mixed.weekly = { enabled: true, format: 'YYYY-MM-[W]ww', folder: '' };
   const second = createEngine(createEnv({ calendar: mixed }).env).recognizeNote('2026-12-W51.md');
-  assert.equal(second.reason, 'no-configured-period');
+  assert.equal(second.reason, 'no-usable-period');
   assert.equal(second.diagnostics.period, 'weekly');
 });

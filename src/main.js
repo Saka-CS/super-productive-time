@@ -29,7 +29,7 @@ const {
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
   toggleWeekendDay,
-  weekStripKey,
+  DAY_NAMES,
 } = require('./engine.js');
 const {
   RETRY_REPORT,
@@ -42,6 +42,7 @@ const {
   noRenderableActivityToBackfillText,
 } = require('./diagnosis.js');
 const { desktopOnly } = require('./platform.js');
+const { WeekStripView } = require('./week-strip-view.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -532,7 +533,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       for (const period of status.periods) {
         const label = PERIOD_KIND_LABELS[period.period] || period.period;
         paragraph(
-          period.configured
+          period.usable
             ? `${label}: set up`
             : `${label}: not set up — ${period.reasonText || 'not set up'}`,
         );
@@ -693,7 +694,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         dropdown.setValue(String(settings.weekStart)).onChange((value) =>
           this.persist(() => {
             settings.weekStart = Number(value);
-            this.drawWeekStrip();
+            if (this.weekStrip) this.weekStrip.draw();
           }),
         );
       });
@@ -701,86 +702,18 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.renderWeekend(containerEl);
   }
 
-  /**
-   * The weekend's week strip (#49), on its own row under the setting's name
-   * and description. Its look lives in styles.css (ADR-0003).
-   */
+  /** The weekend's week strip (#49), on its own row under the setting's name and description. */
   renderWeekend(containerEl) {
-    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
-    const strip = setting.infoEl.createDiv({
-      cls: 'spt-week-strip',
-      attr: { role: 'group', 'aria-label': 'Weekend days' },
-    });
-    const note = setting.infoEl.createDiv({ cls: ['spt-week-strip-note', 'setting-item-description'] });
-    this.weekStrip = { setting, strip, note, buttons: [], focus: 0 };
-    this.drawWeekStrip();
-  }
-
-  /** Redraws the strip, description and note from the live settings. */
-  drawWeekStrip({ refocus = false } = {}) {
-    const view = this.weekStrip;
-    if (!view) return;
-    const model = this.plugin.engine.weekendStrip();
-
-    view.setting.setDesc(model.description);
-    view.note.setText(model.note || '');
-    view.strip.empty();
-    view.buttons = model.cells.map((cell, index) => {
-      const cls = ['spt-week-day'];
-      if (cell.weekend) cls.push('is-weekend');
-      if (cell.joinsPrevious) cls.push('joins-previous');
-      if (cell.joinsNext) cls.push('joins-next');
-      const button = view.strip.createEl('button', {
-        cls,
-        attr: {
-          type: 'button',
-          'aria-label': cell.long,
-          'aria-pressed': String(cell.weekend),
-          tabindex: index === view.focus ? '0' : '-1',
-        },
-      });
-      button.createSpan({ cls: 'spt-week-day-name', text: cell.short, attr: { 'aria-hidden': 'true' } });
-      button.createSpan({ cls: 'spt-week-day-mark', attr: { 'aria-hidden': 'true' } });
-      button.addEventListener('click', () => this.toggleWeekendAt(index));
-      button.addEventListener('keydown', (event) => this.weekStripKeydown(event, index));
-      return { button, day: cell.day };
-    });
-    if (refocus) view.buttons[view.focus].button.focus();
-  }
-
-  toggleWeekendAt(index) {
-    const view = this.weekStrip;
     const settings = this.plugin.settings;
-    view.focus = index;
-    return this.persist(() => {
-      settings.weekendDays = toggleWeekendDay(settings.weekendDays, view.buttons[index].day);
-      this.drawWeekStrip({ refocus: true });
+    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
+    this.weekStrip = new WeekStripView(setting, {
+      read: () => this.plugin.engine.weekendStrip(),
+      toggle: (day, redraw) =>
+        this.persist(() => {
+          settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
+          redraw();
+        }),
     });
-  }
-
-  weekStripKeydown(event, index) {
-    const view = this.weekStrip;
-    const action = weekStripKey(index, event.key, { rtl: isRightToLeft(view.strip) });
-    if (!action) return undefined;
-    event.preventDefault();
-    if (action.toggle) return this.toggleWeekendAt(index);
-
-    view.focus = action.focus;
-    view.buttons.forEach(({ button }, position) =>
-      button.setAttribute('tabindex', position === action.focus ? '0' : '-1'),
-    );
-    view.buttons[action.focus].button.focus();
-    return undefined;
-  }
-}
-
-/** Whether `el` is laid out right to left (an RTL display language). */
-function isRightToLeft(el) {
-  try {
-    const view = el.win || globalThis;
-    return view.getComputedStyle(el).direction === 'rtl';
-  } catch {
-    return false;
   }
 }
 
@@ -803,15 +736,7 @@ function displayLanguage() {
 }
 
 /** The seven weekdays as the week-start dropdown offers them, Monday first. */
-const WEEKDAY_OPTIONS = [
-  [1, 'Monday'],
-  [2, 'Tuesday'],
-  [3, 'Wednesday'],
-  [4, 'Thursday'],
-  [5, 'Friday'],
-  [6, 'Saturday'],
-  [0, 'Sunday'],
-];
+const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]]);
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the
@@ -846,7 +771,7 @@ class BackfillModal extends Modal {
         .addToggle((toggle) =>
           toggle
             .setValue(state.checked)
-            .setDisabled(!row.configured)
+            .setDisabled(!row.usable)
             .onChange((value) => {
               state.checked = value;
               refreshSummary();
@@ -871,7 +796,7 @@ class BackfillModal extends Modal {
   }
 
   /**
-   * The rows whose toggle is on, in plan order. Unconfigured rows start off
+   * The rows whose toggle is on, in plan order. Rows that are not set up start off
    * and their toggles are disabled, so they can never appear here.
    */
   selectedPeriods() {
@@ -881,8 +806,8 @@ class BackfillModal extends Modal {
   }
 
   rowText(row) {
-    if (!row.configured) {
-      const reason = withFullStop(row.reasonText || 'not configured');
+    if (!row.usable) {
+      const reason = withFullStop(row.reasonText || 'not set up');
       return `${row.label}: ${reason} Nothing will be written.`;
     }
 

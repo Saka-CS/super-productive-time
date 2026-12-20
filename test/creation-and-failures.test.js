@@ -112,7 +112,7 @@ test('a fresh install with no folders is explained by a command and never writes
 
   const refresh = await engine.refreshNote(WEEKLY_NOTE);
   assert.equal(refresh.status, 'skipped');
-  assert.equal(refresh.reason, 'no-configured-period');
+  assert.equal(refresh.reason, 'no-usable-period');
   assert.match(refresh.notice, /no Weekly folder is set\. Set the Weekly folder in Super Productive Time settings/);
 
   const created = await engine.onNoteCreated(WEEKLY_NOTE);
@@ -290,7 +290,7 @@ test('the triggering case names the missing Daily folder in this plugin settings
   const outcome = await createEngine(env).refreshNote(DAILY_NOTE);
 
   assert.equal(outcome.status, 'skipped');
-  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(outcome.reason, 'no-usable-period');
   assert.equal(
     outcome.notice,
     "Super Productive Time: this note isn't a periodic note: no Daily folder is set. " +
@@ -311,7 +311,7 @@ test('an inferred period switched off in this plugin points at this plugin setti
 
   const outcome = await createEngine(env).refreshNote(DAILY_NOTE);
 
-  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(outcome.reason, 'no-usable-period');
   assert.equal(
     outcome.notice,
     "Super Productive Time: this note isn't a periodic note: Daily is switched off. " +
@@ -329,7 +329,7 @@ test('a note whose period kind cannot be inferred gets the generic period guidan
 
   const outcome = await createEngine(env).refreshNote('Journal/entry.md');
 
-  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(outcome.reason, 'no-usable-period');
   assert.equal(
     outcome.notice,
     "Super Productive Time: this note isn't a periodic note because no periodic notes are " +
@@ -351,7 +351,7 @@ test('a basename matching several period kinds falls back to the generic message
 
   const outcome = await createEngine(env).refreshNote('Journal/2026-12.md');
 
-  assert.equal(outcome.reason, 'no-configured-period');
+  assert.equal(outcome.reason, 'no-usable-period');
   assert.equal(
     outcome.notice,
     "Super Productive Time: this note isn't a periodic note because no periodic notes are " +

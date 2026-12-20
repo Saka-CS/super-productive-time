@@ -115,7 +115,7 @@ function usesIsoWeekTokens(format) {
  * is on, its folder is set and its format is set (for weekly, without ISO week
  * tokens). An empty folder never means
  * the whole vault. Returns one entry per period, in period order, with
- * `configured` and the stable `reason` it is not usable (null when it is).
+ * `usable` and the stable `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
  * format while the Daily folder is missing.
  */
@@ -131,13 +131,13 @@ function periodEntries(calendar) {
     else if (!format.trim()) reason = 'empty-format';
     else if (period === 'weekly' && usesIsoWeekTokens(format)) reason = 'iso-weekly-format';
 
-    return { period, format, folder, configured: reason === null, reason };
+    return { period, format, folder, usable: reason === null, reason };
   });
 }
 
 /** The periods this plugin may decorate. */
 function usablePeriods(calendar) {
-  return periodEntries(calendar).filter((entry) => entry.configured);
+  return periodEntries(calendar).filter((entry) => entry.usable);
 }
 
 /** Whether a basename round-trips through one period's configured format. */
@@ -163,7 +163,7 @@ function singleInferredPeriod(env, calendar, path) {
  * Diagnosis for a note whose period is not ready. Exactly one matching period
  * is specific enough to name; zero or several fall back to the generic message.
  */
-function noConfiguredPeriodDiagnostics(env, calendar, path) {
+function noUsablePeriodDiagnostics(env, calendar, path) {
   const match = singleInferredPeriod(env, calendar, path);
   if (!match) return null;
   return {
@@ -188,13 +188,13 @@ function titleFormatDiagnostics(candidates) {
 }
 
 /**
- * One period's public status row: {period, configured, reason, reasonText}.
+ * One period's public status row: {period, usable, reason, reasonText}.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
  * cause followed by its fix; the settings panel prefixes the period label.
  */
 function statusRow(entry) {
-  const row = { period: entry.period, configured: entry.configured, reason: entry.reason };
+  const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
   if (!entry.reason) return { ...row, reasonText: null };
   return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
 }
@@ -228,18 +228,18 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) {
-    const diagnostics = noConfiguredPeriodDiagnostics(env, calendar, normalized);
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) {
+    const diagnostics = noUsablePeriodDiagnostics(env, calendar, normalized);
     return {
       recognized: false,
-      reason: 'no-configured-period',
+      reason: 'no-usable-period',
       ...(diagnostics ? { diagnostics } : {}),
     };
   }
 
   const key = basenameOf(normalized).replace(/\.md$/i, '');
-  const candidates = configured
+  const candidates = usable
     .filter((entry) => isInsideFolder(normalized, entry.folder))
     .sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
 

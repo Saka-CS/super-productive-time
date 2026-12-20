@@ -93,10 +93,13 @@
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
- *   The app's moment library (the one Obsidian exposes). The engine never
- *   reads or changes its shared locale: calendar.js builds a private locale
- *   from the week-start setting and `language()`, and every period key, span
- *   and week goes through that.
+ *   The app's moment library (the one Obsidian exposes). calendar.js builds a
+ *   private locale from the week-start setting and `language()`, and every
+ *   period key, span and week goes through that. The shared locale is touched
+ *   only when a private locale is first defined: moment's `defineLocale`
+ *   switches the shared locale as a side effect, so calendar.js restores it at
+ *   once, within that one synchronous call. It is never otherwise read or
+ *   changed.
  *
  * ===========================================================================
  * Public operations
@@ -124,9 +127,9 @@
  *                        A refusal may carry an internal `diagnostics` object
  *                        with the inferred period and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period as {period, configured, reason, reasonText}.
+ * `periodStatus()`       every period as {period, usable, reason, reasonText}.
  *                        `reasonText` is the shared catalog cause followed by
- *                        its fix; configured rows have a null reason.
+ *                        its fix; usable rows have a null reason.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
@@ -195,16 +198,16 @@
  *                        {rows, totals, summary, snapshot, trackedDays, notice,
  *                         warning}. `warning` is the sentence shown before
  *                         confirming, advising a vault backup. Each row is
- *                        {period, label, configured, reason, reasonText,
+ *                        {period, label, usable, reason, reasonText,
  *                         create, modify, skip, notes} and is present only
  *                         when that period has an eligible day: tracked hours, or a positive focus or
  *                         tasks-done count whose section is enabled for that
  *                         period. Notes exist only for keys with an eligible
  *                         day; `trackedDays` still counts tracked-hour days
- *                         only. Unconfigured periods carry zero counts
+ *                         only. Periods that are not set up carry zero counts
  *                        and a human-readable reason and cannot be selected.
  *                        `summary` is "Creates N notes, modifies M notes"
- *                        for the default selection (every configured row);
+ *                        for the default selection (every usable row);
  *                        it equals `selectionSummary(plan, periods)` for
  *                        those periods.
  * `selectionSummary(plan, periods)`
@@ -214,7 +217,7 @@
  *                        "Creates 0 notes, modifies 0 notes".
  * `defaultSelection(plan)`
  *                        module-level and pure: the periods the modal selects
- *                        when it opens (every configured row).
+ *                        when it opens (every usable row).
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
  *                        array of period names. Creates missing notes holding
@@ -236,6 +239,7 @@ const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
 const weekendModule = require('./weekend.js');
+const { DAY_NAMES } = require('./weekdays.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
@@ -334,4 +338,5 @@ module.exports = {
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,
   weekStripKey: weekendModule.weekStripKey,
+  DAY_NAMES,
 };

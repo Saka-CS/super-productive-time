@@ -60,7 +60,7 @@ const {
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
-  backfillWarningText,
+  BACKFILL_WARNING,
 } = __require('./diagnosis.js');
 
 /** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
@@ -79,7 +79,7 @@ function emptyTotals() {
 /**
  * The summary line for a selection: "Creates N notes, modifies M notes"
  * totalled over the selected rows only. `selected` is any iterable of period
- * names; unconfigured rows never count because they can never be written.
+ * names; rows that are not set up never count because they can never be written.
  * `plan.summary` is this for the default selection, so the modal's opening
  * text and its live text come from the same function.
  */
@@ -87,16 +87,16 @@ function selectionSummary(plan, selected) {
   const chosen = new Set(selected);
   const totals = emptyTotals();
   for (const row of (plan && plan.rows) || []) {
-    if (!row.configured || !chosen.has(row.period)) continue;
+    if (!row.usable || !chosen.has(row.period)) continue;
     totals.create += row.create;
     totals.modify += row.modify;
   }
   return summaryFor(totals);
 }
 
-/** The rows the modal selects when it opens: every configured row. */
+/** The rows the modal selects when it opens: every usable row. */
 function defaultSelection(plan) {
-  return plan.rows.filter((row) => row.configured).map((row) => row.period);
+  return plan.rows.filter((row) => row.usable).map((row) => row.period);
 }
 
 /** The snapshot's tracked days, chronological. Zero days never count. */
@@ -171,7 +171,7 @@ async function computePlan(env, { write, calendar = null }) {
     snapshot: null,
     trackedDays: 0,
     notice: null,
-    warning: backfillWarningText(),
+    warning: BACKFILL_WARNING,
   };
 
   try {
@@ -207,12 +207,12 @@ async function computePlan(env, { write, calendar = null }) {
 
       const status = statusByPeriod.get(period);
       const options = calendarConfig.periods[period];
-      const configured = status.configured;
+      const usable = status.usable;
 
       const row = {
         period,
         label: PERIOD_LABELS[period],
-        configured,
+        usable,
         reason: null,
         reasonText: null,
         create: 0,
@@ -221,7 +221,7 @@ async function computePlan(env, { write, calendar = null }) {
         notes: [],
       };
 
-      if (!configured) {
+      if (!usable) {
         row.reason = status.reason;
 
         // The same catalog prose the settings panel uses, so a disabled row
@@ -302,9 +302,9 @@ async function computePlan(env, { write, calendar = null }) {
  * The read-only plan for the backfill modal.
  *
  * One row per period that has tracked hours. Rows carry
- * `{period, label, configured, reason, reasonText, create, modify, skip,
+ * `{period, label, usable, reason, reasonText, create, modify, skip,
  * notes}`; `notes` is the per-key detail used
- * by execution. Unconfigured periods appear with zero counts and a
+ * by execution. Periods that are not set up appear with zero counts and a
  * human-readable reason; they can never be selected.
  *
  * `warning` is the sentence the modal shows before anything is written,
@@ -380,10 +380,9 @@ async function executeBackfill(env, selection) {
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
     const now = calendar.now();
-    const renderContext = { moment: calendar.moment, calendar };
 
     for (const row of plan.rows) {
-      if (!row.configured || !selected.has(row.period)) continue;
+      if (!row.usable || !selected.has(row.period)) continue;
 
       const periodResult = {
         period: row.period,
@@ -411,7 +410,7 @@ async function executeBackfill(env, selection) {
 
           if (note.state === 'create') {
             const content = contentForCreate(recognition, snapshot, settings, {
-              ...renderContext,
+              calendar,
               now,
             });
             await ensureParentFolders(env, note.path);
@@ -437,7 +436,7 @@ async function executeBackfill(env, selection) {
           }
 
           const block = renderBlock(recognition, snapshot, settings, {
-            ...renderContext,
+            calendar,
             now: calendar.now(),
             eol: detectEol(content),
           });
@@ -459,7 +458,7 @@ async function executeBackfill(env, selection) {
               insertion,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
-                  ...renderContext,
+                  calendar,
                   now: calendar.now(),
                   eol: detectEol(latestContent),
                 }),
@@ -822,24 +821,8 @@ __define("calendar.js", function (module, exports, __require) {
 // settings tab takes effect on the next one.
 
 const { isPlainObject } = __require('./backups.js');
-const { PERIODS, normalizeWeekendDays } = __require('./settings.js');
-
-/**
- * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday). A
- * missing or malformed value means Saturday and Sunday.
- */
-function weekendDaysOf(settings) {
-  return normalizeWeekendDays(isPlainObject(settings) ? settings.weekendDays : undefined);
-}
-
-/** Monday: the week start when the settings name none (0 = Sunday … 6 = Saturday). */
-const DEFAULT_WEEK_START = 1;
-
-/** The first day of the week from the settings; anything malformed means Monday. */
-function weekStartOf(settings) {
-  const value = isPlainObject(settings) ? settings.weekStart : undefined;
-  return Number.isInteger(value) && value >= 0 && value <= 6 ? value : DEFAULT_WEEK_START;
-}
+const { PERIODS } = __require('./settings.js');
+const { normalizeWeekStart, normalizeWeekendDays } = __require('./weekdays.js');
 
 /**
  * Obsidian display languages whose moment locale has another name. Everything
@@ -850,7 +833,7 @@ const LANGUAGE_ALIASES = { zh: 'zh-cn', no: 'nb' };
 /**
  * Whether `name` is a moment locale this moment knows. Asked of a throwaway
  * moment instance, which loads a bundled locale on demand and otherwise keeps
- * another locale; the shared locale is never changed.
+ * another locale; the shared locale is not changed.
  */
 function hasLocale(moment, name) {
   return moment().locale(name).locale() === name;
@@ -868,9 +851,13 @@ function baseLocaleOf(moment, language) {
 /**
  * The plugin's own moment locale for a language and week start: `language`'s
  * digits and names, weeks starting on `weekStart`, and week 1 being the week
- * containing 1 January (`doy = 6 + dow`). Defined once per combination and
- * never made the shared locale: moment's `defineLocale` switches the shared
- * locale as a side effect, so it is switched straight back.
+ * containing 1 January (`doy = 6 + dow`). Defined once per combination.
+ *
+ * This is the only place the shared locale is read or changed. Moment's
+ * `defineLocale` makes the new locale the shared one as a side effect (no
+ * public API avoids it), so the shared locale is noted first and restored at
+ * once, within this one synchronous call. When the locale already exists the
+ * shared locale is not touched at all.
  */
 function privateLocale(moment, language, weekStart) {
   const base = baseLocaleOf(moment, language);
@@ -927,12 +914,14 @@ function periodOf(raw) {
  * @returns {CalendarConfiguration}
  */
 function readCalendarConfiguration(env) {
-  const settings = env.settings();
-  const stored = isPlainObject(settings) && isPlainObject(settings.periods) ? settings.periods : {};
+  const raw = env.settings();
+  const settings = isPlainObject(raw) ? raw : {};
+  const stored = isPlainObject(settings.periods) ? settings.periods : {};
   const periods = {};
   for (const name of PERIODS) periods[name] = periodOf(stored[name]);
-  const weekStart = weekStartOf(settings);
-  return { periods, weekendDays: weekendDaysOf(settings), weekStart, ...privateDates(env, weekStart) };
+  const weekStart = normalizeWeekStart(settings.weekStart);
+  const weekendDays = normalizeWeekendDays(settings.weekendDays);
+  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
 }
 
 module.exports = {
@@ -1119,9 +1108,8 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
-    const renderContext = { moment: calendarConfig.moment, calendar: calendarConfig };
     const block = renderBlock(recognition, read.snapshot, settings, {
-      ...renderContext,
+      calendar: calendarConfig,
       now: calendarConfig.now(),
       eol: detectEol(content),
     });
@@ -1148,7 +1136,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
         refuseComplete: action === 'create',
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
-            ...renderContext,
+            calendar: calendarConfig,
             now: calendarConfig.now(),
             eol: detectEol(latestContent),
           }),
@@ -1617,10 +1605,6 @@ function noBackfillSnapshotText() {
   return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 
-function backfillWarningText() {
-  return BACKFILL_WARNING;
-}
-
 /**
  * The sentence a person sees when a single note is not recognised. The caller
  * adds the `Super Productive Time: ` prefix.
@@ -1640,7 +1624,7 @@ function recognitionText(recognition) {
         `Open a Markdown note and try again; ${written}.`
       );
 
-    case 'no-configured-period': {
+    case 'no-usable-period': {
       if (label && diagnostics.reason) {
         return `this note isn't a periodic note: ${withConsequence(
           describeReason(diagnostics.reason, { period: diagnostics.period }),
@@ -1711,7 +1695,7 @@ module.exports = {
   noRenderableActivitySkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
-  backfillWarningText,
+  BACKFILL_WARNING,
   BACKFILL_FAILED_RETRY,
 };
 });
@@ -2154,10 +2138,13 @@ __define("engine.js", function (module, exports, __require) {
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
- *   The app's moment library (the one Obsidian exposes). The engine never
- *   reads or changes its shared locale: calendar.js builds a private locale
- *   from the week-start setting and `language()`, and every period key, span
- *   and week goes through that.
+ *   The app's moment library (the one Obsidian exposes). calendar.js builds a
+ *   private locale from the week-start setting and `language()`, and every
+ *   period key, span and week goes through that. The shared locale is touched
+ *   only when a private locale is first defined: moment's `defineLocale`
+ *   switches the shared locale as a side effect, so calendar.js restores it at
+ *   once, within that one synchronous call. It is never otherwise read or
+ *   changed.
  *
  * ===========================================================================
  * Public operations
@@ -2185,9 +2172,9 @@ __define("engine.js", function (module, exports, __require) {
  *                        A refusal may carry an internal `diagnostics` object
  *                        with the inferred period and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period as {period, configured, reason, reasonText}.
+ * `periodStatus()`       every period as {period, usable, reason, reasonText}.
  *                        `reasonText` is the shared catalog cause followed by
- *                        its fix; configured rows have a null reason.
+ *                        its fix; usable rows have a null reason.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
@@ -2256,16 +2243,16 @@ __define("engine.js", function (module, exports, __require) {
  *                        {rows, totals, summary, snapshot, trackedDays, notice,
  *                         warning}. `warning` is the sentence shown before
  *                         confirming, advising a vault backup. Each row is
- *                        {period, label, configured, reason, reasonText,
+ *                        {period, label, usable, reason, reasonText,
  *                         create, modify, skip, notes} and is present only
  *                         when that period has an eligible day: tracked hours, or a positive focus or
  *                         tasks-done count whose section is enabled for that
  *                         period. Notes exist only for keys with an eligible
  *                         day; `trackedDays` still counts tracked-hour days
- *                         only. Unconfigured periods carry zero counts
+ *                         only. Periods that are not set up carry zero counts
  *                        and a human-readable reason and cannot be selected.
  *                        `summary` is "Creates N notes, modifies M notes"
- *                        for the default selection (every configured row);
+ *                        for the default selection (every usable row);
  *                        it equals `selectionSummary(plan, periods)` for
  *                        those periods.
  * `selectionSummary(plan, periods)`
@@ -2275,7 +2262,7 @@ __define("engine.js", function (module, exports, __require) {
  *                        "Creates 0 notes, modifies 0 notes".
  * `defaultSelection(plan)`
  *                        module-level and pure: the periods the modal selects
- *                        when it opens (every configured row).
+ *                        when it opens (every usable row).
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
  *                        array of period names. Creates missing notes holding
@@ -2297,6 +2284,7 @@ const backfillModule = __require('./backfill.js');
 const { decorateNote } = __require('./decorate.js');
 const refreshModule = __require('./refresh.js');
 const weekendModule = __require('./weekend.js');
+const { DAY_NAMES } = __require('./weekdays.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
@@ -2395,6 +2383,7 @@ module.exports = {
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,
   weekStripKey: weekendModule.weekStripKey,
+  DAY_NAMES,
 };
 });
 
@@ -2516,7 +2505,7 @@ function usesIsoWeekTokens(format) {
  * is on, its folder is set and its format is set (for weekly, without ISO week
  * tokens). An empty folder never means
  * the whole vault. Returns one entry per period, in period order, with
- * `configured` and the stable `reason` it is not usable (null when it is).
+ * `usable` and the stable `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
  * format while the Daily folder is missing.
  */
@@ -2532,13 +2521,13 @@ function periodEntries(calendar) {
     else if (!format.trim()) reason = 'empty-format';
     else if (period === 'weekly' && usesIsoWeekTokens(format)) reason = 'iso-weekly-format';
 
-    return { period, format, folder, configured: reason === null, reason };
+    return { period, format, folder, usable: reason === null, reason };
   });
 }
 
 /** The periods this plugin may decorate. */
 function usablePeriods(calendar) {
-  return periodEntries(calendar).filter((entry) => entry.configured);
+  return periodEntries(calendar).filter((entry) => entry.usable);
 }
 
 /** Whether a basename round-trips through one period's configured format. */
@@ -2564,7 +2553,7 @@ function singleInferredPeriod(env, calendar, path) {
  * Diagnosis for a note whose period is not ready. Exactly one matching period
  * is specific enough to name; zero or several fall back to the generic message.
  */
-function noConfiguredPeriodDiagnostics(env, calendar, path) {
+function noUsablePeriodDiagnostics(env, calendar, path) {
   const match = singleInferredPeriod(env, calendar, path);
   if (!match) return null;
   return {
@@ -2589,13 +2578,13 @@ function titleFormatDiagnostics(candidates) {
 }
 
 /**
- * One period's public status row: {period, configured, reason, reasonText}.
+ * One period's public status row: {period, usable, reason, reasonText}.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
  * cause followed by its fix; the settings panel prefixes the period label.
  */
 function statusRow(entry) {
-  const row = { period: entry.period, configured: entry.configured, reason: entry.reason };
+  const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
   if (!entry.reason) return { ...row, reasonText: null };
   return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
 }
@@ -2629,18 +2618,18 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) {
-    const diagnostics = noConfiguredPeriodDiagnostics(env, calendar, normalized);
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) {
+    const diagnostics = noUsablePeriodDiagnostics(env, calendar, normalized);
     return {
       recognized: false,
-      reason: 'no-configured-period',
+      reason: 'no-usable-period',
       ...(diagnostics ? { diagnostics } : {}),
     };
   }
 
   const key = basenameOf(normalized).replace(/\.md$/i, '');
-  const candidates = configured
+  const candidates = usable
     .filter((entry) => isInsideFolder(normalized, entry.folder))
     .sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
 
@@ -2760,7 +2749,7 @@ function noPeriodOutcome() {
     failed: 0,
     changed: false,
     snapshot: null,
-    reason: 'no-configured-period',
+    reason: 'no-usable-period',
     notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), 'nothing was written')}`,
     results: [],
   };
@@ -2772,12 +2761,12 @@ function periodNotePath(entry, date) {
 }
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
-async function todayPaths(env, calendar, configured) {
+async function todayPaths(env, calendar, usable) {
   const today = calendar.now();
   const paths = [];
   const seen = new Set();
 
-  for (const entry of configured) {
+  for (const entry of usable) {
     const path = periodNotePath(entry, today);
     if (seen.has(path)) continue;
     seen.add(path);
@@ -2795,8 +2784,8 @@ async function todayPaths(env, calendar, configured) {
 }
 
 /** Every recognized periodic note under the configured period folders. */
-async function allPeriodPaths(env, calendar, configured) {
-  const folders = [...new Set(configured.map((entry) => entry.folder))];
+async function allPeriodPaths(env, calendar, usable) {
+  const folders = [...new Set(usable.map((entry) => entry.folder))];
   const found = new Set();
 
   for (const folder of folders) {
@@ -2927,12 +2916,12 @@ async function refreshPaths(env, calendar, paths, scope) {
 /** Refreshes the existing notes of the five periods that contain today. */
 async function refreshToday(env) {
   const calendar = readCalendarConfiguration(env);
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) return noPeriodOutcome();
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
-    paths = await todayPaths(env, calendar, configured);
+    paths = await todayPaths(env, calendar, usable);
   } catch {
     paths = [];
   }
@@ -2943,12 +2932,12 @@ async function refreshToday(env) {
 /** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
   const calendar = readCalendarConfiguration(env);
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) return noPeriodOutcome();
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
-    paths = await allPeriodPaths(env, calendar, configured);
+    paths = await allPeriodPaths(env, calendar, usable);
   } catch {
     paths = [];
   }
@@ -2974,6 +2963,7 @@ __define("render.js", function (module, exports, __require) {
 const { dayTotalMs } = __require('./snapshot.js');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = __require('./backups.js');
 const { sectionDefaults } = __require('./settings.js');
+const { hasWeekendShare } = __require('./weekdays.js');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -3572,7 +3562,7 @@ function weekdayOf(dayKey) {
  * covers the whole week: a 0% or 100% line would say nothing.
  */
 function weekendMs(trackedByDay, weekendDays) {
-  if (weekendDays.length === 0 || weekendDays.length >= 7) return null;
+  if (!hasWeekendShare(weekendDays)) return null;
   let total = 0;
   for (const [day, dayMs] of trackedByDay) {
     if (weekendDays.includes(weekdayOf(day))) total += dayMs;
@@ -3823,18 +3813,23 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
 /**
  * The canonical marker-delimited block for a recognition + snapshot.
  *
- * `context.calendar` is the operation's calendar configuration (calendar.js);
- * the weekend comes from it.
+ * `context` is required:
+ * - `calendar`: the operation's calendar configuration (calendar.js). The
+ *   weekend and the private moment (weeks, months, change windows) come from it.
+ * - `now`: the operation's clock reading, in the private locale.
+ * - `eol`: the note's line ending (LF when absent).
  */
-function renderBlock(recognition, snapshot, settings, context = {}) {
+function renderBlock(recognition, snapshot, settings, context) {
+  const { calendar, now } = context;
   const eol = context.eol || '\n';
+  const { moment, weekendDays } = calendar;
   const days = (snapshot && snapshot.days) || {};
   const totals = periodTotals(days, recognition.days);
   const windows = matchingWindows({
     period: recognition.period,
     periodDays: recognition.days,
-    moment: context.moment,
-    now: context.now,
+    moment,
+    now,
   });
   const body = renderBody({
     period: recognition.period,
@@ -3845,15 +3840,15 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       days,
       windows,
       periodDays: recognition.days,
-      moment: context.moment,
-      now: context.now,
+      moment,
+      now,
     }),
     shareShift: periodShareShift({ days, totals, windows }),
-    weekendDays: context.calendar.weekendDays,
+    weekendDays,
     periodDays: recognition.days,
     settings,
-    moment: context.moment,
-    now: context.now,
+    moment,
+    now,
     eol,
   });
   return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
@@ -3983,6 +3978,13 @@ __define("settings.js", function (module, exports, __require) {
 // next operation. Each period's switch, folder and filename format live here
 // (ADR-0009): no other plugin is read.
 
+const {
+  DEFAULT_WEEK_START,
+  DEFAULT_WEEKEND_DAYS,
+  normalizeWeekStart,
+  normalizeWeekendDays,
+} = __require('./weekdays.js');
+
 /** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -4014,21 +4016,6 @@ function sectionDefaults() {
     byMonth: false,
     byWeekday: false,
   };
-}
-
-/** Saturday and Sunday: the weekend when the settings name none. */
-const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
-
-/**
- * The weekend from a stored value: weekday numbers 0 … 6, deduplicated and
- * sorted. Anything malformed means Saturday and Sunday.
- */
-function normalizeWeekendDays(value) {
-  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
-  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
-    return DEFAULT_WEEKEND_DAYS.slice();
-  }
-  return [...new Set(value)].sort((a, b) => a - b);
 }
 
 /** The filename format a fresh install fills in for each period. */
@@ -4068,7 +4055,7 @@ function createDefaultSettings() {
 
     // Weeks: the first day of the week, 0 = Sunday … 6 = Saturday. Week 1 of a
     // year is always the week containing 1 January (ADR-0009).
-    weekStart: 1,
+    weekStart: DEFAULT_WEEK_START,
     // The weekend, as weekday numbers (0 = Sunday … 6 = Saturday). Empty and
     // all seven are allowed; either leaves the weekend share out.
     weekendDays: DEFAULT_WEEKEND_DAYS.slice(),
@@ -4130,9 +4117,7 @@ function mergeSettings(stored = {}) {
   if (!Number.isInteger(merged.decimals) || merged.decimals < 0 || merged.decimals > 2) {
     merged.decimals = 2;
   }
-  if (!Number.isInteger(merged.weekStart) || merged.weekStart < 0 || merged.weekStart > 6) {
-    merged.weekStart = 1;
-  }
+  merged.weekStart = normalizeWeekStart(merged.weekStart);
   merged.weekendDays = normalizeWeekendDays(merged.weekendDays);
   if (!Number.isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;
@@ -4146,7 +4131,6 @@ module.exports = {
   PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
-  normalizeWeekendDays,
   sectionDefaults,
 };
 });
@@ -4447,6 +4431,162 @@ module.exports = {
 };
 });
 
+__define("week-strip-view.js", function (module, exports, __require) {
+'use strict';
+
+// The settings tab's week strip (#49): the DOM and keyboard half of the
+// weekend picker. It draws what the engine's `weekendStrip()` returns and
+// forwards a toggle; order, joins, wording and key meanings all come from the
+// engine (weekend.js). Its look lives in styles.css (ADR-0003).
+//
+// Part of the Obsidian adapter: it is handed an Obsidian `Setting` and uses
+// Obsidian's DOM helpers (`createDiv`, `createEl`, `empty`, `setText`), but it
+// never imports `obsidian` itself.
+
+const { weekStripKey } = __require('./engine.js');
+
+class WeekStripView {
+  /**
+   * @param {object} setting  the Obsidian `Setting` the strip lives in
+   * @param {object} callbacks
+   * @param {() => object} callbacks.read  the engine's live strip model
+   * @param {(day: number, redraw: () => void) => Promise<void>} callbacks.toggle
+   *   switches `day` in or out of the weekend, calls `redraw` once the setting
+   *   has changed, and saves
+   */
+  constructor(setting, { read, toggle }) {
+    this.setting = setting;
+    this.read = read;
+    this.toggle = toggle;
+    this.strip = setting.infoEl.createDiv({
+      cls: 'spt-week-strip',
+      attr: { role: 'group', 'aria-label': 'Weekend days' },
+    });
+    this.note = setting.infoEl.createDiv({ cls: ['spt-week-strip-note', 'setting-item-description'] });
+    this.buttons = [];
+    this.focus = 0;
+    this.draw();
+  }
+
+  /** Redraws the strip, description and note from the live settings. */
+  draw({ refocus = false } = {}) {
+    const model = this.read();
+
+    this.setting.setDesc(model.description);
+    this.note.setText(model.note || '');
+    this.strip.empty();
+    this.buttons = model.cells.map((cell, index) => {
+      const cls = ['spt-week-day'];
+      if (cell.weekend) cls.push('is-weekend');
+      if (cell.joinsPrevious) cls.push('joins-previous');
+      if (cell.joinsNext) cls.push('joins-next');
+      const button = this.strip.createEl('button', {
+        cls,
+        attr: {
+          type: 'button',
+          'aria-label': cell.long,
+          'aria-pressed': String(cell.weekend),
+          tabindex: index === this.focus ? '0' : '-1',
+        },
+      });
+      button.createSpan({ cls: 'spt-week-day-name', text: cell.short, attr: { 'aria-hidden': 'true' } });
+      button.createSpan({ cls: 'spt-week-day-mark', attr: { 'aria-hidden': 'true' } });
+      button.addEventListener('click', () => this.toggleAt(index));
+      button.addEventListener('keydown', (event) => this.keydown(event, index));
+      return { button, day: cell.day };
+    });
+    if (refocus) this.buttons[this.focus].button.focus();
+  }
+
+  toggleAt(index) {
+    this.focus = index;
+    return this.toggle(this.buttons[index].day, () => this.draw({ refocus: true }));
+  }
+
+  keydown(event, index) {
+    const action = weekStripKey(index, event.key, { rtl: isRightToLeft(this.strip) });
+    if (!action) return undefined;
+    event.preventDefault();
+    if (action.toggle) return this.toggleAt(index);
+
+    this.focus = action.focus;
+    this.buttons.forEach(({ button }, position) =>
+      button.setAttribute('tabindex', position === action.focus ? '0' : '-1'),
+    );
+    this.buttons[action.focus].button.focus();
+    return undefined;
+  }
+}
+
+/** Whether `el` is laid out right to left (an RTL display language). */
+function isRightToLeft(el) {
+  try {
+    const view = el.win || globalThis;
+    return view.getComputedStyle(el).direction === 'rtl';
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { WeekStripView };
+});
+
+__define("weekdays.js", function (module, exports, __require) {
+'use strict';
+
+// Weekdays as the plugin stores them: JS/moment weekday numbers, 0 = Sunday …
+// 6 = Saturday. The week start and the weekend are both read through the two
+// normalisers here, so every reader agrees on what a malformed value means.
+
+/** English weekday names, indexed by weekday number. */
+const DAY_NAMES = Object.freeze([
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+]);
+
+/** Monday: the week start when the settings name none. */
+const DEFAULT_WEEK_START = 1;
+
+/** Saturday and Sunday: the weekend when the settings name none. */
+const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
+
+/** Whether `value` is a weekday number (an integer 0 … 6). */
+function isWeekday(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 6;
+}
+
+/** The week start from a stored value; anything malformed means Monday. */
+function normalizeWeekStart(value) {
+  return isWeekday(value) ? value : DEFAULT_WEEK_START;
+}
+
+/**
+ * The weekend from a stored value: weekday numbers, deduplicated and sorted.
+ * Anything malformed means Saturday and Sunday.
+ */
+function normalizeWeekendDays(value) {
+  if (!Array.isArray(value) || !value.every(isWeekday)) return DEFAULT_WEEKEND_DAYS.slice();
+  return [...new Set(value)].sort((a, b) => a - b);
+}
+
+/**
+ * Whether a weekend share can be shown: not while the weekend is empty or has
+ * all seven days.
+ */
+function hasWeekendShare(weekendDays) {
+  return weekendDays.length > 0 && weekendDays.length < 7;
+}
+
+module.exports = {
+  DAY_NAMES,
+  DEFAULT_WEEK_START,
+  DEFAULT_WEEKEND_DAYS,
+  isWeekday,
+  normalizeWeekStart,
+  normalizeWeekendDays,
+  hasWeekendShare,
+};
+});
+
 __define("weekend.js", function (module, exports, __require) {
 'use strict';
 
@@ -4459,10 +4599,7 @@ __define("weekend.js", function (module, exports, __require) {
 // helpers below; it decides nothing about order, joins or wording.
 
 const { readCalendarConfiguration } = __require('./calendar.js');
-
-const ENGLISH_DAY_NAMES = [
-  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
-];
+const { DAY_NAMES, hasWeekendShare } = __require('./weekdays.js');
 
 const NOTE = 'Notes show no weekend share while the weekend is empty or has all seven days.';
 
@@ -4475,11 +4612,17 @@ function listInWords(names) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/**
+ * The weekend in words. It stays English while the cells use Obsidian's display
+ * language: the plugin's settings text is English throughout, and localised
+ * names inside an English sentence ("samedi and dimanche. Used for …") would
+ * read worse than either language alone.
+ */
 function describe(order, weekendDays) {
   let days;
   if (weekendDays.length === 0) days = 'No weekend days';
   else if (weekendDays.length >= 7) days = 'Every day';
-  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => ENGLISH_DAY_NAMES[day]));
+  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES[day]));
   return `${days}. Used for the weekend share.`;
 }
 
@@ -4519,8 +4662,8 @@ function weekendStrip(env) {
     };
   });
 
-  const empty = weekendDays.length === 0 || weekendDays.length >= 7;
-  return { cells, description: describe(order, weekendDays), note: empty ? NOTE : null };
+  const note = hasWeekendShare(weekendDays) ? null : NOTE;
+  return { cells, description: describe(order, weekendDays), note };
 }
 
 /** The weekend with `day` switched in or out, sorted. */
@@ -4591,7 +4734,7 @@ const {
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
   toggleWeekendDay,
-  weekStripKey,
+  DAY_NAMES,
 } = __require('./engine.js');
 const {
   RETRY_REPORT,
@@ -4604,6 +4747,7 @@ const {
   noRenderableActivityToBackfillText,
 } = __require('./diagnosis.js');
 const { desktopOnly } = __require('./platform.js');
+const { WeekStripView } = __require('./week-strip-view.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -5094,7 +5238,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       for (const period of status.periods) {
         const label = PERIOD_KIND_LABELS[period.period] || period.period;
         paragraph(
-          period.configured
+          period.usable
             ? `${label}: set up`
             : `${label}: not set up — ${period.reasonText || 'not set up'}`,
         );
@@ -5255,7 +5399,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         dropdown.setValue(String(settings.weekStart)).onChange((value) =>
           this.persist(() => {
             settings.weekStart = Number(value);
-            this.drawWeekStrip();
+            if (this.weekStrip) this.weekStrip.draw();
           }),
         );
       });
@@ -5263,86 +5407,18 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.renderWeekend(containerEl);
   }
 
-  /**
-   * The weekend's week strip (#49), on its own row under the setting's name
-   * and description. Its look lives in styles.css (ADR-0003).
-   */
+  /** The weekend's week strip (#49), on its own row under the setting's name and description. */
   renderWeekend(containerEl) {
-    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
-    const strip = setting.infoEl.createDiv({
-      cls: 'spt-week-strip',
-      attr: { role: 'group', 'aria-label': 'Weekend days' },
-    });
-    const note = setting.infoEl.createDiv({ cls: ['spt-week-strip-note', 'setting-item-description'] });
-    this.weekStrip = { setting, strip, note, buttons: [], focus: 0 };
-    this.drawWeekStrip();
-  }
-
-  /** Redraws the strip, description and note from the live settings. */
-  drawWeekStrip({ refocus = false } = {}) {
-    const view = this.weekStrip;
-    if (!view) return;
-    const model = this.plugin.engine.weekendStrip();
-
-    view.setting.setDesc(model.description);
-    view.note.setText(model.note || '');
-    view.strip.empty();
-    view.buttons = model.cells.map((cell, index) => {
-      const cls = ['spt-week-day'];
-      if (cell.weekend) cls.push('is-weekend');
-      if (cell.joinsPrevious) cls.push('joins-previous');
-      if (cell.joinsNext) cls.push('joins-next');
-      const button = view.strip.createEl('button', {
-        cls,
-        attr: {
-          type: 'button',
-          'aria-label': cell.long,
-          'aria-pressed': String(cell.weekend),
-          tabindex: index === view.focus ? '0' : '-1',
-        },
-      });
-      button.createSpan({ cls: 'spt-week-day-name', text: cell.short, attr: { 'aria-hidden': 'true' } });
-      button.createSpan({ cls: 'spt-week-day-mark', attr: { 'aria-hidden': 'true' } });
-      button.addEventListener('click', () => this.toggleWeekendAt(index));
-      button.addEventListener('keydown', (event) => this.weekStripKeydown(event, index));
-      return { button, day: cell.day };
-    });
-    if (refocus) view.buttons[view.focus].button.focus();
-  }
-
-  toggleWeekendAt(index) {
-    const view = this.weekStrip;
     const settings = this.plugin.settings;
-    view.focus = index;
-    return this.persist(() => {
-      settings.weekendDays = toggleWeekendDay(settings.weekendDays, view.buttons[index].day);
-      this.drawWeekStrip({ refocus: true });
+    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
+    this.weekStrip = new WeekStripView(setting, {
+      read: () => this.plugin.engine.weekendStrip(),
+      toggle: (day, redraw) =>
+        this.persist(() => {
+          settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
+          redraw();
+        }),
     });
-  }
-
-  weekStripKeydown(event, index) {
-    const view = this.weekStrip;
-    const action = weekStripKey(index, event.key, { rtl: isRightToLeft(view.strip) });
-    if (!action) return undefined;
-    event.preventDefault();
-    if (action.toggle) return this.toggleWeekendAt(index);
-
-    view.focus = action.focus;
-    view.buttons.forEach(({ button }, position) =>
-      button.setAttribute('tabindex', position === action.focus ? '0' : '-1'),
-    );
-    view.buttons[action.focus].button.focus();
-    return undefined;
-  }
-}
-
-/** Whether `el` is laid out right to left (an RTL display language). */
-function isRightToLeft(el) {
-  try {
-    const view = el.win || globalThis;
-    return view.getComputedStyle(el).direction === 'rtl';
-  } catch {
-    return false;
   }
 }
 
@@ -5365,15 +5441,7 @@ function displayLanguage() {
 }
 
 /** The seven weekdays as the week-start dropdown offers them, Monday first. */
-const WEEKDAY_OPTIONS = [
-  [1, 'Monday'],
-  [2, 'Tuesday'],
-  [3, 'Wednesday'],
-  [4, 'Thursday'],
-  [5, 'Friday'],
-  [6, 'Saturday'],
-  [0, 'Sunday'],
-];
+const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]]);
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the
@@ -5408,7 +5476,7 @@ class BackfillModal extends Modal {
         .addToggle((toggle) =>
           toggle
             .setValue(state.checked)
-            .setDisabled(!row.configured)
+            .setDisabled(!row.usable)
             .onChange((value) => {
               state.checked = value;
               refreshSummary();
@@ -5433,7 +5501,7 @@ class BackfillModal extends Modal {
   }
 
   /**
-   * The rows whose toggle is on, in plan order. Unconfigured rows start off
+   * The rows whose toggle is on, in plan order. Rows that are not set up start off
    * and their toggles are disabled, so they can never appear here.
    */
   selectedPeriods() {
@@ -5443,8 +5511,8 @@ class BackfillModal extends Modal {
   }
 
   rowText(row) {
-    if (!row.configured) {
-      const reason = withFullStop(row.reasonText || 'not configured');
+    if (!row.usable) {
+      const reason = withFullStop(row.reasonText || 'not set up');
       return `${row.label}: ${reason} Nothing will be written.`;
     }
 

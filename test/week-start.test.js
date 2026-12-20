@@ -121,7 +121,7 @@ test('a weekly format with an ISO week token is not set up, with a hint to use g
   for (const format of ['GGGG-[W]WW', 'YYYY-[W]W', 'gggg-[W]ww-E', 'gggg-[W]WW']) {
     const engine = engineFor({ format });
     const weekly = engine.periodStatus().find((row) => row.period === 'weekly');
-    assert.equal(weekly.configured, false, format);
+    assert.equal(weekly.usable, false, format);
     assert.equal(weekly.reason, 'iso-weekly-format', format);
     assert.match(weekly.reasonText, /ISO week/, format);
     assert.match(weekly.reasonText, /gggg/, format);
@@ -133,6 +133,6 @@ test('a weekly format with an ISO week token is not set up, with a hint to use g
 test('escaped letters and the plugin week tokens do not count as ISO tokens', () => {
   for (const format of ['gggg-[W]ww', 'gggg-[WEEK]ww', '[GW]gggg-ww']) {
     const weekly = engineFor({ format }).periodStatus().find((row) => row.period === 'weekly');
-    assert.equal(weekly.configured, true, format);
+    assert.equal(weekly.usable, true, format);
   }
 });

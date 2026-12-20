@@ -32,7 +32,7 @@ const {
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
-  backfillWarningText,
+  BACKFILL_WARNING,
 } = require('./diagnosis.js');
 
 /** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
@@ -51,7 +51,7 @@ function emptyTotals() {
 /**
  * The summary line for a selection: "Creates N notes, modifies M notes"
  * totalled over the selected rows only. `selected` is any iterable of period
- * names; unconfigured rows never count because they can never be written.
+ * names; rows that are not set up never count because they can never be written.
  * `plan.summary` is this for the default selection, so the modal's opening
  * text and its live text come from the same function.
  */
@@ -59,16 +59,16 @@ function selectionSummary(plan, selected) {
   const chosen = new Set(selected);
   const totals = emptyTotals();
   for (const row of (plan && plan.rows) || []) {
-    if (!row.configured || !chosen.has(row.period)) continue;
+    if (!row.usable || !chosen.has(row.period)) continue;
     totals.create += row.create;
     totals.modify += row.modify;
   }
   return summaryFor(totals);
 }
 
-/** The rows the modal selects when it opens: every configured row. */
+/** The rows the modal selects when it opens: every usable row. */
 function defaultSelection(plan) {
-  return plan.rows.filter((row) => row.configured).map((row) => row.period);
+  return plan.rows.filter((row) => row.usable).map((row) => row.period);
 }
 
 /** The snapshot's tracked days, chronological. Zero days never count. */
@@ -143,7 +143,7 @@ async function computePlan(env, { write, calendar = null }) {
     snapshot: null,
     trackedDays: 0,
     notice: null,
-    warning: backfillWarningText(),
+    warning: BACKFILL_WARNING,
   };
 
   try {
@@ -179,12 +179,12 @@ async function computePlan(env, { write, calendar = null }) {
 
       const status = statusByPeriod.get(period);
       const options = calendarConfig.periods[period];
-      const configured = status.configured;
+      const usable = status.usable;
 
       const row = {
         period,
         label: PERIOD_LABELS[period],
-        configured,
+        usable,
         reason: null,
         reasonText: null,
         create: 0,
@@ -193,7 +193,7 @@ async function computePlan(env, { write, calendar = null }) {
         notes: [],
       };
 
-      if (!configured) {
+      if (!usable) {
         row.reason = status.reason;
 
         // The same catalog prose the settings panel uses, so a disabled row
@@ -274,9 +274,9 @@ async function computePlan(env, { write, calendar = null }) {
  * The read-only plan for the backfill modal.
  *
  * One row per period that has tracked hours. Rows carry
- * `{period, label, configured, reason, reasonText, create, modify, skip,
+ * `{period, label, usable, reason, reasonText, create, modify, skip,
  * notes}`; `notes` is the per-key detail used
- * by execution. Unconfigured periods appear with zero counts and a
+ * by execution. Periods that are not set up appear with zero counts and a
  * human-readable reason; they can never be selected.
  *
  * `warning` is the sentence the modal shows before anything is written,
@@ -352,10 +352,9 @@ async function executeBackfill(env, selection) {
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
     const now = calendar.now();
-    const renderContext = { moment: calendar.moment, calendar };
 
     for (const row of plan.rows) {
-      if (!row.configured || !selected.has(row.period)) continue;
+      if (!row.usable || !selected.has(row.period)) continue;
 
       const periodResult = {
         period: row.period,
@@ -383,7 +382,7 @@ async function executeBackfill(env, selection) {
 
           if (note.state === 'create') {
             const content = contentForCreate(recognition, snapshot, settings, {
-              ...renderContext,
+              calendar,
               now,
             });
             await ensureParentFolders(env, note.path);
@@ -409,7 +408,7 @@ async function executeBackfill(env, selection) {
           }
 
           const block = renderBlock(recognition, snapshot, settings, {
-            ...renderContext,
+            calendar,
             now: calendar.now(),
             eol: detectEol(content),
           });
@@ -431,7 +430,7 @@ async function executeBackfill(env, selection) {
               insertion,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
-                  ...renderContext,
+                  calendar,
                   now: calendar.now(),
                   eol: detectEol(latestContent),
                 }),

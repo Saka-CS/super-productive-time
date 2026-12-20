@@ -73,7 +73,7 @@ const MONTHLY_BODY = `**Total: 2.00 h** - **Tracked days: 1 / 14**
 
 function selectionFrom(plan, only = null) {
   return plan.rows
-    .filter((row) => row.configured && (!only || only.includes(row.period)))
+    .filter((row) => row.usable && (!only || only.includes(row.period)))
     .map((row) => row.period);
 }
 
@@ -152,7 +152,7 @@ test('unconfigured periods are present but disabled with a reason and write noth
 
   const plan = await engine.planBackfill();
   const daily = plan.rows.find((row) => row.period === 'daily');
-  assert.equal(daily.configured, false);
+  assert.equal(daily.usable, false);
   assert.equal(daily.label, 'Daily');
   assert.equal(daily.reason, 'disabled-in-settings');
   assert.equal(daily.create, 0);
@@ -223,7 +223,7 @@ test('disabled backfill rows use the shared cause and hint for every reason', as
     const plan = await createEngine(env).planBackfill();
     const row = plan.rows.find((candidate) => candidate.period === item.period);
 
-    assert.equal(row.configured, false, item.name);
+    assert.equal(row.usable, false, item.name);
     assert.equal(row.reason, item.reason, item.name);
     assert.equal(row.reasonText, item.text, item.name);
     assert.equal(row.reasonText.includes(item.reason), false, `${item.name} leaked a reason code`);
@@ -235,7 +235,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
   periods.periodStatus = (env) =>
     realPeriodStatus(env).map((entry) =>
       entry.period === 'daily'
-        ? { ...entry, configured: false, reason: 'future-unknown-reason', reasonText: null }
+        ? { ...entry, usable: false, reason: 'future-unknown-reason', reasonText: null }
         : entry,
     );
 

@@ -36,7 +36,7 @@ function noPeriodOutcome() {
     failed: 0,
     changed: false,
     snapshot: null,
-    reason: 'no-configured-period',
+    reason: 'no-usable-period',
     notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), 'nothing was written')}`,
     results: [],
   };
@@ -48,12 +48,12 @@ function periodNotePath(entry, date) {
 }
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
-async function todayPaths(env, calendar, configured) {
+async function todayPaths(env, calendar, usable) {
   const today = calendar.now();
   const paths = [];
   const seen = new Set();
 
-  for (const entry of configured) {
+  for (const entry of usable) {
     const path = periodNotePath(entry, today);
     if (seen.has(path)) continue;
     seen.add(path);
@@ -71,8 +71,8 @@ async function todayPaths(env, calendar, configured) {
 }
 
 /** Every recognized periodic note under the configured period folders. */
-async function allPeriodPaths(env, calendar, configured) {
-  const folders = [...new Set(configured.map((entry) => entry.folder))];
+async function allPeriodPaths(env, calendar, usable) {
+  const folders = [...new Set(usable.map((entry) => entry.folder))];
   const found = new Set();
 
   for (const folder of folders) {
@@ -203,12 +203,12 @@ async function refreshPaths(env, calendar, paths, scope) {
 /** Refreshes the existing notes of the five periods that contain today. */
 async function refreshToday(env) {
   const calendar = readCalendarConfiguration(env);
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) return noPeriodOutcome();
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
-    paths = await todayPaths(env, calendar, configured);
+    paths = await todayPaths(env, calendar, usable);
   } catch {
     paths = [];
   }
@@ -219,12 +219,12 @@ async function refreshToday(env) {
 /** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
   const calendar = readCalendarConfiguration(env);
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) return noPeriodOutcome();
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
-    paths = await allPeriodPaths(env, calendar, configured);
+    paths = await allPeriodPaths(env, calendar, usable);
   } catch {
     paths = [];
   }
