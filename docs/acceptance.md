@@ -1,21 +1,22 @@
-# Acceptance record — 2026-12-19
+# Acceptance record — 2026-12-20
 
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 124/124 checks (run on the spec #42 branch: tasks created in the snapshot,
-  and the Weekend share, Share shift and By weekday labels in the settings tab)
+- **Result:** PASS — 128/128 checks (run on the spec #50 branch: each period's switch, folder and
+  filename format set in this plugin's own settings tab, with no other community plugin installed)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
   fixed clock `2026-12-14T10:00:00+03:00`, moment locale `en` with `weekStart` Sunday / `doy` 6 —
-  i.e. the app's own global convention, which Calendar Plus configures.
+  i.e. the app's own global convention.
 - **Plugin source:** `super-productive-time/` copied into
   `<vault>/.obsidian/plugins/super-productive-time/` and enabled through
-  `<vault>/.obsidian/community-plugins.json`. `main.js` is the self-contained bundle
-  generated from `src/` by `npm run build`; the run copies the folder exactly as a
-  person would. No `data.json` was pre-written: the first run created defaults in memory
-  and wrote no settings file.
+  `<vault>/.obsidian/community-plugins.json`, the only community plugin in the vault. `main.js`
+  is the self-contained bundle generated from `src/` by `npm run build`; the run copies the
+  folder exactly as a person would. No `data.json` was pre-written: the plugin loaded with
+  defaults in memory, wrote no settings file and showed no startup Notice. Each scenario then
+  set the periods it needs through the settings tab's own controls, which saved `data.json`.
 - **Super Productivity data:** synthetic only. A fake home directory under the run root holds
   `<fake-home>/.config/superProductivity/backups/2026-12-14_084455.json` (and later, newer backups),
   so backup discovery runs through the real adapter code without ever scanning the machine.
@@ -26,9 +27,11 @@ Run of the plugin the way a person installs and uses it, against a throwaway vau
 the real `main.js` with a small Obsidian stub (`test/acceptance/obsidian-stub.js`): `Plugin`,
 `PluginSettingTab`, `Setting`, `Modal`, `Notice`, `TFile`, `TFolder`, `normalizePath`, `Platform`,
 `moment`, `app.vault` (backed by the real temporary directory, so files are genuinely created, read
-and written), `app.workspace.onLayoutReady`, `app.plugins` and `app.metadataCache`. Calendar Plus is
-present as `app.plugins.plugins['calendar-plus'].options` with all five periods configured, as in
-the motivating vault: daily/weekly have templates, monthly/quarterly/yearly do not.
+and written), `app.workspace.onLayoutReady`, `app.plugins` and `app.metadataCache`. `app.plugins`
+lists only Super Productive Time. After load, each scenario sets every period's **Tracked hours
+block** switch, **Folder** and **Filename format** through the controls of the real settings tab, as
+a person would; the standard setup turns all five periods on with their folders and the standard
+formats.
 
 Expected values live in `test/acceptance/expected.js` and were computed by hand from
 `test/acceptance/fixture.js`; nothing in the harness derives them from the renderer. A unit test
@@ -108,8 +111,8 @@ Vault state before the plan: marker-less notes for daily `2026-12-13`, monthly `
   Notice: `backfill created 6 notes, modified 2 notes, skipped 0 notes (snapshot just now).`
 - The modal opened with `Backfill creates and changes periodic notes in bulk. Back up your vault
   before you run it.` and offered no template choice on any row.
-- The created daily `2026-12-14` contained nothing but the block, although the vault holds a daily
-  template; the created monthly `2027-01` likewise contained nothing but the block.
+- The created daily `2026-12-14` and the created monthly `2027-01` contained nothing but the
+  block.
 - Running the same selection again: **created 0, modified 0, skipped 8**, and the periodic-note tree
   hash was unchanged.
 - Filling in the remaining periods: **created 5, modified 1, skipped 9**. A plan afterwards stated
@@ -135,29 +138,31 @@ Scenarios G–L exercise the message contract through the real bundled plugin an
 Notice and panel strings, including the `Super Productive Time: ` prefix and the standard
 `Try again; if this keeps happening, report this message.` sentence.
 
-- **Recognition (G)** — the triggering case (Daily enabled with an empty folder, other periods
-  disabled, daily filename) names the missing Daily folder; a disabled Calendar Plus period, a
-  period switched off in Super Productive Time, an outside-folder note and a wrong title each name
-  their own setting; a basename matching several period kinds and a period kind that cannot be
-  inferred both get the generic "enable the periods you use" guidance. Every refusal leaves the note
+- **Recognition (G)** — the triggering case (Daily on with an empty folder, other periods off,
+  daily filename) names the missing Daily folder; a switched-off period, an outside-folder note and
+  a wrong title each name their own setting in Super Productive Time settings; a basename matching
+  several period kinds and a period kind that cannot be inferred both get the generic "turn on the
+  periods you use" guidance. Every refusal leaves the note
   byte-identical, and no Notice contains a raw reason code.
-- **Bulk refresh (H)** — missing Calendar Plus and no-ready-period summaries carry the same install
-  or configure fix as a single-note refresh; a partial failure keeps the failed note names and adds
+- **Bulk refresh (H)** — the no-period-set-up summary, both with every period off and on a fresh
+  install, carries the same fix as a single-note refresh; a partial failure keeps the failed note names and adds
   `Refresh those notes individually for details.`
 - **Markers and snapshots (I)** — duplicate, incomplete and reversed markers keep their line numbers
   and say how to repair them; unclosed frontmatter says to close it with `---`; the desktop
   no-readable-backup and no-snapshot cases name the backup folder, Detect, desktop refresh and mobile
   sync.
-- **Settings panel (J)** — each unconfigured period row shows the cause and the setting to fix;
+- **Settings panel (J)** — each period that is not set up shows the cause and the setting to fix
+  in this plugin; setting a folder in the tab updates the panel and the next refresh writes the
+  block, with no reload;
   missing and unreadable snapshots explain desktop rebuild versus mobile sync; invalid backups
   directories point at Detect and the setting; check failures use the standard retry sentence; the
   panel never exposes a raw reason code.
-- **Startup, Detect and catch-alls (K)** — the missing-Calendar-Plus startup Notice says to install
-  and reload; each load-time snapshot rebuild failure keeps its specific hint; Detect failure keeps
+- **Startup, Detect and catch-alls (K)** — a fresh install starts quietly with no Notice and writes
+  no note; each load-time snapshot rebuild failure keeps its specific hint; Detect failure keeps
   the cause and points at the backup folder setting; refresh, bulk, backfill, new-note and settings
   catch-alls all end with retry or report guidance.
 - **Backfill warnings and results (L)** — disabled rows name the period, cause, fix and
-  `Nothing will be written.`; missing tracked hours, nothing selected and a lost snapshot each say
+  `Nothing will be written.`, including every row on a fresh install; missing tracked hours, nothing selected and a lost snapshot each say
   how to proceed; failed results tell the person to run the backfill again.
 
 ## Activity values (scenario M)
@@ -245,7 +250,7 @@ Checks, with every new section switched on for every period (plus `change` on ye
 
 Every write path asserts the note's surrounding bytes, not just the block body:
 
-- **Creation** — each new note equals the Calendar Plus journal plus the inserted block,
+- **Creation** — each new note equals the journal another tool wrote plus the inserted block,
   and an unrelated note in the vault stays byte-identical.
 - **In-place refresh** — the bytes before and after the block are unchanged.
 - **Bulk refresh** — the daily note's bytes before and after the block are unchanged
@@ -288,7 +293,7 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 ## Safety confirmation
 
-- Every one of the 720 write operations recorded across the acceptance scenarios resolved inside the
+- Every one of the 1296 file operations recorded across the acceptance scenarios resolved inside the
   disposable run root; a write outside it would throw at the moment it happened, and the run asserts
   the recorded set explicitly at the end. The refused duplicate-block note was not written at all.
 - The path guard refuses the real vault (`~/Documents/Obsidian`), every known Super Productivity
@@ -313,7 +318,8 @@ an isolated profile over the DevTools protocol against a disposable test vault.
   `Module._load`, where relative requires do resolve, which is why the suite was green.
 - **After bundling:** the same real Obsidian loaded the plugin, registered all four
   commands (`refresh-this-note`, `refresh-today`, `refresh-all`, `backfill`) and the
-  settings tab, and showed only the expected *Calendar Plus is not installed* Notice.
+  settings tab, and showed only the then-expected *Calendar Plus is not installed* Notice (this
+  check predates ADR-0009; the plugin now has no startup Notice).
   The plugin was verified both as the whole folder and as `main.js` + `manifest.json`
   alone (the shape the community installer uses).
 
@@ -325,16 +331,16 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 1. Copy `super-productive-time/` into `<vault>/.obsidian/plugins/`, open **Settings → Community
    plugins**, enable **Super Productive Time**. — *automated: folder copy, manifest, entry in
    `community-plugins.json`, plugin load.*
-2. Without Calendar Plus, confirm a Notice explains the missing dependency and that creating a note
-   writes no block. — *automated: the engine path; the Notice itself is a UI element.*
-3. Install and enable Calendar Plus; configure all five periods with folders, formats and templates.
-   — *manual: the harness supplies Calendar Plus' options object directly.*
+2. On the fresh install, confirm there is no startup Notice and that the status panel asks for the
+   Daily and Weekly folders. — *automated.*
+3. In **Per period**, switch on all five periods and set their folders and filename formats. —
+   *automated through the settings tab's controls; typing into a real window is manual.*
 4. Open the plugin settings and check the **Status** panel: snapshot path, age, `Tracked days`
    followed by `Activity days`, each period's configured state. — *automated: the panel is
    constructed and renders these strings.*
 5. Press **Detect** on a machine with Super Productivity installed and confirm the backups directory
    is filled in. — *automated: discovery with a fake home; a real install is manual.*
-6. Create a daily note from Calendar Plus and confirm the block appears under the frontmatter, with
+6. Create a daily note (with any tool) and confirm the block appears under the frontmatter, with
    the journal below it. — *automated: creation through the `create` event.*
 7. Create weekly, monthly, quarterly and yearly notes and confirm each shape has only its own
    sections. — *automated.*
