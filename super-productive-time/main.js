@@ -2277,6 +2277,7 @@ const backfillModule = __require('./backfill.js');
 const { decorateNote } = __require('./decorate.js');
 const refreshModule = __require('./refresh.js');
 const weekendModule = __require('./weekend.js');
+const { DAY_NAMES } = __require('./weekdays.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
@@ -2375,6 +2376,7 @@ module.exports = {
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,
   weekStripKey: weekendModule.weekStripKey,
+  DAY_NAMES,
 };
 });
 
@@ -4422,6 +4424,106 @@ module.exports = {
 };
 });
 
+__define("week-strip-view.js", function (module, exports, __require) {
+'use strict';
+
+// The settings tab's week strip (#49): the DOM and keyboard half of the
+// weekend picker. It draws what the engine's `weekendStrip()` returns and
+// forwards a toggle; order, joins, wording and key meanings all come from the
+// engine (weekend.js). Its look lives in styles.css (ADR-0003).
+//
+// Part of the Obsidian adapter: it is handed an Obsidian `Setting` and uses
+// Obsidian's DOM helpers (`createDiv`, `createEl`, `empty`, `setText`), but it
+// never imports `obsidian` itself.
+
+const { weekStripKey } = __require('./engine.js');
+
+class WeekStripView {
+  /**
+   * @param {object} setting  the Obsidian `Setting` the strip lives in
+   * @param {object} callbacks
+   * @param {() => object} callbacks.read  the engine's live strip model
+   * @param {(day: number, redraw: () => void) => Promise<void>} callbacks.toggle
+   *   switches `day` in or out of the weekend, calls `redraw` once the setting
+   *   has changed, and saves
+   */
+  constructor(setting, { read, toggle }) {
+    this.setting = setting;
+    this.read = read;
+    this.toggle = toggle;
+    this.strip = setting.infoEl.createDiv({
+      cls: 'spt-week-strip',
+      attr: { role: 'group', 'aria-label': 'Weekend days' },
+    });
+    this.note = setting.infoEl.createDiv({ cls: ['spt-week-strip-note', 'setting-item-description'] });
+    this.buttons = [];
+    this.focus = 0;
+    this.draw();
+  }
+
+  /** Redraws the strip, description and note from the live settings. */
+  draw({ refocus = false } = {}) {
+    const model = this.read();
+
+    this.setting.setDesc(model.description);
+    this.note.setText(model.note || '');
+    this.strip.empty();
+    this.buttons = model.cells.map((cell, index) => {
+      const cls = ['spt-week-day'];
+      if (cell.weekend) cls.push('is-weekend');
+      if (cell.joinsPrevious) cls.push('joins-previous');
+      if (cell.joinsNext) cls.push('joins-next');
+      const button = this.strip.createEl('button', {
+        cls,
+        attr: {
+          type: 'button',
+          'aria-label': cell.long,
+          'aria-pressed': String(cell.weekend),
+          tabindex: index === this.focus ? '0' : '-1',
+        },
+      });
+      button.createSpan({ cls: 'spt-week-day-name', text: cell.short, attr: { 'aria-hidden': 'true' } });
+      button.createSpan({ cls: 'spt-week-day-mark', attr: { 'aria-hidden': 'true' } });
+      button.addEventListener('click', () => this.toggleAt(index));
+      button.addEventListener('keydown', (event) => this.keydown(event, index));
+      return { button, day: cell.day };
+    });
+    if (refocus) this.buttons[this.focus].button.focus();
+  }
+
+  toggleAt(index) {
+    this.focus = index;
+    return this.toggle(this.buttons[index].day, () => this.draw({ refocus: true }));
+  }
+
+  keydown(event, index) {
+    const action = weekStripKey(index, event.key, { rtl: isRightToLeft(this.strip) });
+    if (!action) return undefined;
+    event.preventDefault();
+    if (action.toggle) return this.toggleAt(index);
+
+    this.focus = action.focus;
+    this.buttons.forEach(({ button }, position) =>
+      button.setAttribute('tabindex', position === action.focus ? '0' : '-1'),
+    );
+    this.buttons[action.focus].button.focus();
+    return undefined;
+  }
+}
+
+/** Whether `el` is laid out right to left (an RTL display language). */
+function isRightToLeft(el) {
+  try {
+    const view = el.win || globalThis;
+    return view.getComputedStyle(el).direction === 'rtl';
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { WeekStripView };
+});
+
 __define("weekdays.js", function (module, exports, __require) {
 'use strict';
 
@@ -4619,7 +4721,7 @@ const {
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
   toggleWeekendDay,
-  weekStripKey,
+  DAY_NAMES,
 } = __require('./engine.js');
 const {
   RETRY_REPORT,
@@ -4632,6 +4734,7 @@ const {
   noRenderableActivityToBackfillText,
 } = __require('./diagnosis.js');
 const { desktopOnly } = __require('./platform.js');
+const { WeekStripView } = __require('./week-strip-view.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -5283,7 +5386,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         dropdown.setValue(String(settings.weekStart)).onChange((value) =>
           this.persist(() => {
             settings.weekStart = Number(value);
-            this.drawWeekStrip();
+            if (this.weekStrip) this.weekStrip.draw();
           }),
         );
       });
@@ -5291,86 +5394,18 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.renderWeekend(containerEl);
   }
 
-  /**
-   * The weekend's week strip (#49), on its own row under the setting's name
-   * and description. Its look lives in styles.css (ADR-0003).
-   */
+  /** The weekend's week strip (#49), on its own row under the setting's name and description. */
   renderWeekend(containerEl) {
-    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
-    const strip = setting.infoEl.createDiv({
-      cls: 'spt-week-strip',
-      attr: { role: 'group', 'aria-label': 'Weekend days' },
-    });
-    const note = setting.infoEl.createDiv({ cls: ['spt-week-strip-note', 'setting-item-description'] });
-    this.weekStrip = { setting, strip, note, buttons: [], focus: 0 };
-    this.drawWeekStrip();
-  }
-
-  /** Redraws the strip, description and note from the live settings. */
-  drawWeekStrip({ refocus = false } = {}) {
-    const view = this.weekStrip;
-    if (!view) return;
-    const model = this.plugin.engine.weekendStrip();
-
-    view.setting.setDesc(model.description);
-    view.note.setText(model.note || '');
-    view.strip.empty();
-    view.buttons = model.cells.map((cell, index) => {
-      const cls = ['spt-week-day'];
-      if (cell.weekend) cls.push('is-weekend');
-      if (cell.joinsPrevious) cls.push('joins-previous');
-      if (cell.joinsNext) cls.push('joins-next');
-      const button = view.strip.createEl('button', {
-        cls,
-        attr: {
-          type: 'button',
-          'aria-label': cell.long,
-          'aria-pressed': String(cell.weekend),
-          tabindex: index === view.focus ? '0' : '-1',
-        },
-      });
-      button.createSpan({ cls: 'spt-week-day-name', text: cell.short, attr: { 'aria-hidden': 'true' } });
-      button.createSpan({ cls: 'spt-week-day-mark', attr: { 'aria-hidden': 'true' } });
-      button.addEventListener('click', () => this.toggleWeekendAt(index));
-      button.addEventListener('keydown', (event) => this.weekStripKeydown(event, index));
-      return { button, day: cell.day };
-    });
-    if (refocus) view.buttons[view.focus].button.focus();
-  }
-
-  toggleWeekendAt(index) {
-    const view = this.weekStrip;
     const settings = this.plugin.settings;
-    view.focus = index;
-    return this.persist(() => {
-      settings.weekendDays = toggleWeekendDay(settings.weekendDays, view.buttons[index].day);
-      this.drawWeekStrip({ refocus: true });
+    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
+    this.weekStrip = new WeekStripView(setting, {
+      read: () => this.plugin.engine.weekendStrip(),
+      toggle: (day, redraw) =>
+        this.persist(() => {
+          settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
+          redraw();
+        }),
     });
-  }
-
-  weekStripKeydown(event, index) {
-    const view = this.weekStrip;
-    const action = weekStripKey(index, event.key, { rtl: isRightToLeft(view.strip) });
-    if (!action) return undefined;
-    event.preventDefault();
-    if (action.toggle) return this.toggleWeekendAt(index);
-
-    view.focus = action.focus;
-    view.buttons.forEach(({ button }, position) =>
-      button.setAttribute('tabindex', position === action.focus ? '0' : '-1'),
-    );
-    view.buttons[action.focus].button.focus();
-    return undefined;
-  }
-}
-
-/** Whether `el` is laid out right to left (an RTL display language). */
-function isRightToLeft(el) {
-  try {
-    const view = el.win || globalThis;
-    return view.getComputedStyle(el).direction === 'rtl';
-  } catch {
-    return false;
   }
 }
 
@@ -5393,15 +5428,7 @@ function displayLanguage() {
 }
 
 /** The seven weekdays as the week-start dropdown offers them, Monday first. */
-const WEEKDAY_OPTIONS = [
-  [1, 'Monday'],
-  [2, 'Tuesday'],
-  [3, 'Wednesday'],
-  [4, 'Thursday'],
-  [5, 'Friday'],
-  [6, 'Saturday'],
-  [0, 'Sunday'],
-];
+const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]]);
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the

@@ -236,6 +236,7 @@ const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
 const weekendModule = require('./weekend.js');
+const { DAY_NAMES } = require('./weekdays.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
@@ -334,4 +335,5 @@ module.exports = {
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,
   weekStripKey: weekendModule.weekStripKey,
+  DAY_NAMES,
 };
