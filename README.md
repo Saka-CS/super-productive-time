@@ -27,7 +27,8 @@ The plugin depends on no other plugin. Each period's on/off switch, folder and f
 format live in this plugin's own settings and are read live on every operation. It
 ships one self-contained `main.js`,
 generated from the modules in `src/` by `npm run build`, because Obsidian's plugin
-loader does not resolve relative `require()` calls.
+loader does not resolve relative `require()` calls, and a hand-written `styles.css`
+for its settings tab.
 
 ## Installation
 
@@ -37,8 +38,8 @@ loader does not resolve relative `require()` calls.
    <your vault>/.obsidian/plugins/super-productive-time/
    ```
 
-   The folder must contain `manifest.json` and `main.js` — that is the entire
-   installed plugin. `main.js` is already built and self-contained; the source
+   The folder must contain `manifest.json`, `main.js` and `styles.css` — that is the
+   entire installed plugin. `main.js` is already built and self-contained; the source
    lives in `src/` at the repository root and is not copied into the vault.
    There is nothing to compile before installing.
 
@@ -192,6 +193,13 @@ plugin decorating that period; it never deletes a block already written.
   of a year is always the week containing 1 January. Weekly note titles (`gggg`,
   `ww`), the seven days a weekly note covers, the monthly week rows and the
   by-weekday order all follow it.
+- **Weekend** — the days counted as the weekend for the weekend share, **Saturday and
+  Sunday** by default. Pick them on the week strip under the description: seven days in
+  the order of your week, weekend days filled, neighbouring weekend days joined into one
+  block. Click or tap a day to switch it in or out. By keyboard the strip is one Tab
+  stop: the arrow keys and Home/End move between days and Space or Enter switches the
+  focused day. Any set of days is allowed; with none, or all seven, notes show no
+  weekend share, and a note under the strip says so.
 
 ## Period shapes
 
@@ -251,8 +259,9 @@ on, a partial week reads:
 - **Average** — total hours divided by tracked days, so `Average × tracked days`
   matches the total. It is omitted when there are no tracked days.
 - **Weekend** — `Weekend: <hours> h (<share>%)`: tracked hours on weekend days and their
-  whole-percent share of the total, rounded like project shares. The weekend is
-  Saturday and Sunday. The line is omitted when the total is zero.
+  whole-percent share of the total, rounded like project shares. The weekend is the
+  **Weekend** setting (Saturday and Sunday by default). The line is omitted when the
+  total is zero, or when the weekend has no days or all seven.
 - **Focus** — completed focus sessions in the period, `1 session` or `N sessions`.
 - **Tasks done** — completed task records in the period. Each record counts once on the
   local day it was completed, parents and sub-tasks alike; a task stored both in the
@@ -650,7 +659,9 @@ Obsidian loads a plugin's `main.js` with its own `require()`, which resolves
 `obsidian` and Node built-ins but never relative paths. The modules therefore live
 in `src/` at the repository root for testing, and `scripts/build-plugin.js` inlines
 them into the committed `super-productive-time/main.js`. The `super-productive-time/`
-folder is the distribution: only `manifest.json` and `main.js` are installed. A test
+folder is the distribution: only `manifest.json`, `main.js` and the hand-written
+`styles.css` are installed. The stylesheet uses Obsidian's theme variables only, and
+every selector is scoped to the plugin's own classes (ADR-0003). A test
 fails if the committed bundle is stale, so run `npm run build` after changing
 anything in `src/`.
 

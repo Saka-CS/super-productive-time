@@ -3,16 +3,16 @@
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 133/133 checks (run on the spec #50 branch: each period's switch, folder and
-  filename format and the first day of the week set in this plugin's own settings tab, with no
-  other community plugin installed)
+- **Result:** PASS — 142/142 checks (run on the spec #50 branch: each period's switch, folder and
+  filename format, the first day of the week and the weekend set in this plugin's own settings
+  tab, with no other community plugin installed)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
   fixed clock `2026-12-14T10:00:00+03:00`, display language `en` (`getLanguage()`), and the shared
   moment locale left exactly as moment ships it. Scenarios A–N set **First day of the week** to
-  Sunday through the settings tab (the owner's convention); scenario O keeps a fresh install's
-  Monday.
+  Sunday through the settings tab (the owner's convention); scenarios O and P keep a fresh
+  install's Monday.
 - **Plugin source:** `super-productive-time/` copied into
   `<vault>/.obsidian/plugins/super-productive-time/` and enabled through
   `<vault>/.obsidian/community-plugins.json`, the only community plugin in the vault. `main.js`
@@ -85,6 +85,24 @@ as it was set. Choosing Sunday in the tab moves the same note to Sun 13 – Sat 
 next operation, and a weekly format of `GGGG-[W]WW` shows `Weekly: not set up — the Weekly
 filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start. Use gggg for
 the year and ww for the week in Super Productive Time settings.`
+
+## Weekend week strip (scenario P)
+
+The installed folder holds `manifest.json`, `main.js` and `styles.css`. A fresh install's weekend
+is Saturday and Sunday: the **Weekend** setting's strip shows Mon … Sun (long names as each cell's
+accessible name), with Sat and Sun filled and joined into one block at the end, every cell a
+`type="button"` with `aria-pressed` and a mark, and the description `Saturday and Sunday. Used for
+the weekend share.` The strip is one Tab stop: ArrowRight, End, Home and ArrowLeft move the focus
+and stop at the ends, Tab is left alone, and moving never toggles; with a right-to-left layout the
+arrows are mirrored. Clicking Friday saves `weekendDays: [0, 5, 6]` to `data.json`, joins Fri–Sun
+into one block, names `Friday, Saturday and Sunday` and keeps the focus on Friday; Space and Enter
+toggle the focused day. Choosing Sunday as the first day redraws the strip at once as Sun … Sat,
+with the weekend split into the two ends. With weekly weekend share switched on in the tab, W51
+(7.50 h) shows `Weekend: 1.00 h (13%)` for Sat + Sun and `Weekend: 4.50 h (60%)` after adding
+Monday, on the next refresh. An empty weekend (`No weekend days.`) and all seven days (`Every
+day.`) show the note `Notes show no weekend share while the weekend is empty or has all seven
+days.` and refresh the note without a Weekend line; the note disappears again once the weekend is
+a real subset.
 
 ## Load time
 

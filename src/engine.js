@@ -235,6 +235,7 @@ const discoverModule = require('./discover.js');
 const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
+const weekendModule = require('./weekend.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
@@ -315,6 +316,10 @@ function createEngine(env) {
     executeBackfill(selection) {
       return backfillModule.executeBackfill(env, selection);
     },
+
+    weekendStrip() {
+      return weekendModule.weekendStrip(env);
+    },
   };
 }
 
@@ -327,4 +332,6 @@ module.exports = {
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
+  toggleWeekendDay: weekendModule.toggleWeekendDay,
+  weekStripKey: weekendModule.weekStripKey,
 };

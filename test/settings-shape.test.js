@@ -428,3 +428,22 @@ test('invalid decimals, heading level and insertion fall back safely', () => {
   assert.equal(mergeSettings({ headingLevel: 6 }).headingLevel, 6);
   assert.equal(mergeSettings({ insertion: 'end' }).insertion, 'end');
 });
+
+test('the weekend defaults to Saturday and Sunday and survives a reload', () => {
+  assert.deepEqual(createDefaultSettings().weekendDays, [0, 6]);
+
+  const shaped = createDefaultSettings();
+  shaped.weekendDays = [5, 6];
+  assert.deepEqual(mergeSettings(JSON.parse(JSON.stringify(shaped))).weekendDays, [5, 6]);
+
+  // An empty weekend and all seven days are choices, not errors.
+  assert.deepEqual(mergeSettings({ weekendDays: [] }).weekendDays, []);
+  assert.deepEqual(mergeSettings({ weekendDays: [0, 1, 2, 3, 4, 5, 6] }).weekendDays, [0, 1, 2, 3, 4, 5, 6]);
+});
+
+test('a malformed weekend falls back to Saturday and Sunday', () => {
+  for (const weekendDays of [null, '5,6', { 5: true }, [5, 7], [-1], [5.5, 6], ['5', '6']]) {
+    assert.deepEqual(mergeSettings({ weekendDays }).weekendDays, [0, 6], JSON.stringify(weekendDays));
+  }
+  assert.deepEqual(mergeSettings({ weekendDays: [6, 5, 6] }).weekendDays, [5, 6]);
+});
