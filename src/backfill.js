@@ -32,7 +32,7 @@ const {
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
-  backfillWarningText,
+  BACKFILL_WARNING,
 } = require('./diagnosis.js');
 
 /** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
@@ -143,7 +143,7 @@ async function computePlan(env, { write, calendar = null }) {
     snapshot: null,
     trackedDays: 0,
     notice: null,
-    warning: backfillWarningText(),
+    warning: BACKFILL_WARNING,
   };
 
   try {
@@ -352,7 +352,6 @@ async function executeBackfill(env, selection) {
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
     const now = calendar.now();
-    const renderContext = { moment: calendar.moment, calendar };
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
@@ -383,7 +382,7 @@ async function executeBackfill(env, selection) {
 
           if (note.state === 'create') {
             const content = contentForCreate(recognition, snapshot, settings, {
-              ...renderContext,
+              calendar,
               now,
             });
             await ensureParentFolders(env, note.path);
@@ -409,7 +408,7 @@ async function executeBackfill(env, selection) {
           }
 
           const block = renderBlock(recognition, snapshot, settings, {
-            ...renderContext,
+            calendar,
             now: calendar.now(),
             eol: detectEol(content),
           });
@@ -431,7 +430,7 @@ async function executeBackfill(env, selection) {
               insertion,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
-                  ...renderContext,
+                  calendar,
                   now: calendar.now(),
                   eol: detectEol(latestContent),
                 }),

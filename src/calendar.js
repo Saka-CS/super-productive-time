@@ -11,24 +11,8 @@
 // settings tab takes effect on the next one.
 
 const { isPlainObject } = require('./backups.js');
-const { PERIODS, normalizeWeekendDays } = require('./settings.js');
-
-/**
- * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday). A
- * missing or malformed value means Saturday and Sunday.
- */
-function weekendDaysOf(settings) {
-  return normalizeWeekendDays(isPlainObject(settings) ? settings.weekendDays : undefined);
-}
-
-/** Monday: the week start when the settings name none (0 = Sunday … 6 = Saturday). */
-const DEFAULT_WEEK_START = 1;
-
-/** The first day of the week from the settings; anything malformed means Monday. */
-function weekStartOf(settings) {
-  const value = isPlainObject(settings) ? settings.weekStart : undefined;
-  return Number.isInteger(value) && value >= 0 && value <= 6 ? value : DEFAULT_WEEK_START;
-}
+const { PERIODS } = require('./settings.js');
+const { normalizeWeekStart, normalizeWeekendDays } = require('./weekdays.js');
 
 /**
  * Obsidian display languages whose moment locale has another name. Everything
@@ -116,12 +100,14 @@ function periodOf(raw) {
  * @returns {CalendarConfiguration}
  */
 function readCalendarConfiguration(env) {
-  const settings = env.settings();
-  const stored = isPlainObject(settings) && isPlainObject(settings.periods) ? settings.periods : {};
+  const raw = env.settings();
+  const settings = isPlainObject(raw) ? raw : {};
+  const stored = isPlainObject(settings.periods) ? settings.periods : {};
   const periods = {};
   for (const name of PERIODS) periods[name] = periodOf(stored[name]);
-  const weekStart = weekStartOf(settings);
-  return { periods, weekendDays: weekendDaysOf(settings), weekStart, ...privateDates(env, weekStart) };
+  const weekStart = normalizeWeekStart(settings.weekStart);
+  const weekendDays = normalizeWeekendDays(settings.weekendDays);
+  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
 }
 
 module.exports = {

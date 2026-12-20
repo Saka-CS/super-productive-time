@@ -9,6 +9,7 @@
 const { dayTotalMs } = require('./snapshot.js');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = require('./backups.js');
 const { sectionDefaults } = require('./settings.js');
+const { hasWeekendShare } = require('./weekdays.js');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -607,7 +608,7 @@ function weekdayOf(dayKey) {
  * covers the whole week: a 0% or 100% line would say nothing.
  */
 function weekendMs(trackedByDay, weekendDays) {
-  if (weekendDays.length === 0 || weekendDays.length >= 7) return null;
+  if (!hasWeekendShare(weekendDays)) return null;
   let total = 0;
   for (const [day, dayMs] of trackedByDay) {
     if (weekendDays.includes(weekdayOf(day))) total += dayMs;
@@ -858,18 +859,23 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
 /**
  * The canonical marker-delimited block for a recognition + snapshot.
  *
- * `context.calendar` is the operation's calendar configuration (calendar.js);
- * the weekend comes from it.
+ * `context` is required:
+ * - `calendar`: the operation's calendar configuration (calendar.js). The
+ *   weekend and the private moment (weeks, months, change windows) come from it.
+ * - `now`: the operation's clock reading, in the private locale.
+ * - `eol`: the note's line ending (LF when absent).
  */
-function renderBlock(recognition, snapshot, settings, context = {}) {
+function renderBlock(recognition, snapshot, settings, context) {
+  const { calendar, now } = context;
   const eol = context.eol || '\n';
+  const { moment, weekendDays } = calendar;
   const days = (snapshot && snapshot.days) || {};
   const totals = periodTotals(days, recognition.days);
   const windows = matchingWindows({
     period: recognition.period,
     periodDays: recognition.days,
-    moment: context.moment,
-    now: context.now,
+    moment,
+    now,
   });
   const body = renderBody({
     period: recognition.period,
@@ -880,15 +886,15 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       days,
       windows,
       periodDays: recognition.days,
-      moment: context.moment,
-      now: context.now,
+      moment,
+      now,
     }),
     shareShift: periodShareShift({ days, totals, windows }),
-    weekendDays: context.calendar.weekendDays,
+    weekendDays,
     periodDays: recognition.days,
     settings,
-    moment: context.moment,
-    now: context.now,
+    moment,
+    now,
     eol,
   });
   return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;

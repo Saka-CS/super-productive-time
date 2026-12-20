@@ -7,6 +7,13 @@
 // next operation. Each period's switch, folder and filename format live here
 // (ADR-0009): no other plugin is read.
 
+const {
+  DEFAULT_WEEK_START,
+  DEFAULT_WEEKEND_DAYS,
+  normalizeWeekStart,
+  normalizeWeekendDays,
+} = require('./weekdays.js');
+
 /** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -38,21 +45,6 @@ function sectionDefaults() {
     byMonth: false,
     byWeekday: false,
   };
-}
-
-/** Saturday and Sunday: the weekend when the settings name none. */
-const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
-
-/**
- * The weekend from a stored value: weekday numbers 0 … 6, deduplicated and
- * sorted. Anything malformed means Saturday and Sunday.
- */
-function normalizeWeekendDays(value) {
-  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
-  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
-    return DEFAULT_WEEKEND_DAYS.slice();
-  }
-  return [...new Set(value)].sort((a, b) => a - b);
 }
 
 /** The filename format a fresh install fills in for each period. */
@@ -92,7 +84,7 @@ function createDefaultSettings() {
 
     // Weeks: the first day of the week, 0 = Sunday … 6 = Saturday. Week 1 of a
     // year is always the week containing 1 January (ADR-0009).
-    weekStart: 1,
+    weekStart: DEFAULT_WEEK_START,
     // The weekend, as weekday numbers (0 = Sunday … 6 = Saturday). Empty and
     // all seven are allowed; either leaves the weekend share out.
     weekendDays: DEFAULT_WEEKEND_DAYS.slice(),
@@ -154,9 +146,7 @@ function mergeSettings(stored = {}) {
   if (!Number.isInteger(merged.decimals) || merged.decimals < 0 || merged.decimals > 2) {
     merged.decimals = 2;
   }
-  if (!Number.isInteger(merged.weekStart) || merged.weekStart < 0 || merged.weekStart > 6) {
-    merged.weekStart = 1;
-  }
+  merged.weekStart = normalizeWeekStart(merged.weekStart);
   merged.weekendDays = normalizeWeekendDays(merged.weekendDays);
   if (!Number.isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;
@@ -170,6 +160,5 @@ module.exports = {
   PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
-  normalizeWeekendDays,
   sectionDefaults,
 };

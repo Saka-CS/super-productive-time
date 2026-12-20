@@ -176,9 +176,8 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
-    const renderContext = { moment: calendarConfig.moment, calendar: calendarConfig };
     const block = renderBlock(recognition, read.snapshot, settings, {
-      ...renderContext,
+      calendar: calendarConfig,
       now: calendarConfig.now(),
       eol: detectEol(content),
     });
@@ -205,7 +204,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
         refuseComplete: action === 'create',
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
-            ...renderContext,
+            calendar: calendarConfig,
             now: calendarConfig.now(),
             eol: detectEol(latestContent),
           }),

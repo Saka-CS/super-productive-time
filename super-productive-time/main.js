@@ -60,7 +60,7 @@ const {
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
-  backfillWarningText,
+  BACKFILL_WARNING,
 } = __require('./diagnosis.js');
 
 /** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
@@ -171,7 +171,7 @@ async function computePlan(env, { write, calendar = null }) {
     snapshot: null,
     trackedDays: 0,
     notice: null,
-    warning: backfillWarningText(),
+    warning: BACKFILL_WARNING,
   };
 
   try {
@@ -380,7 +380,6 @@ async function executeBackfill(env, selection) {
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
     const now = calendar.now();
-    const renderContext = { moment: calendar.moment, calendar };
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
@@ -411,7 +410,7 @@ async function executeBackfill(env, selection) {
 
           if (note.state === 'create') {
             const content = contentForCreate(recognition, snapshot, settings, {
-              ...renderContext,
+              calendar,
               now,
             });
             await ensureParentFolders(env, note.path);
@@ -437,7 +436,7 @@ async function executeBackfill(env, selection) {
           }
 
           const block = renderBlock(recognition, snapshot, settings, {
-            ...renderContext,
+            calendar,
             now: calendar.now(),
             eol: detectEol(content),
           });
@@ -459,7 +458,7 @@ async function executeBackfill(env, selection) {
               insertion,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
-                  ...renderContext,
+                  calendar,
                   now: calendar.now(),
                   eol: detectEol(latestContent),
                 }),
@@ -822,24 +821,8 @@ __define("calendar.js", function (module, exports, __require) {
 // settings tab takes effect on the next one.
 
 const { isPlainObject } = __require('./backups.js');
-const { PERIODS, normalizeWeekendDays } = __require('./settings.js');
-
-/**
- * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday). A
- * missing or malformed value means Saturday and Sunday.
- */
-function weekendDaysOf(settings) {
-  return normalizeWeekendDays(isPlainObject(settings) ? settings.weekendDays : undefined);
-}
-
-/** Monday: the week start when the settings name none (0 = Sunday … 6 = Saturday). */
-const DEFAULT_WEEK_START = 1;
-
-/** The first day of the week from the settings; anything malformed means Monday. */
-function weekStartOf(settings) {
-  const value = isPlainObject(settings) ? settings.weekStart : undefined;
-  return Number.isInteger(value) && value >= 0 && value <= 6 ? value : DEFAULT_WEEK_START;
-}
+const { PERIODS } = __require('./settings.js');
+const { normalizeWeekStart, normalizeWeekendDays } = __require('./weekdays.js');
 
 /**
  * Obsidian display languages whose moment locale has another name. Everything
@@ -927,12 +910,14 @@ function periodOf(raw) {
  * @returns {CalendarConfiguration}
  */
 function readCalendarConfiguration(env) {
-  const settings = env.settings();
-  const stored = isPlainObject(settings) && isPlainObject(settings.periods) ? settings.periods : {};
+  const raw = env.settings();
+  const settings = isPlainObject(raw) ? raw : {};
+  const stored = isPlainObject(settings.periods) ? settings.periods : {};
   const periods = {};
   for (const name of PERIODS) periods[name] = periodOf(stored[name]);
-  const weekStart = weekStartOf(settings);
-  return { periods, weekendDays: weekendDaysOf(settings), weekStart, ...privateDates(env, weekStart) };
+  const weekStart = normalizeWeekStart(settings.weekStart);
+  const weekendDays = normalizeWeekendDays(settings.weekendDays);
+  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
 }
 
 module.exports = {
@@ -1119,9 +1104,8 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
-    const renderContext = { moment: calendarConfig.moment, calendar: calendarConfig };
     const block = renderBlock(recognition, read.snapshot, settings, {
-      ...renderContext,
+      calendar: calendarConfig,
       now: calendarConfig.now(),
       eol: detectEol(content),
     });
@@ -1148,7 +1132,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
         refuseComplete: action === 'create',
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
-            ...renderContext,
+            calendar: calendarConfig,
             now: calendarConfig.now(),
             eol: detectEol(latestContent),
           }),
@@ -1617,10 +1601,6 @@ function noBackfillSnapshotText() {
   return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 
-function backfillWarningText() {
-  return BACKFILL_WARNING;
-}
-
 /**
  * The sentence a person sees when a single note is not recognised. The caller
  * adds the `Super Productive Time: ` prefix.
@@ -1711,7 +1691,7 @@ module.exports = {
   noRenderableActivitySkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
-  backfillWarningText,
+  BACKFILL_WARNING,
   BACKFILL_FAILED_RETRY,
 };
 });
@@ -2974,6 +2954,7 @@ __define("render.js", function (module, exports, __require) {
 const { dayTotalMs } = __require('./snapshot.js');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = __require('./backups.js');
 const { sectionDefaults } = __require('./settings.js');
+const { hasWeekendShare } = __require('./weekdays.js');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -3572,7 +3553,7 @@ function weekdayOf(dayKey) {
  * covers the whole week: a 0% or 100% line would say nothing.
  */
 function weekendMs(trackedByDay, weekendDays) {
-  if (weekendDays.length === 0 || weekendDays.length >= 7) return null;
+  if (!hasWeekendShare(weekendDays)) return null;
   let total = 0;
   for (const [day, dayMs] of trackedByDay) {
     if (weekendDays.includes(weekdayOf(day))) total += dayMs;
@@ -3823,18 +3804,23 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
 /**
  * The canonical marker-delimited block for a recognition + snapshot.
  *
- * `context.calendar` is the operation's calendar configuration (calendar.js);
- * the weekend comes from it.
+ * `context` is required:
+ * - `calendar`: the operation's calendar configuration (calendar.js). The
+ *   weekend and the private moment (weeks, months, change windows) come from it.
+ * - `now`: the operation's clock reading, in the private locale.
+ * - `eol`: the note's line ending (LF when absent).
  */
-function renderBlock(recognition, snapshot, settings, context = {}) {
+function renderBlock(recognition, snapshot, settings, context) {
+  const { calendar, now } = context;
   const eol = context.eol || '\n';
+  const { moment, weekendDays } = calendar;
   const days = (snapshot && snapshot.days) || {};
   const totals = periodTotals(days, recognition.days);
   const windows = matchingWindows({
     period: recognition.period,
     periodDays: recognition.days,
-    moment: context.moment,
-    now: context.now,
+    moment,
+    now,
   });
   const body = renderBody({
     period: recognition.period,
@@ -3845,15 +3831,15 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       days,
       windows,
       periodDays: recognition.days,
-      moment: context.moment,
-      now: context.now,
+      moment,
+      now,
     }),
     shareShift: periodShareShift({ days, totals, windows }),
-    weekendDays: context.calendar.weekendDays,
+    weekendDays,
     periodDays: recognition.days,
     settings,
-    moment: context.moment,
-    now: context.now,
+    moment,
+    now,
     eol,
   });
   return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
@@ -3983,6 +3969,13 @@ __define("settings.js", function (module, exports, __require) {
 // next operation. Each period's switch, folder and filename format live here
 // (ADR-0009): no other plugin is read.
 
+const {
+  DEFAULT_WEEK_START,
+  DEFAULT_WEEKEND_DAYS,
+  normalizeWeekStart,
+  normalizeWeekendDays,
+} = __require('./weekdays.js');
+
 /** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -4014,21 +4007,6 @@ function sectionDefaults() {
     byMonth: false,
     byWeekday: false,
   };
-}
-
-/** Saturday and Sunday: the weekend when the settings name none. */
-const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
-
-/**
- * The weekend from a stored value: weekday numbers 0 … 6, deduplicated and
- * sorted. Anything malformed means Saturday and Sunday.
- */
-function normalizeWeekendDays(value) {
-  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
-  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
-    return DEFAULT_WEEKEND_DAYS.slice();
-  }
-  return [...new Set(value)].sort((a, b) => a - b);
 }
 
 /** The filename format a fresh install fills in for each period. */
@@ -4068,7 +4046,7 @@ function createDefaultSettings() {
 
     // Weeks: the first day of the week, 0 = Sunday … 6 = Saturday. Week 1 of a
     // year is always the week containing 1 January (ADR-0009).
-    weekStart: 1,
+    weekStart: DEFAULT_WEEK_START,
     // The weekend, as weekday numbers (0 = Sunday … 6 = Saturday). Empty and
     // all seven are allowed; either leaves the weekend share out.
     weekendDays: DEFAULT_WEEKEND_DAYS.slice(),
@@ -4130,9 +4108,7 @@ function mergeSettings(stored = {}) {
   if (!Number.isInteger(merged.decimals) || merged.decimals < 0 || merged.decimals > 2) {
     merged.decimals = 2;
   }
-  if (!Number.isInteger(merged.weekStart) || merged.weekStart < 0 || merged.weekStart > 6) {
-    merged.weekStart = 1;
-  }
+  merged.weekStart = normalizeWeekStart(merged.weekStart);
   merged.weekendDays = normalizeWeekendDays(merged.weekendDays);
   if (!Number.isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;
@@ -4146,7 +4122,6 @@ module.exports = {
   PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
-  normalizeWeekendDays,
   sectionDefaults,
 };
 });
@@ -4447,6 +4422,62 @@ module.exports = {
 };
 });
 
+__define("weekdays.js", function (module, exports, __require) {
+'use strict';
+
+// Weekdays as the plugin stores them: JS/moment weekday numbers, 0 = Sunday …
+// 6 = Saturday. The week start and the weekend are both read through the two
+// normalisers here, so every reader agrees on what a malformed value means.
+
+/** English weekday names, indexed by weekday number. */
+const DAY_NAMES = Object.freeze([
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+]);
+
+/** Monday: the week start when the settings name none. */
+const DEFAULT_WEEK_START = 1;
+
+/** Saturday and Sunday: the weekend when the settings name none. */
+const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
+
+/** Whether `value` is a weekday number (an integer 0 … 6). */
+function isWeekday(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 6;
+}
+
+/** The week start from a stored value; anything malformed means Monday. */
+function normalizeWeekStart(value) {
+  return isWeekday(value) ? value : DEFAULT_WEEK_START;
+}
+
+/**
+ * The weekend from a stored value: weekday numbers, deduplicated and sorted.
+ * Anything malformed means Saturday and Sunday.
+ */
+function normalizeWeekendDays(value) {
+  if (!Array.isArray(value) || !value.every(isWeekday)) return DEFAULT_WEEKEND_DAYS.slice();
+  return [...new Set(value)].sort((a, b) => a - b);
+}
+
+/**
+ * Whether a weekend share can be shown: not while the weekend is empty or has
+ * all seven days.
+ */
+function hasWeekendShare(weekendDays) {
+  return weekendDays.length > 0 && weekendDays.length < 7;
+}
+
+module.exports = {
+  DAY_NAMES,
+  DEFAULT_WEEK_START,
+  DEFAULT_WEEKEND_DAYS,
+  isWeekday,
+  normalizeWeekStart,
+  normalizeWeekendDays,
+  hasWeekendShare,
+};
+});
+
 __define("weekend.js", function (module, exports, __require) {
 'use strict';
 
@@ -4459,10 +4490,7 @@ __define("weekend.js", function (module, exports, __require) {
 // helpers below; it decides nothing about order, joins or wording.
 
 const { readCalendarConfiguration } = __require('./calendar.js');
-
-const ENGLISH_DAY_NAMES = [
-  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
-];
+const { DAY_NAMES, hasWeekendShare } = __require('./weekdays.js');
 
 const NOTE = 'Notes show no weekend share while the weekend is empty or has all seven days.';
 
@@ -4479,7 +4507,7 @@ function describe(order, weekendDays) {
   let days;
   if (weekendDays.length === 0) days = 'No weekend days';
   else if (weekendDays.length >= 7) days = 'Every day';
-  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => ENGLISH_DAY_NAMES[day]));
+  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES[day]));
   return `${days}. Used for the weekend share.`;
 }
 
@@ -4519,8 +4547,8 @@ function weekendStrip(env) {
     };
   });
 
-  const empty = weekendDays.length === 0 || weekendDays.length >= 7;
-  return { cells, description: describe(order, weekendDays), note: empty ? NOTE : null };
+  const note = hasWeekendShare(weekendDays) ? null : NOTE;
+  return { cells, description: describe(order, weekendDays), note };
 }
 
 /** The weekend with `day` switched in or out, sorted. */

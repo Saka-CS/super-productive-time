@@ -418,10 +418,6 @@ function noBackfillSnapshotText() {
   return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 
-function backfillWarningText() {
-  return BACKFILL_WARNING;
-}
-
 /**
  * The sentence a person sees when a single note is not recognised. The caller
  * adds the `Super Productive Time: ` prefix.
@@ -512,6 +508,6 @@ module.exports = {
   noRenderableActivitySkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
-  backfillWarningText,
+  BACKFILL_WARNING,
   BACKFILL_FAILED_RETRY,
 };
