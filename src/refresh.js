@@ -12,6 +12,7 @@ const {
   normalizePath,
   basenameOf,
 } = require('./periods.js');
+const { readCalendarConfiguration } = require('./calendar.js');
 const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = require('./decorate.js');
 const {
@@ -49,11 +50,10 @@ function noPeriodOutcome(reason) {
   };
 }
 
-function configuredPeriods(env) {
-  const cpOptions = env.calendarPlus();
-  if (!cpOptions) return { reason: 'calendar-plus-missing', configured: [] };
+function configuredPeriods(env, calendar) {
+  if (!calendar.available) return { reason: 'calendar-plus-missing', configured: [] };
 
-  const { configured } = resolvePeriods(cpOptions, env.settings());
+  const { configured } = resolvePeriods(calendar, env.settings());
   if (configured.length === 0) return { reason: 'no-configured-period', configured: [] };
   return { reason: null, configured };
 }
@@ -92,7 +92,7 @@ async function todayPaths(env, configured) {
 }
 
 /** Every recognized periodic note under the configured period folders. */
-async function allPeriodPaths(env, configured) {
+async function allPeriodPaths(env, calendar, configured) {
   const folders = [...new Set(configured.map((entry) => entry.folder))];
   const found = new Set();
 
@@ -111,7 +111,7 @@ async function allPeriodPaths(env, configured) {
   const paths = [];
   for (const path of [...found].sort()) {
     try {
-      if (recognizeNote(env, path).recognized) paths.push(path);
+      if (recognizeNote(env, path, calendar).recognized) paths.push(path);
     } catch {
       // A path that cannot be recognized is left alone.
     }
@@ -164,7 +164,7 @@ function summary({ scope, read, total, results, written, skipped, failed }) {
   };
 }
 
-async function refreshPaths(env, paths, scope) {
+async function refreshPaths(env, calendar, paths, scope) {
   const prepared = await prepareSnapshot(env);
   const results = [];
   let written = 0;
@@ -173,7 +173,7 @@ async function refreshPaths(env, paths, scope) {
 
   for (const path of paths) {
     try {
-      const outcome = await decorateNote(env, path, 'refresh', prepared);
+      const outcome = await decorateNote(env, path, 'refresh', { prepared, calendar });
       // A period with nothing renderable is skipped, not failed: there was
       // simply nothing to write.
       const nothingToShow = outcome.reason === 'no-renderable-data';
@@ -223,7 +223,8 @@ async function refreshPaths(env, paths, scope) {
 
 /** Refreshes the existing notes of the five periods that contain today. */
 async function refreshToday(env) {
-  const { reason, configured } = configuredPeriods(env);
+  const calendar = readCalendarConfiguration(env);
+  const { reason, configured } = configuredPeriods(env, calendar);
   if (reason) return noPeriodOutcome(reason);
 
   let paths;
@@ -234,22 +235,23 @@ async function refreshToday(env) {
   }
   if (paths === null) return noPeriodOutcome('no-configured-period');
 
-  return refreshPaths(env, paths, ' for today');
+  return refreshPaths(env, calendar, paths, ' for today');
 }
 
 /** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
-  const { reason, configured } = configuredPeriods(env);
+  const calendar = readCalendarConfiguration(env);
+  const { reason, configured } = configuredPeriods(env, calendar);
   if (reason) return noPeriodOutcome(reason);
 
   let paths;
   try {
-    paths = await allPeriodPaths(env, configured);
+    paths = await allPeriodPaths(env, calendar, configured);
   } catch {
     paths = [];
   }
 
-  return refreshPaths(env, paths, '');
+  return refreshPaths(env, calendar, paths, '');
 }
 
 module.exports = {

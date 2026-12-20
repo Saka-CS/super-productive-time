@@ -30,8 +30,8 @@ __define("backfill.js", function (module, exports, __require) {
 
 // Backfill: writing history into periodic notes behind a warning.
 //
-// Planning is derived entirely from the live snapshot and the live Calendar
-// Plus configuration. It counts what would happen to every period key that
+// Planning is derived entirely from the live snapshot and the operation's
+// calendar configuration. It counts what would happen to every period key that
 // carries tracked hours and writes nothing but the refreshed derived snapshot
 // on desktop. Execution writes exactly the rows a person selected, never
 // rewriting a note that already has a complete hours block.
@@ -42,6 +42,7 @@ __define("backfill.js", function (module, exports, __require) {
 
 const { PERIODS } = __require('./settings.js');
 const periods = __require('./periods.js');
+const { readCalendarConfiguration } = __require('./calendar.js');
 const snapshotModule = __require('./snapshot.js');
 const { DAY_KEY, isPlainObject } = __require('./backups.js');
 const {
@@ -174,7 +175,7 @@ function notePath(folder, key) {
  * Planning never writes a periodic note, creates a folder or touches the
  * snapshot: cancelling leaves the vault byte-identical.
  */
-async function computePlan(env, { write }) {
+async function computePlan(env, { write, calendar = null }) {
   const plan = {
     rows: [],
     totals: emptyTotals(),
@@ -205,9 +206,10 @@ async function computePlan(env, { write }) {
       return plan;
     }
 
-    const cpOptions = env.calendarPlus();
+    // Execution passes the configuration it already built; a plan builds its own.
+    const calendarConfig = calendar || readCalendarConfiguration(env);
     const statusBySeries = new Map(
-      periods.periodStatus(env).map((entry) => [entry.series, entry]),
+      periods.periodStatus(env, calendarConfig).map((entry) => [entry.series, entry]),
     );
 
     for (const period of PERIODS) {
@@ -215,14 +217,9 @@ async function computePlan(env, { write }) {
       if (days.length === 0) continue;
 
       const status = statusBySeries.get(period);
-      const options = cpOptions && cpOptions[period];
-      const hasOptions = Boolean(options && typeof options === 'object');
+      const options = calendarConfig.series[period];
       const configured = Boolean(
-        status &&
-          status.configured &&
-          hasOptions &&
-          typeof options.format === 'string' &&
-          options.format.trim().length > 0,
+        status && status.configured && options && options.format.trim().length > 0,
       );
 
       const row = {
@@ -249,8 +246,7 @@ async function computePlan(env, { write }) {
         continue;
       }
 
-      const template = typeof options.template === 'string' ? options.template : '';
-      row.templateConfigured = template.trim() !== '';
+      row.templateConfigured = options.template.trim() !== '';
       row.createMode = row.templateConfigured ? 'template' : 'block-only';
 
       const groups = groupByKey(env.moment, days, options.format);
@@ -510,7 +506,10 @@ async function executeBackfill(env, selection) {
   }
 
   try {
-    const plan = await computePlan(env, { write: true });
+    // One calendar configuration for the whole backfill: plan, recognition
+    // and every render share it.
+    const calendar = readCalendarConfiguration(env);
+    const plan = await computePlan(env, { write: true, calendar });
     result.snapshot = plan.snapshot;
     const read = await snapshotModule.readSnapshot(env);
     if (!read.snapshot) {
@@ -521,17 +520,14 @@ async function executeBackfill(env, selection) {
     const snapshot = read.snapshot;
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
-    const cpOptions = env.calendarPlus();
     const now = env.now();
-    // One render context for the whole backfill: the live Calendar Plus
-    // options read above, never re-read per note.
-    const renderContext = { moment: env.moment, calendarPlus: cpOptions };
+    const renderContext = { moment: env.moment, calendar };
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
 
-      const options = cpOptions && cpOptions[row.period];
-      if (!options || typeof options.format !== 'string' || !options.format) continue;
+      const options = calendar.series[row.period];
+      if (!options || !options.format) continue;
 
       const mode = selected.get(row.period) || row.createMode;
       const periodResult = {
@@ -552,7 +548,7 @@ async function executeBackfill(env, selection) {
         }
 
         try {
-          const recognition = periods.recognizeNote(env, note.path);
+          const recognition = periods.recognizeNote(env, note.path, calendar);
           if (!recognition.recognized) {
             periodResult.failed += 1;
             result.failed += 1;
@@ -974,6 +970,82 @@ module.exports = {
 };
 });
 
+__define("calendar.js", function (module, exports, __require) {
+'use strict';
+
+// The calendar configuration: every period's switch, folder, format and
+// template, plus the weekend days.
+//
+// `readCalendarConfiguration` is the only place that reads where this
+// configuration comes from. Every operation (recognition, status, refresh,
+// rendering, backfill) builds it once at its start and hands the same object
+// down; nothing caches it across operations, so a change takes effect on the
+// next one.
+
+const { isPlainObject } = __require('./backups.js');
+
+/** Every note series, in the order recognition and status list them. */
+const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+
+// Calendar Plus's own default when `weekendDays` is missing or malformed.
+const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
+
+/**
+ * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday). A
+ * missing or malformed value means the default.
+ */
+function weekendDaysOf(source) {
+  const value = isPlainObject(source) ? source.weekendDays : undefined;
+  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
+  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
+    return DEFAULT_WEEKEND_DAYS.slice();
+  }
+  return [...new Set(value)];
+}
+
+/** One series' configuration, or null when the source does not describe it. */
+function seriesOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    enabled: raw.enabled === true,
+    folder: typeof raw.folder === 'string' ? raw.folder : '',
+    format: typeof raw.format === 'string' ? raw.format : '',
+    template: typeof raw.template === 'string' ? raw.template : '',
+  };
+}
+
+/**
+ * @typedef {Object} CalendarConfiguration
+ * @property {boolean} available  whether a configuration source exists at all
+ * @property {Record<string, {enabled: boolean, folder: string, format: string,
+ *   template: string}|null>} series  per series, null when not described
+ * @property {number[]} weekendDays  0 = Sunday … 6 = Saturday
+ */
+
+/**
+ * Builds the calendar configuration for one operation from the environment.
+ * Today the source is the live Calendar Plus options.
+ *
+ * @returns {CalendarConfiguration}
+ */
+function readCalendarConfiguration(env) {
+  const source = env.calendarPlus();
+  const available = Boolean(source && typeof source === 'object');
+  const series = {};
+  for (const name of SERIES) series[name] = available ? seriesOf(source[name]) : null;
+  return {
+    available,
+    series,
+    weekendDays: weekendDaysOf(available ? source : null),
+  };
+}
+
+module.exports = {
+  SERIES,
+  readCalendarConfiguration,
+};
+});
+
 __define("decorate.js", function (module, exports, __require) {
 'use strict';
 
@@ -983,6 +1055,7 @@ __define("decorate.js", function (module, exports, __require) {
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = __require('./periods.js');
+const { readCalendarConfiguration } = __require('./calendar.js');
 const {
   RETRY_REPORT,
   recognitionText,
@@ -1071,15 +1144,19 @@ function notFoundNotice() {
 
 /**
  * @param {'create'|'refresh'} action
- * @param {{read: object, capability: object|null, build: object|null}|null} prepared
- *   A bulk operation builds and reads the snapshot once, then passes the same
- *   result here so every note renders from one snapshot instead of one backup
- *   per note.
+ * @param {Object} [shared]  what a bulk operation already built once
+ * @param {{read: object, capability: object|null, build: object|null}|null} [shared.prepared]
+ *   The snapshot, built and read once so every note renders from one snapshot
+ *   instead of one backup per note.
+ * @param {object} [shared.calendar]  the operation's calendar configuration;
+ *   a single-note operation builds its own.
  */
-async function decorateNote(env, path, action, prepared = null) {
+async function decorateNote(env, path, action, { prepared = null, calendar = null } = {}) {
   const outcome = emptyOutcome(action);
 
   try {
+    const calendarConfig = calendar || readCalendarConfiguration(env);
+
     const content = await env.vault.read(path);
     if (typeof content !== 'string') {
       outcome.reason = 'note-not-found';
@@ -1106,7 +1183,7 @@ async function decorateNote(env, path, action, prepared = null) {
       return outcome;
     }
 
-    const recognition = recognizeNote(env, path);
+    const recognition = recognizeNote(env, path, calendarConfig);
     if (!recognition.recognized) {
       outcome.reason = recognition.reason;
       if (action === 'refresh') {
@@ -1148,8 +1225,7 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
-    // Read the live Calendar Plus options once for this note's renders.
-    const renderContext = { moment: env.moment, calendarPlus: env.calendarPlus() };
+    const renderContext = { moment: env.moment, calendar: calendarConfig };
     const block = renderBlock(recognition, read.snapshot, settings, {
       ...renderContext,
       now: env.now(),
@@ -2193,7 +2269,8 @@ __define("engine.js", function (module, exports, __require) {
  *   Live `app.plugins.plugins['calendar-plus'].options`, or null when the
  *   plugin is absent/disabled. Period objects are
  *   `{ enabled, format, folder, template }` for `daily`, `weekly`, `monthly`,
- *   `quarterly`, `yearly` and `secondDaily`.
+ *   `quarterly`, `yearly` and `secondDaily`. Only `readCalendarConfiguration`
+ *   (calendar.js) calls this, once per operation.
  *
  * @property {() => object} settings
  *   The plugin's own settings (see settings.js). Read live on every operation.
@@ -2444,9 +2521,9 @@ __define("periods.js", function (module, exports, __require) {
 
 // Period recognition.
 //
-// Calendar Plus owns the period configuration. Nothing here caches it: the
-// engine asks `env.calendarPlus()` for the live options on every call and
-// `env.settings()` for the plugin's own per-period switches.
+// Every function here receives the calendar configuration (calendar.js) the
+// current operation built; nothing reads its source directly or caches it.
+// `env.settings()` supplies the plugin's own per-period switches.
 //
 // A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
@@ -2456,8 +2533,7 @@ __define("periods.js", function (module, exports, __require) {
 const { PERIODS, periodSettings } = __require('./settings.js');
 const { causeHint, describeReason } = __require('./diagnosis.js');
 const { formatDayKey } = __require('./backups.js');
-
-const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+const { SERIES, readCalendarConfiguration } = __require('./calendar.js');
 
 const UNIT_BY_SERIES = {
   daily: 'day',
@@ -2551,27 +2627,25 @@ function parsePeriodKey(moment, key, series, format) {
 }
 
 /**
- * Resolves the live Calendar Plus configuration into the periods this plugin
- * may decorate. Returns both the usable periods and why the others are not.
+ * Resolves the calendar configuration into the periods this plugin may
+ * decorate. Returns both the usable periods and why the others are not.
  */
-function resolvePeriods(cpOptions, settings) {
+function resolvePeriods(calendar, settings) {
   const configured = [];
   const unconfigured = [];
-  if (!cpOptions || typeof cpOptions !== 'object') {
-    return { configured, unconfigured };
-  }
+  if (!calendar.available) return { configured, unconfigured };
 
-  const dailyFolder = normalizeFolder((cpOptions.daily || {}).folder);
+  const dailyFolder = normalizeFolder((calendar.series.daily || {}).folder);
 
   for (const series of SERIES) {
-    const raw = cpOptions[series];
+    const raw = calendar.series[series];
     const period = periodOfSeries(series);
-    const format = raw && typeof raw.format === 'string' ? raw.format : '';
+    const format = raw ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
-    const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled === true) };
+    const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled) };
 
     let reason = null;
-    if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
+    if (!raw || !raw.enabled) reason = 'disabled-in-calendar-plus';
     else if (!folder) reason = 'empty-folder';
     else if (series === 'secondDaily' && folder === dailyFolder) {
       reason = 'same-folder-as-daily';
@@ -2589,13 +2663,13 @@ function resolvePeriods(cpOptions, settings) {
 }
 
 /**
- * Every series Calendar Plus knows about, in series order, with its configured
- * state. Type inference needs the series that are *not* usable too: a note may
- * match the Daily format while the Daily folder is missing.
+ * Every configured series, in series order, with its configured state. Type
+ * inference needs the series that are *not* usable too: a note may match the
+ * Daily format while the Daily folder is missing.
  */
-function seriesEntries(cpOptions, settings) {
-  if (!cpOptions || typeof cpOptions !== 'object') return [];
-  const { configured, unconfigured } = resolvePeriods(cpOptions, settings);
+function seriesEntries(calendar, settings) {
+  if (!calendar.available) return [];
+  const { configured, unconfigured } = resolvePeriods(calendar, settings);
   const bySeries = new Map();
   for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
   for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
@@ -2610,15 +2684,14 @@ function matchesFormat(moment, entry, key) {
 }
 
 /**
- * Matches a note's basename against every Calendar Plus series' filename
- * format, using the same effective-format and weekly-format rules recognition
+ * Matches a note's basename against every series' filename format, using the same effective-format and weekly-format rules recognition
  * uses. `secondDaily` collapses into the `daily` period kind.
  *
  * @returns {{key: string, matches: object[], kinds: string[]}}
  */
-function inferFromFormat(env, cpOptions, path) {
+function inferFromFormat(env, calendar, path) {
   const key = basenameOf(path).replace(/\.md$/i, '');
-  const matches = seriesEntries(cpOptions, env.settings()).filter((entry) =>
+  const matches = seriesEntries(calendar, env.settings()).filter((entry) =>
     matchesFormat(env.moment, entry, key),
   );
   const kinds = [];
@@ -2632,8 +2705,8 @@ function inferFromFormat(env, cpOptions, path) {
  * The one period kind a note's filename format identifies, with the series to
  * blame. Zero or several matching kinds are ambiguous and return null.
  */
-function singleInferredSeries(env, cpOptions, path) {
-  const inferred = inferFromFormat(env, cpOptions, path);
+function singleInferredSeries(env, calendar, path) {
+  const inferred = inferFromFormat(env, calendar, path);
   if (inferred.kinds.length !== 1) return null;
 
   const kind = inferred.kinds[0];
@@ -2648,8 +2721,8 @@ function singleInferredSeries(env, cpOptions, path) {
  * The chosen series is the first enabled one in series order, so a second daily
  * series never masks a working daily series.
  */
-function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
-  const match = singleInferredSeries(env, cpOptions, path);
+function noConfiguredPeriodDiagnostics(env, calendar, path) {
+  const match = singleInferredSeries(env, calendar, path);
   if (!match) return null;
 
   const { kind, chosen } = match;
@@ -2662,8 +2735,8 @@ function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
 }
 
 /** Diagnosis for a note outside every configured folder, when unambiguous. */
-function outsideFolderDiagnostics(env, cpOptions, path) {
-  const match = singleInferredSeries(env, cpOptions, path);
+function outsideFolderDiagnostics(env, calendar, path) {
+  const match = singleInferredSeries(env, calendar, path);
   if (!match) return null;
   return { period: match.kind, series: match.chosen.series };
 }
@@ -2696,9 +2769,9 @@ function withReasonText(entry) {
   return { ...row, reasonText: causeHint({ cause, hint }) };
 }
 
-function periodStatus(env) {
-  const cpOptions = env.calendarPlus();
-  if (!cpOptions) {
+/** `calendar` is the operation's configuration; a lone status read builds its own. */
+function periodStatus(env, calendar = readCalendarConfiguration(env)) {
+  if (!calendar.available) {
     return SERIES.map((series) =>
       withReasonText({
         series,
@@ -2709,7 +2782,7 @@ function periodStatus(env) {
     );
   }
 
-  const { configured, unconfigured } = resolvePeriods(cpOptions, env.settings());
+  const { configured, unconfigured } = resolvePeriods(calendar, env.settings());
   const bySeries = new Map();
   for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
   for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
@@ -2741,11 +2814,11 @@ function rangeDays(parsed, unit) {
 /**
  * Recognises `path` as a periodic note. The result carries the seven (or
  * month/year) day keys, because every later operation aggregates by day.
+ * `calendar` is the operation's configuration; a lone recognition builds its own.
  */
-function recognizeNote(env, path) {
+function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
   const normalized = normalizePath(path);
-  const cpOptions = env.calendarPlus();
-  if (!cpOptions) {
+  if (!calendar.available) {
     return { recognized: false, reason: 'calendar-plus-missing' };
   }
 
@@ -2753,9 +2826,9 @@ function recognizeNote(env, path) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  const { configured } = resolvePeriods(cpOptions, env.settings());
+  const { configured } = resolvePeriods(calendar, env.settings());
   if (configured.length === 0) {
-    const diagnostics = noConfiguredPeriodDiagnostics(env, cpOptions, normalized);
+    const diagnostics = noConfiguredPeriodDiagnostics(env, calendar, normalized);
     return {
       recognized: false,
       reason: 'no-configured-period',
@@ -2769,7 +2842,7 @@ function recognizeNote(env, path) {
     .sort((a, b) => b.folder.length - a.folder.length || SERIES.indexOf(a.series) - SERIES.indexOf(b.series));
 
   if (candidates.length === 0) {
-    const diagnostics = outsideFolderDiagnostics(env, cpOptions, normalized);
+    const diagnostics = outsideFolderDiagnostics(env, calendar, normalized);
     return {
       recognized: false,
       reason: 'not-in-period-folder',
@@ -2866,6 +2939,7 @@ const {
   normalizePath,
   basenameOf,
 } = __require('./periods.js');
+const { readCalendarConfiguration } = __require('./calendar.js');
 const { prepareSnapshot, formatAge, snapshotInfo } = __require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = __require('./decorate.js');
 const {
@@ -2903,11 +2977,10 @@ function noPeriodOutcome(reason) {
   };
 }
 
-function configuredPeriods(env) {
-  const cpOptions = env.calendarPlus();
-  if (!cpOptions) return { reason: 'calendar-plus-missing', configured: [] };
+function configuredPeriods(env, calendar) {
+  if (!calendar.available) return { reason: 'calendar-plus-missing', configured: [] };
 
-  const { configured } = resolvePeriods(cpOptions, env.settings());
+  const { configured } = resolvePeriods(calendar, env.settings());
   if (configured.length === 0) return { reason: 'no-configured-period', configured: [] };
   return { reason: null, configured };
 }
@@ -2946,7 +3019,7 @@ async function todayPaths(env, configured) {
 }
 
 /** Every recognized periodic note under the configured period folders. */
-async function allPeriodPaths(env, configured) {
+async function allPeriodPaths(env, calendar, configured) {
   const folders = [...new Set(configured.map((entry) => entry.folder))];
   const found = new Set();
 
@@ -2965,7 +3038,7 @@ async function allPeriodPaths(env, configured) {
   const paths = [];
   for (const path of [...found].sort()) {
     try {
-      if (recognizeNote(env, path).recognized) paths.push(path);
+      if (recognizeNote(env, path, calendar).recognized) paths.push(path);
     } catch {
       // A path that cannot be recognized is left alone.
     }
@@ -3018,7 +3091,7 @@ function summary({ scope, read, total, results, written, skipped, failed }) {
   };
 }
 
-async function refreshPaths(env, paths, scope) {
+async function refreshPaths(env, calendar, paths, scope) {
   const prepared = await prepareSnapshot(env);
   const results = [];
   let written = 0;
@@ -3027,7 +3100,7 @@ async function refreshPaths(env, paths, scope) {
 
   for (const path of paths) {
     try {
-      const outcome = await decorateNote(env, path, 'refresh', prepared);
+      const outcome = await decorateNote(env, path, 'refresh', { prepared, calendar });
       // A period with nothing renderable is skipped, not failed: there was
       // simply nothing to write.
       const nothingToShow = outcome.reason === 'no-renderable-data';
@@ -3077,7 +3150,8 @@ async function refreshPaths(env, paths, scope) {
 
 /** Refreshes the existing notes of the five periods that contain today. */
 async function refreshToday(env) {
-  const { reason, configured } = configuredPeriods(env);
+  const calendar = readCalendarConfiguration(env);
+  const { reason, configured } = configuredPeriods(env, calendar);
   if (reason) return noPeriodOutcome(reason);
 
   let paths;
@@ -3088,22 +3162,23 @@ async function refreshToday(env) {
   }
   if (paths === null) return noPeriodOutcome('no-configured-period');
 
-  return refreshPaths(env, paths, ' for today');
+  return refreshPaths(env, calendar, paths, ' for today');
 }
 
 /** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
-  const { reason, configured } = configuredPeriods(env);
+  const calendar = readCalendarConfiguration(env);
+  const { reason, configured } = configuredPeriods(env, calendar);
   if (reason) return noPeriodOutcome(reason);
 
   let paths;
   try {
-    paths = await allPeriodPaths(env, configured);
+    paths = await allPeriodPaths(env, calendar, configured);
   } catch {
     paths = [];
   }
 
-  return refreshPaths(env, paths, '');
+  return refreshPaths(env, calendar, paths, '');
 }
 
 module.exports = {
@@ -3712,24 +3787,6 @@ function formatChange(change, decimals) {
   return `**${parts.join(' ')}**`;
 }
 
-// Calendar Plus's own default when `weekendDays` is missing or malformed.
-const DEFAULT_WEEKEND_DAYS = [0, 6];
-
-/**
- * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday), read
- * from the live Calendar Plus options (ADR-0001). A missing or malformed value
- * means Calendar Plus's default. `shadeWeekendColumns` is a display preference
- * and is ignored.
- */
-function weekendDaysOf(cpOptions) {
-  const value = isPlainObject(cpOptions) ? cpOptions.weekendDays : undefined;
-  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
-  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
-    return DEFAULT_WEEKEND_DAYS.slice();
-  }
-  return [...new Set(value)];
-}
-
 /** The weekday (0 = Sunday) of a `YYYY-MM-DD` day key, independent of locale and week start. */
 function weekdayOf(dayKey) {
   const [year, month, day] = dayKey.split('-').map(Number);
@@ -3992,8 +4049,8 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
 /**
  * The canonical marker-delimited block for a recognition + snapshot.
  *
- * `context.calendarPlus` is the live Calendar Plus options, read by the caller
- * on every operation; the weekend comes from it and is never cached.
+ * `context.calendar` is the operation's calendar configuration (calendar.js);
+ * the weekend comes from it.
  */
 function renderBlock(recognition, snapshot, settings, context = {}) {
   const eol = context.eol || '\n';
@@ -4018,7 +4075,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       now: context.now,
     }),
     shareShift: periodShareShift({ days, totals, windows }),
-    weekendDays: weekendDaysOf(context.calendarPlus),
+    weekendDays: context.calendar.weekendDays,
     periodDays: recognition.days,
     settings,
     moment: context.moment,
