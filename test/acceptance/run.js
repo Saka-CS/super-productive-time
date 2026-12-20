@@ -611,7 +611,7 @@ async function scenarioC(runRoot) {
     await waitFor(() => ctx.harness.app.__modals.length > 0, 'the backfill modal');
     modal = ctx.harness.app.__modals[ctx.harness.app.__modals.length - 1];
     assert.equal(modal.opened, true);
-    assert.equal(modal.contentEl.children[0].text, 'Creates 11 notes, modifies 3 notes');
+    assert.equal(modal.contentEl.children[1].text, 'Creates 11 notes, modifies 3 notes');
 
     const dailyRow = settingNamed(modal.contentEl, 'Daily');
     assert.equal(dailyRow.desc, 'Creates 5 notes, modifies 1 note');
@@ -619,8 +619,22 @@ async function scenarioC(runRoot) {
     assert.equal(weeklyRow.desc, 'Creates 2 notes, modifies 0 notes, skips 1 note');
   });
 
+  await check('the Backfill modal advises a vault backup and offers no template choice', () => {
+    assert.equal(
+      modal.contentEl.children[0].text,
+      'Backfill creates and changes periodic notes in bulk. Back up your vault before you run it.',
+    );
+    for (const setting of modal.contentEl.settings) {
+      assert.deepEqual(
+        setting.components.filter((component) => component.kind === 'dropdown'),
+        [],
+        `${setting.name || 'footer'} has no dropdown`,
+      );
+    }
+  });
+
   await check('the summary follows the toggles, down to zero with every row off', async () => {
-    const summary = modal.contentEl.children[0];
+    const summary = modal.contentEl.children[1];
     const labels = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'];
     const off = [
       'Creates 6 notes, modifies 2 notes',
@@ -649,7 +663,7 @@ async function scenarioC(runRoot) {
       const row = settingNamed(modal.contentEl, label);
       await toggleOf(row).change(false);
     }
-    assert.equal(modal.contentEl.children[0].text, 'Creates 6 notes, modifies 2 notes');
+    assert.equal(modal.contentEl.children[1].text, 'Creates 6 notes, modifies 2 notes');
 
     const footer = modal.contentEl.settings[modal.contentEl.settings.length - 1];
     ctx.clearNotices();
@@ -663,15 +677,13 @@ async function scenarioC(runRoot) {
     facts.scenarioC.executed = { created: 6, modified: 2, skipped: 0 };
   });
 
-  await check('a template-created note has its date tokens resolved', () => {
+  await check('a created note contains only the block, though a template file exists', () => {
+    assert.ok(ctx.exists(fixture.TEMPLATES.daily), 'the vault holds a daily template');
     const text = ctx.read(ctx_path('daily', '2026-12-14'));
-    assert.match(text, /^---\ndate: 2026-12-14\n/);
-    assert.ok(text.includes('Morning pages'), 'journal scaffolding from the template is kept');
-    assert.ok(!text.includes('{{'), 'no template token survives');
-    assert.equal(parts(text).inside, `\n${expected.daily.body}\n`);
+    assert.equal(text, `${blockOf(expected.daily.body)}\n`);
   });
 
-  await check('a block-only note contains only the block', () => {
+  await check('a created monthly note contains only the block', () => {
     const text = ctx.read(ctx_path('monthly', '2027-01'));
     assert.equal(text, `${blockOf(expected.monthlyJanuary2027.body)}\n`);
   });
@@ -696,8 +708,8 @@ async function scenarioC(runRoot) {
     const before = treeHash(ctx.vaultRoot, folders);
     ctx.clearNotices();
     const result = await ctx.plugin.engine.executeBackfill([
-      { period: 'daily', createMode: 'template' },
-      { period: 'monthly', createMode: 'block-only' },
+      'daily',
+      'monthly',
     ]);
     assert.equal(
       result.notice,
@@ -713,7 +725,7 @@ async function scenarioC(runRoot) {
 
     const rest = plan.rows
       .filter((row) => row.configured)
-      .map((row) => ({ period: row.period, createMode: row.createMode }));
+      .map((row) => row.period);
     ctx.clearNotices();
     const filled = await ctx.plugin.engine.executeBackfill(rest);
     assert.equal(
@@ -750,7 +762,7 @@ async function scenarioD(runRoot) {
     const plan = await ctx.plugin.engine.planBackfill();
     const selection = plan.rows
       .filter((row) => row.configured)
-      .map((row) => ({ period: row.period, createMode: row.createMode }));
+      .map((row) => row.period);
     const result = await ctx.plugin.engine.executeBackfill(selection);
     assert.equal(result.created, 15);
     assert.equal(ctx.mdFiles().filter((file) => PERIODS.some((p) => file.startsWith(`${FOLDER[p]}/`))).length, 15);
@@ -1838,7 +1850,7 @@ async function scenarioK(runRoot) {
       throw new Error('unexpected');
     };
     ctx.clearNotices();
-    await ctx.plugin.runBackfill([{ period: 'daily', createMode: 'template' }]);
+    await ctx.plugin.runBackfill(['daily']);
     ctx.plugin.engine.executeBackfill = original;
     assert.deepEqual(ctx.notes(), [
       'Super Productive Time: the backfill could not be completed. Try again; if this keeps ' +
@@ -2251,7 +2263,7 @@ async function scenarioM(runRoot) {
   });
 
   await check('executing the widened daily backfill writes the activity-only notes', async () => {
-    const result = await fill.plugin.engine.executeBackfill([{ period: 'daily', createMode: 'block-only' }]);
+    const result = await fill.plugin.engine.executeBackfill(['daily']);
     assert.equal(result.created, expected.activity.backfillDailyActivityOn.daily);
     assert.equal(fill.read(fill.periodPath('daily', '2026-12-11')), `${blockOf(blocks.dailyDoneOnly.body)}\n`);
     assert.equal(fill.read(fill.periodPath('daily', '2026-12-12')), `${blockOf(blocks.dailyFocusOnly.body)}\n`);

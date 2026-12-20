@@ -200,7 +200,7 @@ test('execution writes only eligible keys, rendering the activity they were plan
 
   const plan = await engine.planBackfill();
   const result = await engine.executeBackfill(
-    plan.rows.map((row) => ({ period: row.period, createMode: 'block-only' })),
+    plan.rows.map((row) => row.period),
   );
 
   assert.equal(result.created, 1);
@@ -234,7 +234,7 @@ test('execution never creates a note for a key that stopped being renderable', a
   assert.deepEqual(keysByPeriod(plan), { weekly: ['2026-W51'] });
 
   settings.periods.weekly.sections.focusSessions = false;
-  const result = await engine.executeBackfill([{ period: 'weekly', createMode: 'block-only' }]);
+  const result = await engine.executeBackfill(['weekly']);
 
   assert.equal(result.created, 0);
   assert.equal(result.failed, 0);

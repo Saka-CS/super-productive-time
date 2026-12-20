@@ -683,9 +683,9 @@ test('backfill planning skips ambiguous and malformed notes with dedicated reaso
   assert.equal(byPeriod.get('yearly').notes[0].reason, 'unclosed-frontmatter');
 
   const result = await engine.executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
-    { period: 'weekly', createMode: 'block-only' },
-    { period: 'yearly', createMode: 'block-only' },
+    'daily',
+    'weekly',
+    'yearly',
   ]);
 
   assert.equal(result.created, 0);
@@ -708,7 +708,7 @@ test('backfill still modifies an existing markerless note', async () => {
   });
 
   const result = await createEngine(env).executeBackfill([
-    { period: 'weekly', createMode: 'block-only' },
+    'weekly',
   ]);
 
   assert.equal(result.modified, 1);

@@ -236,7 +236,7 @@ test('backfill modifies an existing note through the atomic operation', async ()
   const harness = makeBackfillEnv('# Friday\n');
 
   const result = await harness.engine.executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
+    'daily',
   ]);
 
   assert.equal(result.modified, 1);
@@ -252,7 +252,7 @@ test('backfill skips an existing note that becomes ambiguous during the write', 
   });
 
   const result = await harness.engine.executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
+    'daily',
   ]);
 
   assert.equal(result.modified, 0);
@@ -269,7 +269,7 @@ test('backfill skips an existing note that vanishes during the write', async () 
   });
 
   const result = await harness.engine.executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
+    'daily',
   ]);
 
   assert.equal(result.modified, 0);
@@ -297,7 +297,7 @@ test('new-note creation and the snapshot keep the ordinary write path', async ()
   });
 
   const result = await createEngine(harness.env).executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
+    'daily',
   ]);
 
   assert.equal(result.created, 1);
@@ -314,7 +314,7 @@ test('backfill skips an existing note that becomes already current during the wr
   });
 
   const result = await harness.engine.executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
+    'daily',
   ]);
 
   assert.equal(result.modified, 0);

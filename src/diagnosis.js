@@ -392,6 +392,13 @@ const NO_BACKFILL_SNAPSHOT = {
     'then try again.',
 };
 
+/**
+ * The backfill modal's warning. Backfill creates and changes notes in bulk, so
+ * the person is told to back up their vault before confirming.
+ */
+const BACKFILL_WARNING =
+  'Backfill creates and changes periodic notes in bulk. Back up your vault before you run it.';
+
 /** Appended to a backfill result that kept some notes unwritten. */
 const BACKFILL_FAILED_RETRY = ' Run the backfill again to retry failed notes.';
 
@@ -428,6 +435,10 @@ function nothingSelectedText() {
 
 function noBackfillSnapshotText() {
   return causeHint(NO_BACKFILL_SNAPSHOT);
+}
+
+function backfillWarningText() {
+  return BACKFILL_WARNING;
 }
 
 /**
@@ -531,5 +542,6 @@ module.exports = {
   noRenderableActivitySkippedClause,
   nothingSelectedText,
   noBackfillSnapshotText,
+  backfillWarningText,
   BACKFILL_FAILED_RETRY,
 };

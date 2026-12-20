@@ -294,7 +294,7 @@ test('backfill plans and creates no note for created-only days', async () => {
   assert.deepEqual(plan.rows, []);
   assert.deepEqual(plan.totals, { create: 0, modify: 0, skip: 0 });
 
-  const result = await engine.executeBackfill([{ period: 'weekly', createMode: 'block-only' }]);
+  const result = await engine.executeBackfill(['weekly']);
   assert.equal(result.created, 0);
   assert.deepEqual(writes, []);
 });

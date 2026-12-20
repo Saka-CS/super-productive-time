@@ -678,7 +678,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the
- * confirmation; every count, token and write belongs to the engine.
+ * confirmation; every count, sentence and write belongs to the engine.
  */
 class BackfillModal extends Modal {
   constructor(app, plan, onConfirm) {
@@ -692,19 +692,18 @@ class BackfillModal extends Modal {
     const { contentEl, titleEl } = this;
     titleEl.setText('Backfill tracked hours');
 
+    if (this.plan.warning) contentEl.createEl('p', { text: this.plan.warning });
+
     const summary = contentEl.createEl('p', { text: this.plan.summary });
     const refreshSummary = () =>
       summary.setText(selectionSummary(this.plan, this.selectedPeriods()));
 
     const selectedByDefault = new Set(defaultSelection(this.plan));
     for (const row of this.plan.rows) {
-      const state = {
-        checked: selectedByDefault.has(row.period),
-        createMode: row.createMode || 'block-only',
-      };
+      const state = { checked: selectedByDefault.has(row.period) };
       this.rows.set(row.period, state);
 
-      const setting = new Setting(contentEl)
+      new Setting(contentEl)
         .setName(row.label)
         .setDesc(this.rowText(row))
         .addToggle((toggle) =>
@@ -716,18 +715,6 @@ class BackfillModal extends Modal {
               refreshSummary();
             }),
         );
-
-      if (row.configured) {
-        setting.addDropdown((dropdown) =>
-          dropdown
-            .addOption('template', 'from template')
-            .addOption('block-only', 'block only')
-            .setValue(state.createMode)
-            .onChange((value) => {
-              state.createMode = value === 'template' ? 'template' : 'block-only';
-            }),
-        );
-      }
     }
 
     new Setting(contentEl)
@@ -736,10 +723,7 @@ class BackfillModal extends Modal {
           .setButtonText('Backfill')
           .setCta()
           .onClick(() => {
-            const selection = this.selectedPeriods().map((period) => ({
-              period,
-              createMode: this.rows.get(period).createMode,
-            }));
+            const selection = this.selectedPeriods();
             this.close();
             this.onConfirm(selection);
           }),

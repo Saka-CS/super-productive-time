@@ -123,10 +123,10 @@ those notes individually for details.`
 
 ### Backfill tracked hours
 
-Opens a warning-first dialog listing every period that has tracked hours, with a
-checkbox, the number of notes it would create, the number it would modify, and a
-per-row choice of **from template** or **block only** for notes it creates. The
-summary states the totals before anything happens, e.g. `Creates 11 notes, modifies 3
+Opens a warning-first dialog that advises backing up your vault first and lists
+every period that has tracked hours, with a checkbox, the number of notes it would
+create and the number it would modify. Notes it creates contain only the hours
+block. The summary states the totals before anything happens, e.g. `Creates 11 notes, modifies 3
 notes`. A period that cannot be decorated appears disabled with its cause, its fix and
 `Nothing will be written.` Nothing is written until you confirm, and the dialog can
 write a subset of the periods. See [Backfill](#backfill) below. This is the only
@@ -368,8 +368,10 @@ It is pretty-printed JSON with a fixed key order and a trailing newline:
 
 The backfill writes history. It never does so silently:
 
-- It opens a dialog stating the exact totals, e.g. `Creates 11 notes, modifies 3 notes`.
-  The plan is read-only, so cancelling leaves the vault byte-identical.
+- It opens a dialog that first advises backing up your vault (`Backfill creates and
+  changes periodic notes in bulk. Back up your vault before you run it.`) and states
+  the exact totals, e.g. `Creates 11 notes, modifies 3 notes`. The plan is read-only,
+  so cancelling leaves the vault byte-identical.
 - Each row is a period with a checkbox and its own counts. A note is planned for a
   period key with tracked hours, or with focus sessions or tasks done when that
   period's Focus sessions or Tasks done section is enabled, because section settings
@@ -381,9 +383,8 @@ The backfill writes history. It never does so silently:
   consequence, e.g. `Daily: no Daily folder is set in
   Calendar Plus. Set the Daily folder in Calendar Plus settings. Nothing will be
   written.`
-- Notes it **creates** are either **from template** (the period's Calendar Plus
-  template, with `{{date}}`, `{{title}}`, `{{yesterday}}`, `{{monday:…}}` and friends
-  resolved) or **block only** (the note contains nothing but the hours block).
+- Notes it **creates** contain nothing but the hours block. No template is read or
+  applied.
 - Existing notes **without** a block are modified by inserting the block at the
   configured insertion point; their bytes outside the block are untouched.
 - Notes **with** a block are skipped, so running the backfill twice is harmless.

@@ -74,7 +74,7 @@ const MONTHLY_BODY = `**Total: 2.00 h** - **Tracked days: 1 / 14**
 function selectionFrom(plan, only = null) {
   return plan.rows
     .filter((row) => row.configured && (!only || only.includes(row.period)))
-    .map((row) => ({ period: row.period, createMode: row.createMode }));
+    .map((row) => row.period);
 }
 
 test('the plan counts missing notes, marker-less notes and existing blocks per period', async () => {
@@ -160,7 +160,7 @@ test('unconfigured periods are present but disabled with a reason and write noth
 
   // Even a selection that names an unconfigured period cannot write it.
   const result = await engine.executeBackfill(
-    plan.rows.map((row) => ({ period: row.period, createMode: row.createMode })),
+    plan.rows.map((row) => row.period),
   );
 
   assert.equal(result.created, 2);
@@ -187,7 +187,7 @@ test('with Calendar Plus missing every row is disabled and nothing is created', 
   }
 
   const result = await engine.executeBackfill(
-    plan.rows.map((row) => ({ period: row.period, createMode: 'block-only' })),
+    plan.rows.map((row) => row.period),
   );
 
   assert.equal(result.created, 0);
@@ -354,7 +354,7 @@ test('execution that loses the snapshot says how to make it available again', as
   });
 
   const result = await createEngine(env).executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
+    'daily',
   ]);
 
   assert.equal(result.created, 0);
@@ -400,7 +400,7 @@ test('an unexpected execution failure keeps the consequence and adds retry guida
   };
 
   const result = await createEngine(env).executeBackfill([
-    { period: 'daily', createMode: 'block-only' },
+    'daily',
   ]);
 
   assert.equal(result.created, 0);
@@ -490,7 +490,7 @@ test('an existing note without markers keeps every original byte when the block 
     },
   });
 
-  await createEngine(env).executeBackfill([{ period: 'daily', createMode: 'block-only' }]);
+  await createEngine(env).executeBackfill(['daily']);
 
   const expected =
     '---\ntags: journal\n---\n' + block(DAILY_BODY) + '\n\n# Friday\n\nWrote this after lunch.  \n\nLast line without newline';
@@ -517,79 +517,75 @@ test('end insertion appends without trimming original bytes', async () => {
     },
   });
 
-  await createEngine(env).executeBackfill([{ period: 'daily', createMode: 'block-only' }]);
+  await createEngine(env).executeBackfill(['daily']);
 
   assert.equal(readFile(DAILY_NOTE), `${original}\n${block(DAILY_BODY)}\n`);
 });
 
-test('a daily template resolves its date and time tokens from the clock', async () => {
-  const template = `---
-created: {{date}}
----
-# {{date:dddd}}
-
-Started {{time}}; yesterday {{yesterday}}; tomorrow {{tomorrow}}; minus {{date-1d}}; formatted {{date-1d:MMM D}}.
-`;
+test('a created note contains only the block, even when templates are configured and present', async () => {
+  // fivePeriodConfig names a daily and a weekly template; both files exist.
   const { env, readFile } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
-    snapshot: oneDaySnapshot('2026-07-03', 3600000),
+    snapshot: twoDaySnapshot(),
     files: {
-      'Templates/Daily Note.md': template,
+      'Templates/Daily Note.md': '---\ncreated: {{date}}\n---\n# {{date:dddd}}\n',
+      'Templates/Weekly Note.md': '# {{date}}\n\nTemplate text.\n',
     },
   });
+  const reads = [];
+  const read = env.vault.read;
+  env.vault.read = (path) => {
+    reads.push(path);
+    return read(path);
+  };
 
-  const result = await createEngine(env).executeBackfill([
-    { period: 'daily', createMode: 'template' },
-  ]);
+  const result = await createEngine(env).executeBackfill(['daily', 'weekly', 'monthly']);
 
-  assert.equal(result.created, 1);
-  assert.equal(
-    readFile(DAILY_NOTE),
-    `---\ncreated: 2026-07-03\n---\n${block(DAILY_BODY)}\n\n# Friday\n\nStarted 10:00; yesterday 2026-07-02; tomorrow 2026-07-04; minus 2026-07-02; formatted Jul 2.\n`,
+  assert.equal(result.created, 6);
+  assert.equal(readFile(DAILY_NOTE), `${block(DAILY_BODY)}\n`);
+  assert.equal(readFile(WEEKLY_NOTE), `${block(WEEKLY_BODY)}\n`);
+  assert.equal(readFile(MONTHLY_DECEMBER), `${block(MONTHLY_BODY)}\n`);
+  assert.deepEqual(
+    reads.filter((path) => path.startsWith('Templates/')),
+    [],
+    'no template file is read',
   );
 });
 
-test('a weekly template resolves its weekday tokens in the calendar week', async () => {
-  const template = `# {{date}}
-
-Monday {{monday:YYYY-MM-DD}}, Sunday {{sunday:YYYY-MM-DD}}, plus {{date+1d}}.
-`;
-  const { env, readFile } = createEnv({
+test('plan rows carry no template or create-mode choice', async () => {
+  const { env } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    cp: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
-    snapshot: oneDaySnapshot('2026-12-14', 7200000),
-    files: {
-      'Templates/Weekly Note.md': template,
-    },
+    snapshot: twoDaySnapshot(),
   });
 
-  const result = await createEngine(env).executeBackfill([
-    { period: 'weekly', createMode: 'template' },
-  ]);
+  const plan = await createEngine(env).planBackfill();
 
-  assert.equal(result.created, 1);
-  assert.equal(
-    readFile(WEEKLY_NOTE),
-    `${block(WEEKLY_BODY)}\n\n# 2026-W51\n\nMonday 2026-12-14, Sunday 2026-12-13, plus 2026-W51.\n`,
-  );
+  assert.ok(plan.rows.length > 0);
+  for (const row of plan.rows) {
+    assert.deepEqual(
+      Object.keys(row).filter((field) => /template|mode/i.test(field)),
+      [],
+      row.period,
+    );
+  }
 });
 
-test('block-only notes contain nothing but the block and a newline', async () => {
-  const { env, readFile } = createEnv({
+test('the backfill warning tells the person to back up their vault first', async () => {
+  const { env } = createEnv({
     now: NOW,
     cp: fivePeriodConfig(),
     backups: null,
     snapshot: oneDaySnapshot(),
   });
 
-  await createEngine(env).executeBackfill([
-    { period: 'monthly', createMode: 'block-only' },
-  ]);
+  const plan = await createEngine(env).planBackfill();
 
-  assert.equal(readFile(MONTHLY_DECEMBER), `${block(MONTHLY_BODY)}\n`);
+  assert.match(plan.warning, /back up your vault/i);
+  assert.match(plan.warning, /before/i);
 });
 
 test('creating a note creates every missing parent folder, root first', async () => {
@@ -602,7 +598,7 @@ test('creating a note creates every missing parent folder, root first', async ()
   });
 
   await createEngine(env).executeBackfill([
-    { period: 'monthly', createMode: 'block-only' },
+    'monthly',
   ]);
 
   assert.ok(createdFolders.has('99 - Meta'));
@@ -678,7 +674,7 @@ test('executing persists the snapshot once, before writing notes', async () => {
   });
 
   const result = await createEngine(env).executeBackfill([
-    { period: 'monthly', createMode: 'block-only' },
+    'monthly',
   ]);
 
   assert.equal(result.created, 1);
@@ -718,7 +714,7 @@ test('an existing note that cannot be read is skipped and never overwritten', as
   assert.equal(monthly.notes[0].reason, 'unreadable');
 
   const result = await engine.executeBackfill([
-    { period: 'monthly', createMode: 'block-only' },
+    'monthly',
   ]);
 
   assert.equal(result.created, 0);
@@ -748,7 +744,7 @@ test('a create never lands on a path that became occupied during execution', asy
   };
 
   const result = await createEngine(env).executeBackfill([
-    { period: 'monthly', createMode: 'block-only' },
+    'monthly',
   ]);
 
   assert.equal(result.created, 0, 'nothing may be created over an existing note');
@@ -776,7 +772,7 @@ test('a write failure is reported per note without aborting the rest', async () 
   };
 
   const result = await createEngine(env).executeBackfill([
-    { period: 'monthly', createMode: 'block-only' },
+    'monthly',
   ]);
 
   assert.equal(result.failed, 1);

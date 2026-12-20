@@ -256,7 +256,7 @@ test('backfill creates weekly notes whose Weekend line follows the live Calendar
   const engine = createEngine(e);
 
   await engine.planBackfill();
-  const result = await engine.executeBackfill([{ period: 'weekly', createMode: 'block-only' }]);
+  const result = await engine.executeBackfill(['weekly']);
 
   assert.equal(result.created, 1);
   assert.equal(
