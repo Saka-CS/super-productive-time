@@ -102,24 +102,6 @@ test('period status rows carry the shared cause and hint with their period label
         'Set the Weekly folder in Calendar Plus settings.',
     },
     {
-      reason: 'same-folder-as-daily',
-      series: 'secondDaily',
-      cp: () => {
-        const config = fivePeriodConfig();
-        config.secondDaily = {
-          enabled: true,
-          format: 'YYYY-MM-DD',
-          folder: config.daily.folder,
-          template: '',
-        };
-        return config;
-      },
-      settings: () => createDefaultSettings(),
-      text:
-        'Second daily uses the same folder as Daily. ' +
-        'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
-    },
-    {
       reason: 'empty-format',
       series: 'weekly',
       cp: () => {

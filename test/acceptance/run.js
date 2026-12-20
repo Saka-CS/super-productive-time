@@ -1151,7 +1151,6 @@ async function scenarioG(runRoot) {
       'empty-folder',
       'disabled-in-calendar-plus',
       'disabled-in-settings',
-      'same-folder-as-daily',
     ]) {
       assert.equal(notices.includes(code), false, `a Notice leaked the code ${code}`);
     }
@@ -1446,15 +1445,19 @@ async function scenarioJ(runRoot) {
     );
     assert.ok(
       text.includes(
-        'Second daily: not configured — Second daily uses the same folder as Daily. ' +
-          'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
-      ),
-    );
-    assert.ok(
-      text.includes(
         'Yearly: not configured — no Yearly filename format is set in Calendar Plus. ' +
           'Set a filename format for Yearly in Calendar Plus settings.',
       ),
+    );
+  });
+
+  await check('the panel lists exactly the five periods, with no second daily row', async () => {
+    const text = [].concat(await panelText(tab)).join('\n');
+    assert.equal(/Second daily/i.test(text), false, 'a second daily row is listed');
+    const rows = text.match(/\b(Daily|Weekly|Monthly|Quarterly|Yearly): (?:not )?configured\b/g) || [];
+    assert.deepEqual(
+      rows.map((row) => row.split(':')[0]),
+      ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'],
     );
   });
 
@@ -1595,8 +1598,7 @@ async function scenarioJ(runRoot) {
         'empty-format',
         'disabled-in-calendar-plus',
         'disabled-in-settings',
-        'same-folder-as-daily',
-        'no-snapshot',
+          'no-snapshot',
         'invalid-snapshot',
         'no-backups-found',
         'backups-unreadable',
@@ -1994,8 +1996,7 @@ async function scenarioL(runRoot) {
         'empty-format',
         'disabled-in-settings',
         'not-configured',
-        'same-folder-as-daily',
-      ],
+        ],
       'the backfill modal',
     );
   });

@@ -1077,7 +1077,7 @@ __define("diagnosis.js", function (module, exports, __require) {
 // into different wording on different surfaces. The keys are the stable reason
 // codes the engine and the adapter already return; the values are plain
 // functions of the period label, because the same cause reads differently for
-// Daily, Second daily, Weekly, Monthly, Quarterly and Yearly.
+// Daily, Weekly, Monthly, Quarterly and Yearly.
 //
 // The catalog is internal: it is not exported from the engine and it is not a
 // public API. Surfaces ask it for a cause and a hint, then add their own
@@ -1089,7 +1089,6 @@ __define("diagnosis.js", function (module, exports, __require) {
 /** The short label a period or series is named by in a sentence. */
 const PERIOD_LABELS = {
   daily: 'Daily',
-  secondDaily: 'Second daily',
   weekly: 'Weekly',
   monthly: 'Monthly',
   quarterly: 'Quarterly',
@@ -1310,7 +1309,7 @@ function snapshotUnavailableText(reason) {
 
 /**
  * Cause and hint per stable reason code. `label` is the series or kind label
- * already chosen by the caller (for example `Daily` or `Second daily`).
+ * already chosen by the caller (for example `Daily` or `Weekly`).
  *
  * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
  */
@@ -1326,10 +1325,6 @@ const REASONS = {
   'empty-folder': ({ label }) => ({
     cause: `no ${label} folder is set in Calendar Plus`,
     hint: `Set the ${label} folder in Calendar Plus settings.`,
-  }),
-  'same-folder-as-daily': () => ({
-    cause: 'Second daily uses the same folder as Daily',
-    hint: 'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
   }),
   'disabled-in-settings': ({ label }) => ({
     cause: `${label} is switched off in Super Productive Time`,
@@ -2047,7 +2042,7 @@ __define("engine.js", function (module, exports, __require) {
  *   Live `app.plugins.plugins['calendar-plus'].options`, or null when the
  *   plugin is absent/disabled. Period objects are
  *   `{ enabled, format, folder, template }` for `daily`, `weekly`, `monthly`,
- *   `quarterly`, `yearly` and `secondDaily`.
+ *   `quarterly` and `yearly`.
  *
  * @property {() => object} settings
  *   The plugin's own settings (see settings.js). Read live on every operation.
@@ -2311,11 +2306,11 @@ const { PERIODS, periodSettings } = __require('./settings.js');
 const { causeHint, describeReason } = __require('./diagnosis.js');
 const { formatDayKey } = __require('./backups.js');
 
-const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+/** One series per period (ADR-0009): series and period name the same thing. */
+const SERIES = PERIODS;
 
 const UNIT_BY_SERIES = {
   daily: 'day',
-  secondDaily: 'day',
   weekly: 'week',
   monthly: 'month',
   quarterly: 'quarter',
@@ -2333,11 +2328,6 @@ function normalizePath(path) {
 
 function normalizeFolder(folder) {
   return normalizePath(folder).replace(/^\/+|\/+$/g, '');
-}
-
-/** The five-period kind a series belongs to; the second daily series is daily. */
-function periodOfSeries(series) {
-  return series === 'secondDaily' ? 'daily' : series;
 }
 
 function basenameOf(path) {
@@ -2415,11 +2405,9 @@ function resolvePeriods(cpOptions, settings) {
     return { configured, unconfigured };
   }
 
-  const dailyFolder = normalizeFolder((cpOptions.daily || {}).folder);
-
   for (const series of SERIES) {
     const raw = cpOptions[series];
-    const period = periodOfSeries(series);
+    const period = series;
     const format = raw && typeof raw.format === 'string' ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
     const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled === true) };
@@ -2427,9 +2415,7 @@ function resolvePeriods(cpOptions, settings) {
     let reason = null;
     if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
     else if (!folder) reason = 'empty-folder';
-    else if (series === 'secondDaily' && folder === dailyFolder) {
-      reason = 'same-folder-as-daily';
-    } else if (!periodSettings(settings, period).enabled) {
+    else if (!periodSettings(settings, period).enabled) {
       reason = 'disabled-in-settings';
     } else if (!format.trim()) {
       reason = 'empty-format';
@@ -2466,7 +2452,7 @@ function matchesFormat(moment, entry, key) {
 /**
  * Matches a note's basename against every Calendar Plus series' filename
  * format, using the same effective-format and weekly-format rules recognition
- * uses. `secondDaily` collapses into the `daily` period kind.
+ * uses.
  *
  * @returns {{key: string, matches: object[], kinds: string[]}}
  */
@@ -2491,16 +2477,13 @@ function singleInferredSeries(env, cpOptions, path) {
   if (inferred.kinds.length !== 1) return null;
 
   const kind = inferred.kinds[0];
-  const candidates = inferred.matches.filter((entry) => entry.period === kind);
-  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  const chosen = inferred.matches.find((entry) => entry.period === kind);
   return { kind, chosen };
 }
 
 /**
  * Diagnosis for a note whose period is not ready. Exactly one matching kind is
  * specific enough to name; zero or several fall back to the generic message.
- * The chosen series is the first enabled one in series order, so a second daily
- * series never masks a working daily series.
  */
 function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
   const match = singleInferredSeries(env, cpOptions, path);
@@ -2556,7 +2539,7 @@ function periodStatus(env) {
     return SERIES.map((series) =>
       withReasonText({
         series,
-        period: periodOfSeries(series),
+        period: series,
         configured: false,
         reason: 'calendar-plus-missing',
       }),
@@ -2572,7 +2555,7 @@ function periodStatus(env) {
     withReasonText(
       bySeries.get(series) || {
         series,
-        period: periodOfSeries(series),
+        period: series,
         configured: false,
         reason: 'not-configured',
       },
