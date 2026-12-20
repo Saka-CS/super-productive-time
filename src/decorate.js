@@ -6,6 +6,7 @@
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = require('./periods.js');
+const { readCalendarConfiguration } = require('./calendar.js');
 const {
   RETRY_REPORT,
   recognitionText,
@@ -94,15 +95,19 @@ function notFoundNotice() {
 
 /**
  * @param {'create'|'refresh'} action
- * @param {{read: object, capability: object|null, build: object|null}|null} prepared
- *   A bulk operation builds and reads the snapshot once, then passes the same
- *   result here so every note renders from one snapshot instead of one backup
- *   per note.
+ * @param {Object} [shared]  what a bulk operation already built once
+ * @param {{read: object, capability: object|null, build: object|null}|null} [shared.prepared]
+ *   The snapshot, built and read once so every note renders from one snapshot
+ *   instead of one backup per note.
+ * @param {object} [shared.calendar]  the operation's calendar configuration;
+ *   a single-note operation builds its own.
  */
-async function decorateNote(env, path, action, prepared = null) {
+async function decorateNote(env, path, action, { prepared = null, calendar = null } = {}) {
   const outcome = emptyOutcome(action);
 
   try {
+    const calendarConfig = calendar || readCalendarConfiguration(env);
+
     const content = await env.vault.read(path);
     if (typeof content !== 'string') {
       outcome.reason = 'note-not-found';
@@ -129,7 +134,7 @@ async function decorateNote(env, path, action, prepared = null) {
       return outcome;
     }
 
-    const recognition = recognizeNote(env, path);
+    const recognition = recognizeNote(env, path, calendarConfig);
     if (!recognition.recognized) {
       outcome.reason = recognition.reason;
       if (action === 'refresh') {
@@ -171,8 +176,7 @@ async function decorateNote(env, path, action, prepared = null) {
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
-    // Read the live Calendar Plus options once for this note's renders.
-    const renderContext = { moment: env.moment, calendarPlus: env.calendarPlus() };
+    const renderContext = { moment: env.moment, calendar: calendarConfig };
     const block = renderBlock(recognition, read.snapshot, settings, {
       ...renderContext,
       now: env.now(),

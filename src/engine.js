@@ -84,7 +84,8 @@
  *   Live `app.plugins.plugins['calendar-plus'].options`, or null when the
  *   plugin is absent/disabled. Period objects are
  *   `{ enabled, format, folder, template }` for `daily`, `weekly`, `monthly`,
- *   `quarterly` and `yearly`.
+ *   `quarterly` and `yearly`. Only `readCalendarConfiguration` (calendar.js)
+ *   calls this, once per operation.
  *
  * @property {() => object} settings
  *   The plugin's own settings (see settings.js). Read live on every operation.

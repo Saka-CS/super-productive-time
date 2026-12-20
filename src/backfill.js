@@ -2,8 +2,8 @@
 
 // Backfill: writing history into periodic notes behind a warning.
 //
-// Planning is derived entirely from the live snapshot and the live Calendar
-// Plus configuration. It counts what would happen to every period key that
+// Planning is derived entirely from the live snapshot and the operation's
+// calendar configuration. It counts what would happen to every period key that
 // carries tracked hours and writes nothing but the refreshed derived snapshot
 // on desktop. Execution writes exactly the rows a person selected, never
 // rewriting a note that already has a complete hours block. A note backfill
@@ -11,6 +11,7 @@
 
 const { PERIODS } = require('./settings.js');
 const periods = require('./periods.js');
+const { readCalendarConfiguration } = require('./calendar.js');
 const snapshotModule = require('./snapshot.js');
 const { DAY_KEY, isPlainObject } = require('./backups.js');
 const {
@@ -134,7 +135,7 @@ function notePath(folder, key) {
  * Planning never writes a periodic note, creates a folder or touches the
  * snapshot: cancelling leaves the vault byte-identical.
  */
-async function computePlan(env, { write }) {
+async function computePlan(env, { write, calendar = null }) {
   const plan = {
     rows: [],
     totals: emptyTotals(),
@@ -166,9 +167,10 @@ async function computePlan(env, { write }) {
       return plan;
     }
 
-    const cpOptions = env.calendarPlus();
+    // Execution passes the configuration it already built; a plan builds its own.
+    const calendarConfig = calendar || readCalendarConfiguration(env);
     const statusBySeries = new Map(
-      periods.periodStatus(env).map((entry) => [entry.series, entry]),
+      periods.periodStatus(env, calendarConfig).map((entry) => [entry.series, entry]),
     );
 
     for (const period of PERIODS) {
@@ -176,14 +178,9 @@ async function computePlan(env, { write }) {
       if (days.length === 0) continue;
 
       const status = statusBySeries.get(period);
-      const options = cpOptions && cpOptions[period];
-      const hasOptions = Boolean(options && typeof options === 'object');
+      const options = calendarConfig.series[period];
       const configured = Boolean(
-        status &&
-          status.configured &&
-          hasOptions &&
-          typeof options.format === 'string' &&
-          options.format.trim().length > 0,
+        status && status.configured && options && options.format.trim().length > 0,
       );
 
       const row = {
@@ -342,7 +339,10 @@ async function executeBackfill(env, selection) {
   }
 
   try {
-    const plan = await computePlan(env, { write: true });
+    // One calendar configuration for the whole backfill: plan, recognition
+    // and every render share it.
+    const calendar = readCalendarConfiguration(env);
+    const plan = await computePlan(env, { write: true, calendar });
     result.snapshot = plan.snapshot;
     const read = await snapshotModule.readSnapshot(env);
     if (!read.snapshot) {
@@ -353,17 +353,14 @@ async function executeBackfill(env, selection) {
     const snapshot = read.snapshot;
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
-    const cpOptions = env.calendarPlus();
     const now = env.now();
-    // One render context for the whole backfill: the live Calendar Plus
-    // options read above, never re-read per note.
-    const renderContext = { moment: env.moment, calendarPlus: cpOptions };
+    const renderContext = { moment: env.moment, calendar };
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
 
-      const options = cpOptions && cpOptions[row.period];
-      if (!options || typeof options.format !== 'string' || !options.format) continue;
+      const options = calendar.series[row.period];
+      if (!options || !options.format) continue;
 
       const periodResult = {
         period: row.period,
@@ -381,7 +378,7 @@ async function executeBackfill(env, selection) {
         }
 
         try {
-          const recognition = periods.recognizeNote(env, note.path);
+          const recognition = periods.recognizeNote(env, note.path, calendar);
           if (!recognition.recognized) {
             periodResult.failed += 1;
             result.failed += 1;

@@ -596,24 +596,6 @@ function formatChange(change, decimals) {
   return `**${parts.join(' ')}**`;
 }
 
-// Calendar Plus's own default when `weekendDays` is missing or malformed.
-const DEFAULT_WEEKEND_DAYS = [0, 6];
-
-/**
- * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday), read
- * from the live Calendar Plus options (ADR-0001). A missing or malformed value
- * means Calendar Plus's default. `shadeWeekendColumns` is a display preference
- * and is ignored.
- */
-function weekendDaysOf(cpOptions) {
-  const value = isPlainObject(cpOptions) ? cpOptions.weekendDays : undefined;
-  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
-  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
-    return DEFAULT_WEEKEND_DAYS.slice();
-  }
-  return [...new Set(value)];
-}
-
 /** The weekday (0 = Sunday) of a `YYYY-MM-DD` day key, independent of locale and week start. */
 function weekdayOf(dayKey) {
   const [year, month, day] = dayKey.split('-').map(Number);
@@ -876,8 +858,8 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
 /**
  * The canonical marker-delimited block for a recognition + snapshot.
  *
- * `context.calendarPlus` is the live Calendar Plus options, read by the caller
- * on every operation; the weekend comes from it and is never cached.
+ * `context.calendar` is the operation's calendar configuration (calendar.js);
+ * the weekend comes from it.
  */
 function renderBlock(recognition, snapshot, settings, context = {}) {
   const eol = context.eol || '\n';
@@ -902,7 +884,7 @@ function renderBlock(recognition, snapshot, settings, context = {}) {
       now: context.now,
     }),
     shareShift: periodShareShift({ days, totals, windows }),
-    weekendDays: weekendDaysOf(context.calendarPlus),
+    weekendDays: context.calendar.weekendDays,
     periodDays: recognition.days,
     settings,
     moment: context.moment,
