@@ -3,17 +3,16 @@
 // The By weekday table on monthly, quarterly and yearly notes (#45).
 //
 // Driven only through the engine's public operations; expected values are
-// hand-computed from the snapshot fixtures. Calendar convention: locale-en,
-// Sunday-start weeks (see helpers.js), unless a test applies another.
+// hand-computed from the snapshot fixtures. Week convention: language `en`,
+// the suite's Sunday week start (see helpers.js), unless a test sets another.
 
 process.env.TZ = 'Etc/GMT-3';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const moment = require('moment');
 
 const { createEngine, createDefaultSettings } = require('../src/engine.js');
-const { configureLocale, createEnv, fivePeriodConfig, periodicNotePath } = require('./helpers.js');
+const { createEnv, fivePeriodConfig, periodicNotePath } = require('./helpers.js');
 
 const HOUR = 3600000;
 
@@ -119,27 +118,38 @@ test('weekly and daily notes never get a by-weekday table, even when a settings 
   }
 });
 
-test('with a Monday-start calendar the rows start on Monday and Sunday comes last', async () => {
-  try {
-    moment.updateLocale('en', { week: { dow: 1, doy: 4 } });
-    const { env, readFile } = createEnv({
-      now: '2026-12-20T09:00:00+03:00',
-      calendar: fivePeriodConfig({ withQuarterly: true }),
-      backups: null,
-      settings: withByWeekday('monthly'),
-      snapshot: snapshot(DAYS),
-      files: { [NOTES.monthly]: '' },
-    });
-    // createEnv resets the shared moment; apply the Monday-start convention after it.
-    moment.updateLocale('en', { week: { dow: 1, doy: 4 } });
-    await createEngine(env).refreshNote(NOTES.monthly);
-    assert.match(
-      readFile(NOTES.monthly),
-      /\| Weekday \| Hours \| Share \|\n\| :--- \| ---: \| ---: \|\n\| Mon \| 2\.00 h \| 40% \|\n\| Sat \| 1\.00 h \| 20% \|\n\| Sun \| 2\.00 h \| 40% \|\n<!-- sp-hours:end -->/,
-    );
-  } finally {
-    configureLocale();
-  }
+test('with a Monday week start the rows start on Monday and Sunday comes last', async () => {
+  const { env, readFile } = createEnv({
+    now: '2026-12-20T09:00:00+03:00',
+    calendar: fivePeriodConfig({ withQuarterly: true }),
+    weekStart: 1,
+    backups: null,
+    settings: withByWeekday('monthly'),
+    snapshot: snapshot(DAYS),
+    files: { [NOTES.monthly]: '' },
+  });
+  await createEngine(env).refreshNote(NOTES.monthly);
+  assert.match(
+    readFile(NOTES.monthly),
+    /\| Weekday \| Hours \| Share \|\n\| :--- \| ---: \| ---: \|\n\| Mon \| 2\.00 h \| 40% \|\n\| Sat \| 1\.00 h \| 20% \|\n\| Sun \| 2\.00 h \| 40% \|\n<!-- sp-hours:end -->/,
+  );
+});
+
+test('with a Wednesday week start the rows start on Wednesday', async () => {
+  const { env, readFile } = createEnv({
+    now: '2026-12-20T09:00:00+03:00',
+    calendar: fivePeriodConfig({ withQuarterly: true }),
+    weekStart: 3,
+    backups: null,
+    settings: withByWeekday('monthly'),
+    snapshot: snapshot(DAYS),
+    files: { [NOTES.monthly]: '' },
+  });
+  await createEngine(env).refreshNote(NOTES.monthly);
+  assert.match(
+    readFile(NOTES.monthly),
+    /\| Weekday \| Hours \| Share \|\n\| :--- \| ---: \| ---: \|\n\| Sat \| 1\.00 h \| 20% \|\n\| Sun \| 2\.00 h \| 40% \|\n\| Mon \| 2\.00 h \| 40% \|\n<!-- sp-hours:end -->/,
+  );
 });
 
 test('zero-hour weekdays appear only when zero rows are on', async () => {
@@ -197,26 +207,19 @@ test('a period with no tracked hours, rendered for its activity, has no by-weekd
   assert.doesNotMatch(content, /\| Weekday \|/);
 });
 
-test('an Arabic calendar labels the rows with Arabic short weekday names', async () => {
-  // Calendar Plus names the December note in the locale's own digits.
+test('an Arabic display language labels the rows with Arabic short weekday names', async () => {
+  // The December note is named in the language's own digits.
   const note = periodicNotePath('monthly', '٢٠٢٦-١٢');
   const { env, readFile } = createEnv({
     now: '2026-12-20T09:00:00+03:00',
     calendar: fivePeriodConfig({ withQuarterly: true }),
+    language: 'ar',
     backups: null,
     settings: withByWeekday('monthly'),
     snapshot: snapshot(DAYS),
     files: { [note]: '' },
   });
-  const ownWeek = { dow: moment.localeData('ar').firstDayOfWeek(), doy: moment.localeData('ar').firstDayOfYear() };
-  try {
-    moment.locale('ar');
-    moment.updateLocale('ar', { week: { dow: 0, doy: 6 } });
-    await createEngine(env).refreshNote(note);
-  } finally {
-    moment.updateLocale('ar', { week: ownWeek });
-    moment.locale('en');
-  }
+  await createEngine(env).refreshNote(note);
   // moment's `ar` short names for Sunday, Monday and Saturday.
   assert.match(
     readFile(note),

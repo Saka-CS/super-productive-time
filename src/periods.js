@@ -4,6 +4,8 @@
 //
 // Every function here receives the calendar configuration (calendar.js) the
 // current operation built; nothing reads the settings directly or caches them.
+// Keys are parsed and formatted with the configuration's private moment, so
+// the week start and digits never come from the shared moment locale.
 //
 // A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
@@ -99,8 +101,19 @@ function parsePeriodKey(moment, key, period, format) {
 }
 
 /**
+ * ISO week tokens (`GGGG`, `WW`, `W`, `E`) number weeks from Monday with week 1
+ * holding the first Thursday, whatever the plugin's week start is. A weekly
+ * note named with them would cover different days than its title, so such a
+ * format counts as not set up.
+ */
+function usesIsoWeekTokens(format) {
+  return /[GWE]/.test(removeEscapedCharacters(effectiveFormat(format)));
+}
+
+/**
  * Applies the usable-period rule to every period: a period is usable when it
- * is on, its folder is set and its format is set. An empty folder never means
+ * is on, its folder is set and its format is set (for weekly, without ISO week
+ * tokens). An empty folder never means
  * the whole vault. Returns one entry per period, in period order, with
  * `configured` and the stable `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
@@ -116,6 +129,7 @@ function periodEntries(calendar) {
     if (!raw.enabled) reason = 'disabled-in-settings';
     else if (!folder) reason = 'empty-folder';
     else if (!format.trim()) reason = 'empty-format';
+    else if (period === 'weekly' && usesIsoWeekTokens(format)) reason = 'iso-weekly-format';
 
     return { period, format, folder, configured: reason === null, reason };
   });
@@ -140,7 +154,7 @@ function matchesFormat(moment, entry, key) {
 function singleInferredPeriod(env, calendar, path) {
   const key = basenameOf(path).replace(/\.md$/i, '');
   const matches = periodEntries(calendar).filter((entry) =>
-    matchesFormat(env.moment, entry, key),
+    matchesFormat(calendar.moment, entry, key),
   );
   return matches.length === 1 ? matches[0] : null;
 }
@@ -238,7 +252,7 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     };
   }
 
-  const moment = env.moment;
+  const moment = calendar.moment;
   for (const entry of candidates) {
     const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
     if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;

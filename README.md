@@ -61,16 +61,18 @@ note, refresh one, or run a backfill.
    - check **Filename format**, the moment.js format of the note titles.
 
    A change takes effect on the next operation, with no reload.
-2. Check the **Periods** list in the status panel: each period reads `set up`, or
+2. Under **Weeks**, set **First day of the week** (Monday by default). Weekly note
+   titles, the days a weekly note covers and the by-weekday order all follow it.
+3. Check the **Periods** list in the status panel: each period reads `set up`, or
    names what is missing, e.g. `Daily: not set up — no Daily folder is set. Set the
    Daily folder in Super Productive Time settings.`
-3. Optionally point this plugin at a specific Super Productivity backups directory in
+4. Optionally point this plugin at a specific Super Productivity backups directory in
    **Backups directory**, or press **Detect** and let it find one. Leaving the field
    empty means "detect automatically".
-4. The snapshot lives in the plugin's own folder, usually
+5. The snapshot lives in the plugin's own folder, usually
    `.obsidian/plugins/super-productive-time/snapshot.json`. It has no setting and is created when
    the plugin loads on desktop; a render or backfill rebuilds it from the newest backup.
-5. To render on a phone, turn on plugin-folder sync for every device; see [Sync](#sync).
+6. To render on a phone, turn on plugin-folder sync for every device; see [Sync](#sync).
 
 A period is used only when it is switched on and both its folder and filename format
 are set; otherwise it is skipped and reported as not set up. An empty folder never
@@ -184,6 +186,13 @@ Sections a period cannot carry are not offered, and the renderer refuses them ev
 a hand-edited settings file asks for them. Switching a period off only stops this
 plugin decorating that period; it never deletes a block already written.
 
+### Weeks
+
+- **First day of the week** — any of the seven weekdays, **Monday** by default. Week 1
+  of a year is always the week containing 1 January. Weekly note titles (`gggg`,
+  `ww`), the seven days a weekly note covers, the monthly week rows and the
+  by-weekday order all follow it.
+
 ## Period shapes
 
 The defaults reproduce these shapes, in this order:
@@ -199,8 +208,8 @@ The defaults reproduce these shapes, in this order:
   enabled.
 - **By weekday** (opt-in, monthly, quarterly and yearly) — after the week or month
   table, each weekday's total tracked hours in the period, with a share column when
-  shares are shown. Rows start on the calendar's week start and use the locale's short
-  weekday names. Values are totals, not averages, so a month with five Fridays weighs
+  shares are shown. Rows start on the **First day of the week** and use the display
+  language's short weekday names. Values are totals, not averages, so a month with five Fridays weighs
   Friday more. Left out of periods with no tracked hours.
 
 Hours come from leaf tasks only (a parent's recorded time is the sum of its children),
@@ -209,8 +218,12 @@ Project titles have pipes and newlines escaped so a title can never break a tabl
 Shares are whole percentages of the period total; project rows are ordered by hours
 descending.
 
-The week convention — which day a week starts on, and which week is number one — is the
-app's global moment convention. This plugin does not introduce a second one.
+The week convention — which day a week starts on, and which week is number one — is
+this plugin's own: the **First day of the week** setting, with week 1 being the week
+containing 1 January. It never reads or changes Obsidian's shared date settings, so
+another plugin that changes them cannot shift these weeks. Period keys (note titles)
+use the digits of Obsidian's display language, so under Arabic a weekly note is
+`٢٠٢٦-W٥١`; the day keys in the hours snapshot always use Western digits.
 
 ### Stat lines
 
@@ -569,7 +582,13 @@ waits for sync. A failure here is reported but never deletes a snapshot that alr
 
 ### Weeks look shifted
 
-Weeks follow the app's week start and week numbering. The monthly breakdown labels
+Weeks follow **First day of the week** in this plugin's settings, and week 1 is the
+week containing 1 January. If another tool creates your weekly notes, set the same
+week start there. A weekly filename format with ISO week tokens (`GGGG`, `WW`, `W` or
+`E`) numbers weeks from Monday with its own week 1, whatever the setting says, so the
+plugin reports Weekly as not set up — `the Weekly filename format uses ISO week tokens
+(GGGG, WW, W or E), which ignore the week start` — until the format uses `gggg` and
+`ww` instead. The monthly breakdown labels
 weeks by date range instead of number, so the label and the week key can never
 disagree. When a weekly filename format mixes week tokens with month or day tokens
 (`YYYY-MM-[W]ww`), recognition strips the month/day tokens for the retry, so the week

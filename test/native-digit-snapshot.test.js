@@ -1,8 +1,11 @@
 'use strict';
 
 // The snapshot is the same whatever language built it (ADR-0006): rebuilding
-// under a native-digit locale writes Western-digit `activity` keys and
-// `generatedAt`, exactly as an English device would.
+// under a native-digit display language writes Western-digit `activity` keys
+// and `generatedAt`, exactly as an English device would. Obsidian switches the
+// shared moment locale to its display language, so these scenarios also run
+// with the shared locale switched (see `asObsidianInLanguage`): the engine must
+// not depend on it either way.
 //
 // Driven only through the engine's public operations. The host timezone is
 // pinned to UTC+03:00 so completion timestamps convert to the same local days
@@ -22,6 +25,23 @@ const {
   entityState,
   underEachNativeDigitLocale,
 } = require('./helpers.js');
+const moment = require('moment');
+
+/**
+ * Runs `scenario` once per native-digit language, with `language()` reporting
+ * it and the shared moment locale switched to it, as Obsidian itself does for
+ * its display language. The shared locale always returns to `en`.
+ */
+async function asObsidianInLanguage(build, scenario) {
+  await underEachNativeDigitLocale(build, async (fixture, language) => {
+    try {
+      moment.locale(language);
+      await scenario(fixture, language);
+    } finally {
+      moment.locale('en');
+    }
+  });
+}
 
 const BACKUP_NAME = '2026-12-14_100000.json';
 const NOW = '2026-12-14T10:00:00+03:00';
@@ -83,8 +103,8 @@ test('an English device writes the reference snapshot', async () => {
 });
 
 test('rebuilding under each native-digit locale writes the same snapshot an English device would', async () => {
-  await underEachNativeDigitLocale(
-    () => createEnv({ now: NOW, backups: { [BACKUP_NAME]: BACKUP } }),
+  await asObsidianInLanguage(
+    (language) => createEnv({ now: NOW, language, backups: { [BACKUP_NAME]: BACKUP } }),
     async ({ env, snapshotText }, locale) => {
       const result = await createEngine(env).rebuildSnapshot();
       assert.equal(result.ok, true, locale);
@@ -112,8 +132,8 @@ function withActivity() {
 /** The snapshot each native-digit locale builds, by locale. */
 async function snapshotsBuiltUnderEachLocale() {
   const built = {};
-  await underEachNativeDigitLocale(
-    () => createEnv({ now: NOW, backups: { [BACKUP_NAME]: BACKUP } }),
+  await asObsidianInLanguage(
+    (language) => createEnv({ now: NOW, language, backups: { [BACKUP_NAME]: BACKUP } }),
     async ({ env, snapshotText }, locale) => {
       await createEngine(env).rebuildSnapshot();
       built[locale] = snapshotText();
@@ -191,8 +211,8 @@ test('the age of a snapshot built under a native-digit locale is reported, under
     assert.equal(status.activityDays, 3, locale);
   }
 
-  await underEachNativeDigitLocale(
-    () => createEnv({ now: NOW, backups: { [BACKUP_NAME]: BACKUP } }),
+  await asObsidianInLanguage(
+    (language) => createEnv({ now: NOW, language, backups: { [BACKUP_NAME]: BACKUP } }),
     async ({ env }, locale) => {
       const engine = createEngine(env);
       await engine.rebuildSnapshot();

@@ -250,6 +250,10 @@ const REASONS = {
     cause: `no ${label} filename format is set`,
     hint: `Set a filename format for ${label} in Super Productive Time settings.`,
   }),
+  'iso-weekly-format': ({ label }) => ({
+    cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
+    hint: `Use gggg for the year and ww for the week in Super Productive Time settings.`,
+  }),
 };
 
 /** The unknown row: a reason with no prose never leaks its raw code. */

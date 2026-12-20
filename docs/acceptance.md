@@ -3,13 +3,16 @@
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 128/128 checks (run on the spec #50 branch: each period's switch, folder and
-  filename format set in this plugin's own settings tab, with no other community plugin installed)
+- **Result:** PASS — 133/133 checks (run on the spec #50 branch: each period's switch, folder and
+  filename format and the first day of the week set in this plugin's own settings tab, with no
+  other community plugin installed)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
-  fixed clock `2026-12-14T10:00:00+03:00`, moment locale `en` with `weekStart` Sunday / `doy` 6 —
-  i.e. the app's own global convention.
+  fixed clock `2026-12-14T10:00:00+03:00`, display language `en` (`getLanguage()`), and the shared
+  moment locale left exactly as moment ships it. Scenarios A–N set **First day of the week** to
+  Sunday through the settings tab (the owner's convention); scenario O keeps a fresh install's
+  Monday.
 - **Plugin source:** `super-productive-time/` copied into
   `<vault>/.obsidian/plugins/super-productive-time/` and enabled through
   `<vault>/.obsidian/community-plugins.json`, the only community plugin in the vault. `main.js`
@@ -70,6 +73,18 @@ table in a monthly one). Shares were whole percentages of the period total and t
 Creation through the real `create` event reported `Super Productive Time: added hours block to
 2026-12-14 (snapshot just now)`; the snapshot written by the first render contained the six tracked
 days from `2026-12-14_084455.json`.
+
+## Week start (scenario O)
+
+A fresh install starts the week on Monday and the **First day of the week** dropdown offers the
+seven weekdays, Monday first. Under Monday weeks a new `2026-W51` note covers Mon 14 – Sun 20
+December: 14 Dec 3.50 h + 15 Dec 3.00 h + 20 Dec 1.00 h = **7.50 h**, tracked days **3 / 1**
+(the clock's Monday is day 1). Switching the shared moment locale to `fr` with Sunday-start `en`
+weeks, as another plugin might, leaves that note byte-identical on refresh and the shared locale
+as it was set. Choosing Sunday in the tab moves the same note to Sun 13 – Sat 19 December on the
+next operation, and a weekly format of `GGGG-[W]WW` shows `Weekly: not set up — the Weekly
+filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start. Use gggg for
+the year and ww for the week in Super Productive Time settings.`
 
 ## Load time
 

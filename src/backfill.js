@@ -203,7 +203,7 @@ async function computePlan(env, { write, calendar = null }) {
         continue;
       }
 
-      const groups = groupByKey(env.moment, days, options.format);
+      const groups = groupByKey(calendarConfig.moment, days, options.format);
       for (const key of groups.keys()) {
         const path = notePath(options.folder, key);
         const note = { key, path, state: 'create', reason: null };
@@ -351,8 +351,8 @@ async function executeBackfill(env, selection) {
     const snapshot = read.snapshot;
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
-    const now = env.now();
-    const renderContext = { moment: env.moment, calendar };
+    const now = calendar.now();
+    const renderContext = { moment: calendar.moment, calendar };
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
@@ -410,7 +410,7 @@ async function executeBackfill(env, selection) {
 
           const block = renderBlock(recognition, snapshot, settings, {
             ...renderContext,
-            now: env.now(),
+            now: calendar.now(),
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
@@ -432,7 +432,7 @@ async function executeBackfill(env, selection) {
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
                   ...renderContext,
-                  now: env.now(),
+                  now: calendar.now(),
                   eol: detectEol(latestContent),
                 }),
             });

@@ -176,10 +176,10 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
-    const renderContext = { moment: env.moment, calendar: calendarConfig };
+    const renderContext = { moment: calendarConfig.moment, calendar: calendarConfig };
     const block = renderBlock(recognition, read.snapshot, settings, {
       ...renderContext,
-      now: env.now(),
+      now: calendarConfig.now(),
       eol: detectEol(content),
     });
     // The outer read decides whether a write is needed at all; a current note
@@ -206,7 +206,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
             ...renderContext,
-            now: env.now(),
+            now: calendarConfig.now(),
             eol: detectEol(latestContent),
           }),
       });

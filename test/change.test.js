@@ -4,8 +4,8 @@
 // current window against the matching prior window.
 //
 // Driven only through the engine's public operations; expected values are
-// hand-computed from the snapshot fixtures. Calendar convention: locale-en,
-// Sunday-start weeks (see helpers.js). Every clock carries an explicit offset
+// hand-computed from the snapshot fixtures. Week convention: language `en`,
+// the suite's Sunday week start (see helpers.js). Every clock carries an explicit offset
 // and the host timezone is pinned to match, so local days never drift.
 
 process.env.TZ = 'Etc/GMT-3';
@@ -363,15 +363,7 @@ test('a yearly note renders no change even when settings ask for it', async () =
   assert.doesNotMatch(content, /vs /);
 });
 
-test('labels follow the moment locale for the weekday and the prior month name', async () => {
-  const moment = require('moment');
-  moment.defineLocale('xx-test', {
-    parentLocale: 'en',
-    week: { dow: 0, doy: 6 },
-    weekdays: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],
-    monthsShort: ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'],
-  });
-
+test('labels follow the display language for the weekday and the prior month name', async () => {
   const weekly = note.weekly('2026-W51');
   const monthly = note.monthly('2027-01');
   const days = { ...everyDay('2026-12-01', '2026-12-31', 1), ...everyDay('2027-01-01', '2027-01-05', 2) };
@@ -380,20 +372,17 @@ test('labels follow the moment locale for the weekday and the prior month name',
   const { env, readFile } = createEnv({
     now: '2026-12-15T10:00:00+03:00',
     calendar: fivePeriodConfig({ withQuarterly: true }),
+    language: 'de',
     backups: null,
     settings,
     snapshot: snapshotJson(days),
     files: { [weekly]: '', [monthly]: '' },
   });
-  try {
-    moment.locale('xx-test');
-    await createEngine(env).refreshNote(weekly);
-    env.now = () => moment('2027-01-05T10:00:00+03:00');
-    await createEngine(env).refreshNote(monthly);
-  } finally {
-    moment.locale('en');
-  }
+  await createEngine(env).refreshNote(weekly);
+  env.now = () => require('moment')('2027-01-05T10:00:00+03:00');
+  await createEngine(env).refreshNote(monthly);
 
+  // moment's `de` names: Dienstag, and "Dez." for December.
   assert.match(readFile(weekly), /^\*\*vs last week: \+0\.00 h\/day \(\+0%\) \(As of Dienstag\)\*\*$/m);
-  assert.match(readFile(monthly), /^\*\*vs Dez: \+1\.00 h\/day \(\+100%\) \(5 \/ 31\)\*\*$/m);
+  assert.match(readFile(monthly), /^\*\*vs Dez\.: \+1\.00 h\/day \(\+100%\) \(5 \/ 31\)\*\*$/m);
 });

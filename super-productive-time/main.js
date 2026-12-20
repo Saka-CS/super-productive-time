@@ -231,7 +231,7 @@ async function computePlan(env, { write, calendar = null }) {
         continue;
       }
 
-      const groups = groupByKey(env.moment, days, options.format);
+      const groups = groupByKey(calendarConfig.moment, days, options.format);
       for (const key of groups.keys()) {
         const path = notePath(options.folder, key);
         const note = { key, path, state: 'create', reason: null };
@@ -379,8 +379,8 @@ async function executeBackfill(env, selection) {
     const snapshot = read.snapshot;
     const settings = env.settings();
     const insertion = settings.insertion || 'after-frontmatter';
-    const now = env.now();
-    const renderContext = { moment: env.moment, calendar };
+    const now = calendar.now();
+    const renderContext = { moment: calendar.moment, calendar };
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
@@ -438,7 +438,7 @@ async function executeBackfill(env, selection) {
 
           const block = renderBlock(recognition, snapshot, settings, {
             ...renderContext,
-            now: env.now(),
+            now: calendar.now(),
             eol: detectEol(content),
           });
           // The outer read decides whether this existing note needs a write.
@@ -460,7 +460,7 @@ async function executeBackfill(env, selection) {
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
                   ...renderContext,
-                  now: env.now(),
+                  now: calendar.now(),
                   eol: detectEol(latestContent),
                 }),
             });
@@ -534,10 +534,10 @@ const INBOX_TITLE = 'Inbox';
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 // Day keys, month keys and the snapshot timestamp are always written in Western
-// digits, whatever locale the calendar runs in (ADR-0006). Each formatter clones
+// digits, whatever the display language is (ADR-0006). Each formatter clones
 // the moment and switches only the clone to `en`, at format time: the caller's
 // moment keeps its locale and week convention, and any week arithmetic must
-// already have happened in the active locale.
+// already have happened in the plugin's private locale (calendar.js).
 function formatInEn(date, pattern) {
   return date.clone().locale('en').format(pattern);
 }
@@ -812,7 +812,8 @@ __define("calendar.js", function (module, exports, __require) {
 'use strict';
 
 // The calendar configuration: every period's switch, folder and filename
-// format, plus the weekend days.
+// format, the weekend days, and the operation's private dates (week start and
+// language).
 //
 // `readCalendarConfiguration` is the only place that turns the plugin's
 // settings into this configuration. Every operation (recognition, status,
@@ -839,6 +840,72 @@ function weekendDaysOf(settings) {
   return [...new Set(value)];
 }
 
+/** Monday: the week start when the settings name none (0 = Sunday … 6 = Saturday). */
+const DEFAULT_WEEK_START = 1;
+
+/** The first day of the week from the settings; anything malformed means Monday. */
+function weekStartOf(settings) {
+  const value = isPlainObject(settings) ? settings.weekStart : undefined;
+  return Number.isInteger(value) && value >= 0 && value <= 6 ? value : DEFAULT_WEEK_START;
+}
+
+/**
+ * Obsidian display languages whose moment locale has another name. Everything
+ * else is tried as given, then by its base language, then falls back to `en`.
+ */
+const LANGUAGE_ALIASES = { zh: 'zh-cn', no: 'nb' };
+
+/**
+ * Whether `name` is a moment locale this moment knows. Asked of a throwaway
+ * moment instance, which loads a bundled locale on demand and otherwise keeps
+ * another locale; the shared locale is never changed.
+ */
+function hasLocale(moment, name) {
+  return moment().locale(name).locale() === name;
+}
+
+/** The moment locale that carries `language`'s digits and names. */
+function baseLocaleOf(moment, language) {
+  const normalized = String(language || '').toLowerCase().replace(/_/g, '-');
+  const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
+  const base = normalized.split('-')[0];
+  if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
+  return candidates.find((name) => name && hasLocale(moment, name)) || 'en';
+}
+
+/**
+ * The plugin's own moment locale for a language and week start: `language`'s
+ * digits and names, weeks starting on `weekStart`, and week 1 being the week
+ * containing 1 January (`doy = 6 + dow`). Defined once per combination and
+ * never made the shared locale: moment's `defineLocale` switches the shared
+ * locale as a side effect, so it is switched straight back.
+ */
+function privateLocale(moment, language, weekStart) {
+  const base = baseLocaleOf(moment, language);
+  const name = `x-spt-${base}-${weekStart}`;
+  if (!moment.locales().includes(name)) {
+    const shared = moment.locale();
+    moment.defineLocale(name, { parentLocale: base, week: { dow: weekStart, doy: 6 + weekStart } });
+    moment.locale(shared);
+  }
+  return name;
+}
+
+/**
+ * The operation's dates: a moment factory and clock in the private locale.
+ * `moment(input)` and `moment(input, format, strict)` behave like moment's own
+ * but always parse and format with the plugin's week convention and language,
+ * whatever the shared locale is.
+ */
+function privateDates(env, weekStart) {
+  const lib = env.moment;
+  const language = typeof env.language === 'function' ? env.language() : 'en';
+  const locale = privateLocale(lib, language, weekStart);
+  const dates = (input, format, strict) =>
+    format === undefined ? lib(input).locale(locale) : lib(input, format, locale, strict);
+  return { moment: dates, now: () => env.now().clone().locale(locale) };
+}
+
 /** One period's switch, folder and format; anything malformed reads as unset. */
 function periodOf(raw) {
   const value = isPlainObject(raw) ? raw : {};
@@ -854,6 +921,11 @@ function periodOf(raw) {
  * @property {Record<string, {enabled: boolean, folder: string, format: string}>} periods
  *   one entry per period kind
  * @property {number[]} weekendDays  0 = Sunday … 6 = Saturday
+ * @property {number} weekStart  the first day of the week, 0 = Sunday … 6 = Saturday
+ * @property {(input?: any, format?: string, strict?: boolean) => moment.Moment} moment
+ *   moment in the plugin's private locale: every period key, span and week
+ *   goes through it, never through the shared locale
+ * @property {() => moment.Moment} now  the clock in the private locale
  */
 
 /**
@@ -867,7 +939,8 @@ function readCalendarConfiguration(env) {
   const stored = isPlainObject(settings) && isPlainObject(settings.periods) ? settings.periods : {};
   const periods = {};
   for (const name of PERIODS) periods[name] = periodOf(stored[name]);
-  return { periods, weekendDays: weekendDaysOf(settings) };
+  const weekStart = weekStartOf(settings);
+  return { periods, weekendDays: weekendDaysOf(settings), weekStart, ...privateDates(env, weekStart) };
 }
 
 module.exports = {
@@ -1054,10 +1127,10 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     }
 
     const insertion = settings.insertion || 'after-frontmatter';
-    const renderContext = { moment: env.moment, calendar: calendarConfig };
+    const renderContext = { moment: calendarConfig.moment, calendar: calendarConfig };
     const block = renderBlock(recognition, read.snapshot, settings, {
       ...renderContext,
-      now: env.now(),
+      now: calendarConfig.now(),
       eol: detectEol(content),
     });
     // The outer read decides whether a write is needed at all; a current note
@@ -1084,7 +1157,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
             ...renderContext,
-            now: env.now(),
+            now: calendarConfig.now(),
             eol: detectEol(latestContent),
           }),
       });
@@ -1383,6 +1456,10 @@ const REASONS = {
   'empty-format': ({ label }) => ({
     cause: `no ${label} filename format is set`,
     hint: `Set a filename format for ${label} in Super Productive Time settings.`,
+  }),
+  'iso-weekly-format': ({ label }) => ({
+    cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
+    hint: `Use gggg for the year and ww for the week in Super Productive Time settings.`,
   }),
 };
 
@@ -2077,12 +2154,18 @@ __define("engine.js", function (module, exports, __require) {
  *   `readCalendarConfiguration` (calendar.js) turns the period fields into the
  *   operation's calendar configuration.
  *
+ * @property {() => string} language
+ *   Obsidian's display language (e.g. `en`, `ar`, `zh-TW`). Period keys use its
+ *   digits; an unknown language, or no getter at all, means `en`.
+ *
  * @property {() => moment.Moment} now
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
- *   The app's moment instance (the one Obsidian exposes). Week start and
- *   week-numbering come from its locale.
+ *   The app's moment library (the one Obsidian exposes). The engine never
+ *   reads or changes its shared locale: calendar.js builds a private locale
+ *   from the week-start setting and `language()`, and every period key, span
+ *   and week goes through that.
  *
  * ===========================================================================
  * Public operations
@@ -2323,6 +2406,8 @@ __define("periods.js", function (module, exports, __require) {
 //
 // Every function here receives the calendar configuration (calendar.js) the
 // current operation built; nothing reads the settings directly or caches them.
+// Keys are parsed and formatted with the configuration's private moment, so
+// the week start and digits never come from the shared moment locale.
 //
 // A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
@@ -2418,8 +2503,19 @@ function parsePeriodKey(moment, key, period, format) {
 }
 
 /**
+ * ISO week tokens (`GGGG`, `WW`, `W`, `E`) number weeks from Monday with week 1
+ * holding the first Thursday, whatever the plugin's week start is. A weekly
+ * note named with them would cover different days than its title, so such a
+ * format counts as not set up.
+ */
+function usesIsoWeekTokens(format) {
+  return /[GWE]/.test(removeEscapedCharacters(effectiveFormat(format)));
+}
+
+/**
  * Applies the usable-period rule to every period: a period is usable when it
- * is on, its folder is set and its format is set. An empty folder never means
+ * is on, its folder is set and its format is set (for weekly, without ISO week
+ * tokens). An empty folder never means
  * the whole vault. Returns one entry per period, in period order, with
  * `configured` and the stable `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
@@ -2435,6 +2531,7 @@ function periodEntries(calendar) {
     if (!raw.enabled) reason = 'disabled-in-settings';
     else if (!folder) reason = 'empty-folder';
     else if (!format.trim()) reason = 'empty-format';
+    else if (period === 'weekly' && usesIsoWeekTokens(format)) reason = 'iso-weekly-format';
 
     return { period, format, folder, configured: reason === null, reason };
   });
@@ -2459,7 +2556,7 @@ function matchesFormat(moment, entry, key) {
 function singleInferredPeriod(env, calendar, path) {
   const key = basenameOf(path).replace(/\.md$/i, '');
   const matches = periodEntries(calendar).filter((entry) =>
-    matchesFormat(env.moment, entry, key),
+    matchesFormat(calendar.moment, entry, key),
   );
   return matches.length === 1 ? matches[0] : null;
 }
@@ -2557,7 +2654,7 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     };
   }
 
-  const moment = env.moment;
+  const moment = calendar.moment;
   for (const entry of candidates) {
     const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
     if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
@@ -2676,8 +2773,8 @@ function periodNotePath(entry, date) {
 }
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
-async function todayPaths(env, configured) {
-  const today = env.now();
+async function todayPaths(env, calendar, configured) {
+  const today = calendar.now();
   const paths = [];
   const seen = new Set();
 
@@ -2836,7 +2933,7 @@ async function refreshToday(env) {
 
   let paths;
   try {
-    paths = await todayPaths(env, configured);
+    paths = await todayPaths(env, calendar, configured);
   } catch {
     paths = [];
   }
@@ -3324,7 +3421,7 @@ function previousPeriodDays(period, periodDays, moment) {
   const unit = COMPARISON_UNITS[period];
   if (!unit || !moment || periodDays.length === 0) return [];
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
-  // Weeks follow the calendar's own week start, so step back by length.
+  // Weeks follow the plugin's week start, so step back by length.
   const start =
     unit === 'week' ? first.clone().subtract(7, 'days') : first.clone().subtract(1, unit).startOf(unit);
   const end = unit === 'week' ? first.clone().subtract(1, 'day') : start.clone().endOf(unit);
@@ -3495,7 +3592,7 @@ function dayRangeMs(trackedByDay, start, end) {
 }
 
 /**
- * Sunday-start (or whatever the calendar's week start is) spans of the
+ * Spans of the period starting on the plugin's week start,
  * period, clipped to the period and labelled by date range rather than week
  * number. Only rows with hours appear unless zero-value rows are enabled.
  */
@@ -3544,8 +3641,8 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
 }
 
 /**
- * Total tracked hours per weekday in work-week order, starting on the calendar
- * convention's week start and labelled with the locale's short weekday names.
+ * Total tracked hours per weekday in work-week order, starting on the plugin's
+ * week start and labelled with the display language's short weekday names.
  * Totals, not averages per occurrence. Empty weekdays only with zero rows on.
  */
 function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
@@ -3955,6 +4052,10 @@ function createDefaultSettings() {
     showZeroRows: false,
     insertion: 'after-frontmatter',
 
+    // Weeks: the first day of the week, 0 = Sunday … 6 = Saturday. Week 1 of a
+    // year is always the week containing 1 January (ADR-0009).
+    weekStart: 1,
+
     // Per period
     periods: {
       daily: periodDefaults('daily', {
@@ -4011,6 +4112,9 @@ function mergeSettings(stored = {}) {
   }
   if (!Number.isInteger(merged.decimals) || merged.decimals < 0 || merged.decimals > 2) {
     merged.decimals = 2;
+  }
+  if (!Number.isInteger(merged.weekStart) || merged.weekStart < 0 || merged.weekStart > 6) {
+    merged.weekStart = 1;
   }
   if (!Number.isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;
@@ -4345,6 +4449,7 @@ const {
   TFolder,
   normalizePath,
   moment,
+  getLanguage,
 } = require('obsidian');
 
 const {
@@ -4685,6 +4790,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
       settings: () => this.settings,
+      language: displayLanguage,
       now: () => moment(),
       moment,
     };
@@ -4709,6 +4815,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.renderData(containerEl);
     this.renderDisplay(containerEl);
     this.renderPeriods(containerEl);
+    this.renderWeeks(containerEl);
 
     this.refreshStatus();
   }
@@ -4999,7 +5106,56 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       }
     }
   }
+
+  renderWeeks(containerEl) {
+    const settings = this.plugin.settings;
+
+    new Setting(containerEl).setName('Weeks').setHeading();
+
+    new Setting(containerEl)
+      .setName('First day of the week')
+      .setDesc(
+        'Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January.',
+      )
+      .addDropdown((dropdown) => {
+        for (const [day, label] of WEEKDAY_OPTIONS) dropdown.addOption(String(day), label);
+        dropdown.setValue(String(settings.weekStart)).onChange((value) =>
+          this.persist(() => {
+            settings.weekStart = Number(value);
+          }),
+        );
+      });
+  }
 }
+
+/**
+ * Obsidian's display language: `getLanguage()` where the API has it, otherwise
+ * the `language` Obsidian keeps in local storage (absent means English).
+ */
+function displayLanguage() {
+  if (typeof getLanguage === 'function') {
+    const language = getLanguage();
+    if (language) return language;
+  }
+  try {
+    const stored = globalThis.localStorage && globalThis.localStorage.getItem('language');
+    if (stored) return stored;
+  } catch {
+    // No local storage: English.
+  }
+  return 'en';
+}
+
+/** The seven weekdays as the week-start dropdown offers them, Monday first. */
+const WEEKDAY_OPTIONS = [
+  [1, 'Monday'],
+  [2, 'Tuesday'],
+  [3, 'Wednesday'],
+  [4, 'Thursday'],
+  [5, 'Friday'],
+  [6, 'Saturday'],
+  [0, 'Sunday'],
+];
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the

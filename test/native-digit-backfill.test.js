@@ -1,10 +1,9 @@
 'use strict';
 
-// Backfill under a calendar locale with its own digits (ADR-0006). Calendar
-// Plus names periodic notes with the shared moment in the active locale, so
-// under `ar`, `fa` and `hi` backfill must
-// create `٢٠٢٦-W٥١.md`, not `2026-W51.md`, while the snapshot's day keys stay
-// Western. Each scenario runs once in English and expects every native-digit
+// Backfill under a display language with its own digits (ADR-0006, ADR-0009).
+// Period keys use the digits of `language()`, so under `ar`, `fa` and `hi`
+// backfill must create `٢٠٢٦-W٥١.md`, not `2026-W51.md`, while the snapshot's
+// day keys stay Western. Each scenario runs once in English and expects every native-digit
 // run to plan the same periods and write the same hours.
 //
 // Driven only through the engine's public operations. Every clock carries an
@@ -21,7 +20,7 @@ const { createEnv, fivePeriodConfig, periodicNotePath: notePath, underEachNative
 const NOW = '2026-12-14T10:00:00+03:00';
 const HOUR = 3600000;
 
-// Calendar Plus's names for Fri 3 July and Mon 14 December 2026 in each locale.
+// The names for Fri 3 July and Mon 14 December 2026 in each locale.
 const KEYS = {
   en: {
     daily: ['2026-07-03', '2026-12-14'],
@@ -63,9 +62,10 @@ function snapshotJson({ days = {}, activity } = {}) {
   return JSON.stringify(value);
 }
 
-function fixture({ snapshot, settings, files = {} }) {
+function fixture({ snapshot, settings, files = {}, language = 'en' }) {
   return createEnv({
     now: NOW,
+    language,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
@@ -96,7 +96,7 @@ function totalsLine(content) {
   return match ? match[0] : null;
 }
 
-test('backfill plans and creates the notes Calendar Plus names in native digits', async () => {
+test('backfill plans and creates the notes named in the display language’s digits', async () => {
   const snapshot = snapshotJson({
     days: {
       '2026-07-03': { 'Draw A Box': HOUR },
@@ -117,7 +117,7 @@ test('backfill plans and creates the notes Calendar Plus names in native digits'
   assert.equal(englishResult.created, 9);
 
   await underEachNativeDigitLocale(
-    () => fixture({ snapshot }),
+    (language) => fixture({ snapshot, language }),
     async ({ env, readFile, writtenPaths }, locale) => {
       const engine = createEngine(env);
       const plan = await engine.planBackfill();
@@ -125,7 +125,7 @@ test('backfill plans and creates the notes Calendar Plus names in native digits'
       const keys = Object.fromEntries(
         plan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
       );
-      assert.deepEqual(keys, KEYS[locale], `${locale}: keys are Calendar Plus's names`);
+      assert.deepEqual(keys, KEYS[locale], `${locale}: keys are in the language's digits`);
 
       const result = await engine.executeBackfill(
         plan.rows.map((row) => row.period),
@@ -186,7 +186,7 @@ test('the renderable-activity gate and activity-day reporting match the English 
   assert.equal(englishStatus.activityDays, 3);
 
   await underEachNativeDigitLocale(
-    () => fixture({ snapshot, settings }),
+    (language) => fixture({ snapshot, settings, language }),
     async ({ env }, locale) => {
       const engine = createEngine(env);
       const plan = await engine.planBackfill();
