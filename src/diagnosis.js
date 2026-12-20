@@ -6,7 +6,7 @@
 // into different wording on different surfaces. The keys are the stable reason
 // codes the engine and the adapter already return; the values are plain
 // functions of the period label, because the same cause reads differently for
-// Daily, Second daily, Weekly, Monthly, Quarterly and Yearly.
+// Daily, Weekly, Monthly, Quarterly and Yearly.
 //
 // The catalog is internal: it is not exported from the engine and it is not a
 // public API. Surfaces ask it for a cause and a hint, then add their own
@@ -18,7 +18,6 @@
 /** The short label a period or series is named by in a sentence. */
 const PERIOD_LABELS = {
   daily: 'Daily',
-  secondDaily: 'Second daily',
   weekly: 'Weekly',
   monthly: 'Monthly',
   quarterly: 'Quarterly',
@@ -239,7 +238,7 @@ function snapshotUnavailableText(reason) {
 
 /**
  * Cause and hint per stable reason code. `label` is the series or kind label
- * already chosen by the caller (for example `Daily` or `Second daily`).
+ * already chosen by the caller (for example `Daily` or `Weekly`).
  *
  * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
  */
@@ -255,10 +254,6 @@ const REASONS = {
   'empty-folder': ({ label }) => ({
     cause: `no ${label} folder is set in Calendar Plus`,
     hint: `Set the ${label} folder in Calendar Plus settings.`,
-  }),
-  'same-folder-as-daily': () => ({
-    cause: 'Second daily uses the same folder as Daily',
-    hint: 'Choose a different folder for Second daily in Calendar Plus settings, or turn it off.',
   }),
   'disabled-in-settings': ({ label }) => ({
     cause: `${label} is switched off in Super Productive Time`,
