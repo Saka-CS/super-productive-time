@@ -15,11 +15,11 @@ const { PERIODS, periodSettings } = require('./settings.js');
 const { causeHint, describeReason } = require('./diagnosis.js');
 const { formatDayKey } = require('./backups.js');
 
-const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+/** One series per period (ADR-0009): series and period name the same thing. */
+const SERIES = PERIODS;
 
 const UNIT_BY_SERIES = {
   daily: 'day',
-  secondDaily: 'day',
   weekly: 'week',
   monthly: 'month',
   quarterly: 'quarter',
@@ -37,11 +37,6 @@ function normalizePath(path) {
 
 function normalizeFolder(folder) {
   return normalizePath(folder).replace(/^\/+|\/+$/g, '');
-}
-
-/** The five-period kind a series belongs to; the second daily series is daily. */
-function periodOfSeries(series) {
-  return series === 'secondDaily' ? 'daily' : series;
 }
 
 function basenameOf(path) {
@@ -119,11 +114,9 @@ function resolvePeriods(cpOptions, settings) {
     return { configured, unconfigured };
   }
 
-  const dailyFolder = normalizeFolder((cpOptions.daily || {}).folder);
-
   for (const series of SERIES) {
     const raw = cpOptions[series];
-    const period = periodOfSeries(series);
+    const period = series;
     const format = raw && typeof raw.format === 'string' ? raw.format : '';
     const folder = raw ? normalizeFolder(raw.folder) : '';
     const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled === true) };
@@ -131,9 +124,7 @@ function resolvePeriods(cpOptions, settings) {
     let reason = null;
     if (!raw || raw.enabled !== true) reason = 'disabled-in-calendar-plus';
     else if (!folder) reason = 'empty-folder';
-    else if (series === 'secondDaily' && folder === dailyFolder) {
-      reason = 'same-folder-as-daily';
-    } else if (!periodSettings(settings, period).enabled) {
+    else if (!periodSettings(settings, period).enabled) {
       reason = 'disabled-in-settings';
     } else if (!format.trim()) {
       reason = 'empty-format';
@@ -170,7 +161,7 @@ function matchesFormat(moment, entry, key) {
 /**
  * Matches a note's basename against every Calendar Plus series' filename
  * format, using the same effective-format and weekly-format rules recognition
- * uses. `secondDaily` collapses into the `daily` period kind.
+ * uses.
  *
  * @returns {{key: string, matches: object[], kinds: string[]}}
  */
@@ -195,16 +186,13 @@ function singleInferredSeries(env, cpOptions, path) {
   if (inferred.kinds.length !== 1) return null;
 
   const kind = inferred.kinds[0];
-  const candidates = inferred.matches.filter((entry) => entry.period === kind);
-  const chosen = candidates.find((entry) => entry.enabled) || candidates[0];
+  const chosen = inferred.matches.find((entry) => entry.period === kind);
   return { kind, chosen };
 }
 
 /**
  * Diagnosis for a note whose period is not ready. Exactly one matching kind is
  * specific enough to name; zero or several fall back to the generic message.
- * The chosen series is the first enabled one in series order, so a second daily
- * series never masks a working daily series.
  */
 function noConfiguredPeriodDiagnostics(env, cpOptions, path) {
   const match = singleInferredSeries(env, cpOptions, path);
@@ -260,7 +248,7 @@ function periodStatus(env) {
     return SERIES.map((series) =>
       withReasonText({
         series,
-        period: periodOfSeries(series),
+        period: series,
         configured: false,
         reason: 'calendar-plus-missing',
       }),
@@ -276,7 +264,7 @@ function periodStatus(env) {
     withReasonText(
       bySeries.get(series) || {
         series,
-        period: periodOfSeries(series),
+        period: series,
         configured: false,
         reason: 'not-configured',
       },

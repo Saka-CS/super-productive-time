@@ -146,7 +146,7 @@ command that creates notes and folders.
   available), `Tracked days: <N>` followed by `Activity days: <N>` (days with tracked
   hours, focus sessions or tasks done; a snapshot without activity data falls back to
   the tracked-day count), the backups directory in use and whether it was set manually
-  or detected, and a **Periods** list naming every period series as
+  or detected, and a **Periods** list naming each of the five periods as
   configured or explaining the cause and the setting that fixes it.
 
 ### Display
@@ -477,7 +477,7 @@ changes the note.
 
 A note is a periodic note only when it sits in the folder Calendar Plus configured for
 its period and its title parses as that period's filename format. When that check
-fails, the plugin matches the note's basename against every Calendar Plus series'
+fails, the plugin matches the note's basename against every Calendar Plus period's
 configured format. Exactly one matching period kind lets it name the setting to fix;
 zero or several matching kinds fall back to the generic guidance rather than guessing.
 The settings status panel and backfill dialog use the same cause and fix; a period row
@@ -506,20 +506,17 @@ Daily folder in Calendar Plus settings.`
   Calendar Plus settings; nothing was written.` When the period kind is unknown, the
   message says `it isn't inside a configured periodic-notes folder` and asks you to
   move the note or set its folder in Calendar Plus settings.
-- **The title does not match the filename format.** Inside one series' folder the
+- **The title does not match the filename format.** Inside one period's folder the
   format is named: `Super Productive Time: this note isn't a periodic note: its title
   doesn't match the Daily filename format (YYYY-MM-DD). Rename the note to match that
   format or change the format in Calendar Plus settings; nothing was written.` If
-  several series share the folder, the message stays generic.
+  several periods share the folder, the message stays generic.
 - **No period is ready and the filename matches no period, or more than one.** The
   generic fallback reads `Super Productive Time: this note isn't a periodic note
   because no periodic notes are ready in Calendar Plus. Enable the periods you use and
   set their Daily, Weekly, Monthly, Quarterly and Yearly folders in Calendar Plus
   settings, and check they are on in Super Productive Time settings; nothing was
   written.`
-- **The second daily series shares the Daily folder.** The status panel says `Second
-  daily: not configured — Second daily uses the same folder as Daily. Choose a
-  different folder for Second daily in Calendar Plus settings, or turn it off.`
 - **No filename format is set.** A backfill row names the missing format: `Monthly
   notes: no Monthly filename format is set in Calendar Plus. Set a filename format for
   Monthly in Calendar Plus settings. Nothing will be written.`
