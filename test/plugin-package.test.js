@@ -70,7 +70,84 @@ test('the plugin manifest declares the agreed identity and packaging', () => {
   assert.equal(manifest.version, '1.0.0');
   assert.equal(manifest.minAppVersion, '1.8.7');
   assert.equal(manifest.isDesktopOnly, false);
-  assert.equal(fs.existsSync(path.join(PLUGIN_DIR, 'styles.css')), false);
+});
+
+test('the distribution folder holds only the three files the community installer downloads', () => {
+  assert.deepEqual(fs.readdirSync(PLUGIN_DIR).sort(), ['main.js', 'manifest.json', 'styles.css']);
+});
+
+/** The rules of a plain stylesheet (no nesting, no at-rules but @media): [selectors, body]. */
+function cssRules(text) {
+  const withoutComments = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [];
+  const pattern = /([^{}]+)\{([^{}]*)\}/g;
+  let match;
+  while ((match = pattern.exec(withoutComments))) {
+    rules.push({ selectors: match[1].split(',').map((part) => part.trim()), body: match[2] });
+  }
+  return rules;
+}
+
+/** CSS specificity of a simple selector list entry as [ids, classes + pseudo-classes + attributes, elements]. */
+function specificity(raw) {
+  // :not() and :is() count as their argument; :where() counts nothing.
+  const selector = raw.replace(/:where\([^)]*\)/g, '').replace(/:(?:not|is)\(([^)]*)\)/g, ' $1');
+  const ids = (selector.match(/#[\w-]+/g) || []).length;
+  const classes = (selector.match(/\.[\w-]+|:(?!:)[\w-]+|\[[^\]]*\]/g) || []).length;
+  const elements = (selector.replace(/[.#:][\w-]+|\[[^\]]*\]/g, ' ').match(/\b[a-z][\w-]*/gi) || []).length;
+  return [ids, classes, elements];
+}
+
+const outranks = (a, b) => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2];
+
+test('styles.css uses theme variables only and scopes every selector to the plugin\'s classes (ADR-0003)', () => {
+  const css = fs.readFileSync(path.join(PLUGIN_DIR, 'styles.css'), 'utf8');
+  const rules = cssRules(css);
+  assert.ok(rules.length > 0);
+
+  for (const { selectors, body } of rules) {
+    for (const selector of selectors) {
+      assert.match(selector, /\.spt-[\w-]+/, `"${selector}" must be scoped to a plugin class`);
+    }
+    for (const declaration of body.split(';').map((part) => part.trim()).filter(Boolean)) {
+      const [property, ...rest] = declaration.split(':');
+      const value = rest.join(':');
+      if (/color|background|border|outline|shadow|fill|stroke/.test(property) && !/radius|width|style|collapse/.test(property)) {
+        assert.doesNotMatch(value, /#[0-9a-f]{3,8}\b|\b(?:rgb|rgba|hsl|hsla)\(/i, `${declaration} must use a theme variable`);
+        assert.doesNotMatch(
+          value.replace(/var\([^)]*\)/g, ''),
+          /\b(?:white|black|red|green|blue|gray|grey|yellow|orange|purple)\b/i,
+          `${declaration} must use a theme variable`,
+        );
+      }
+    }
+  }
+});
+
+test('the week strip\'s button rules outrank Obsidian\'s default button rule', () => {
+  const css = fs.readFileSync(path.join(PLUGIN_DIR, 'styles.css'), 'utf8');
+  const obsidianDefault = specificity('button:not(.clickable-icon)');
+  assert.deepEqual(obsidianDefault, [0, 1, 1]);
+
+  const buttonRules = cssRules(css).flatMap(({ selectors, body }) =>
+    selectors.filter((selector) => /\bbutton\b|\.spt-week-day\b(?!-)/.test(selector)).map((selector) => ({ selector, body })),
+  );
+  const cell = buttonRules.find(({ selector, body }) => /background-color/.test(body) && /padding/.test(body));
+  assert.ok(cell, 'a rule sets the cells\' background and padding');
+  for (const { selector } of buttonRules) {
+    assert.ok(outranks(specificity(selector), obsidianDefault), `"${selector}" must outrank button:not(.clickable-icon)`);
+  }
+  assert.ok(
+    buttonRules.some(({ selector, body }) => /:focus-visible/.test(selector) && /outline:\s*\d/.test(body)),
+    'every cell has a visible focus ring',
+  );
+});
+
+test('the adapter sets no inline styles and injects no stylesheet', () => {
+  for (const name of fs.readdirSync(SOURCE_DIR).filter((file) => file.endsWith('.js'))) {
+    const source = read(name);
+    assert.doesNotMatch(source, /\.style\b|setCssStyles|setCssProps|createEl\(\s*['"]style['"]|insertRule|adoptedStyleSheets/, name);
+  }
 });
 
 test('every engine module loads in Node and none reaches for Obsidian or the filesystem', () => {

@@ -40,6 +40,21 @@ function sectionDefaults() {
   };
 }
 
+/** Saturday and Sunday: the weekend when the settings name none. */
+const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
+
+/**
+ * The weekend from a stored value: weekday numbers 0 … 6, deduplicated and
+ * sorted. Anything malformed means Saturday and Sunday.
+ */
+function normalizeWeekendDays(value) {
+  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
+  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
+    return DEFAULT_WEEKEND_DAYS.slice();
+  }
+  return [...new Set(value)].sort((a, b) => a - b);
+}
+
 /** The filename format a fresh install fills in for each period. */
 const DEFAULT_FORMATS = {
   daily: 'YYYY-MM-DD',
@@ -78,6 +93,9 @@ function createDefaultSettings() {
     // Weeks: the first day of the week, 0 = Sunday … 6 = Saturday. Week 1 of a
     // year is always the week containing 1 January (ADR-0009).
     weekStart: 1,
+    // The weekend, as weekday numbers (0 = Sunday … 6 = Saturday). Empty and
+    // all seven are allowed; either leaves the weekend share out.
+    weekendDays: DEFAULT_WEEKEND_DAYS.slice(),
 
     // Per period
     periods: {
@@ -139,6 +157,7 @@ function mergeSettings(stored = {}) {
   if (!Number.isInteger(merged.weekStart) || merged.weekStart < 0 || merged.weekStart > 6) {
     merged.weekStart = 1;
   }
+  merged.weekendDays = normalizeWeekendDays(merged.weekendDays);
   if (!Number.isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;
   }
@@ -151,5 +170,6 @@ module.exports = {
   PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
+  normalizeWeekendDays,
   sectionDefaults,
 };

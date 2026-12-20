@@ -23,7 +23,7 @@ const path = require('node:path');
 const paths = require('./paths.js');
 const fixture = require('./fixture.js');
 const expected = require('./expected.js');
-const { createObsidian, requirePlugin } = require('./obsidian-stub.js');
+const { createObsidian, requirePlugin, El } = require('./obsidian-stub.js');
 const { createDefaultSettings } = require('../../src/settings.js');
 
 const REPO = path.join(__dirname, '..', '..');
@@ -2487,6 +2487,188 @@ async function scenarioO(runRoot) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Scenario P — the weekend from the plugin's settings, chosen with the week strip
+// ---------------------------------------------------------------------------
+
+/** The weekend setting, its strip's cells and its note, freshly drawn by the tab. */
+function weekStripView(plugin, { redraw = true } = {}) {
+  const tab = plugin.settingTabs[0];
+  if (redraw) tab.display();
+  const setting = tab.containerEl.settings.find((candidate) => candidate.name === 'Weekend');
+  assert.ok(setting, 'the settings tab has a "Weekend" setting');
+  const [strip] = setting.infoEl.findAll((el) => el.hasClass('spt-week-strip'));
+  const [note] = setting.infoEl.findAll((el) => el.hasClass('spt-week-strip-note'));
+  assert.ok(strip, 'the Weekend setting has a week strip');
+  const cells = strip.children;
+  return {
+    setting,
+    strip,
+    note,
+    cells,
+    labels: cells.map((cell) => cell.getAttribute('aria-label')),
+    names: cells.map((cell) => cell.children[0].text),
+    shape: cells
+      .map((cell) => {
+        let mark = cell.hasClass('is-weekend') ? 'W' : '.';
+        if (cell.hasClass('joins-previous')) mark = `<${mark}`;
+        if (cell.hasClass('joins-next')) mark = `${mark}>`;
+        return mark;
+      })
+      .join(' '),
+    tabStops: cells.filter((cell) => cell.getAttribute('tabindex') === '0'),
+  };
+}
+
+const focusedLabel = () => (El.activeElement ? El.activeElement.getAttribute('aria-label') : null);
+
+async function press(cell, key) {
+  return cell.dispatch('keydown', { key });
+}
+
+async function scenarioP(runRoot) {
+  group('Scenario P — the weekend from the plugin\'s settings, chosen with the week strip');
+
+  const ctx = await setup({ runRoot, label: 'p-weekend-strip', weekStart: null });
+  const dataJson = () => JSON.parse(ctx.gfs.readFileSync(path.join(ctx.pluginDir, 'data.json'), 'utf8'));
+
+  await check('the plugin ships styles.css next to main.js, installed with it', () => {
+    assert.deepEqual(fs.readdirSync(PLUGIN_SOURCE).sort(), ['main.js', 'manifest.json', 'styles.css']);
+    assert.ok(ctx.gfs.existsSync(path.join(ctx.pluginDir, 'styles.css')));
+  });
+
+  await check('a fresh install\'s weekend is Saturday and Sunday, one block at the end of a Monday week', () => {
+    assert.deepEqual(ctx.loaded.settings.weekendDays, [0, 6]);
+    const view = weekStripView(ctx.plugin);
+    assert.ok(view.setting.settingEl.hasClass('spt-weekend-setting'));
+    assert.equal(view.strip.getAttribute('role'), 'group');
+    assert.deepEqual(view.labels, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
+    assert.deepEqual(view.names, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    assert.equal(view.shape, '. . . . . W> <W');
+    assert.deepEqual(view.cells.map((cell) => cell.getAttribute('aria-pressed')), ['false', 'false', 'false', 'false', 'false', 'true', 'true']);
+    assert.ok(view.cells.every((cell) => cell.tagName === 'button' && cell.getAttribute('type') === 'button'));
+    assert.ok(view.cells.every((cell) => cell.children[1].hasClass('spt-week-day-mark')), 'every cell has a mark');
+    assert.equal(view.setting.desc, 'Saturday and Sunday. Used for the weekend share.');
+    assert.equal(view.note.text, '');
+  });
+
+  await check('the strip is one Tab stop; arrows, Home and End move the focus and stop at the ends', async () => {
+    const view = weekStripView(ctx.plugin);
+    assert.equal(view.tabStops.length, 1);
+    assert.equal(view.tabStops[0].getAttribute('aria-label'), 'Monday');
+
+    assert.equal(await press(view.cells[0], 'ArrowRight'), true);
+    assert.equal(focusedLabel(), 'Tuesday');
+    assert.deepEqual(weekStripView(ctx.plugin, { redraw: false }).tabStops.map((cell) => cell.getAttribute('aria-label')), ['Tuesday']);
+    await press(view.cells[1], 'End');
+    assert.equal(focusedLabel(), 'Sunday');
+    await press(view.cells[6], 'ArrowRight');
+    assert.equal(focusedLabel(), 'Sunday');
+    await press(view.cells[6], 'Home');
+    assert.equal(focusedLabel(), 'Monday');
+    await press(view.cells[0], 'ArrowLeft');
+    assert.equal(focusedLabel(), 'Monday');
+    assert.equal(await press(view.cells[0], 'Tab'), false, 'Tab leaves the strip');
+    assert.deepEqual(ctx.plugin.settings.weekendDays, [0, 6], 'moving never toggles');
+  });
+
+  await check('in a right-to-left layout the arrow keys are mirrored', async () => {
+    const view = weekStripView(ctx.plugin);
+    const original = globalThis.getComputedStyle;
+    globalThis.getComputedStyle = () => ({ direction: 'rtl' });
+    try {
+      await press(view.cells[2], 'ArrowLeft');
+      assert.equal(focusedLabel(), 'Thursday');
+      await press(view.cells[3], 'ArrowRight');
+      assert.equal(focusedLabel(), 'Wednesday');
+    } finally {
+      if (original === undefined) delete globalThis.getComputedStyle;
+      else globalThis.getComputedStyle = original;
+    }
+  });
+
+  await check('clicking Friday adds it to the weekend, saved, joined to Saturday and named in the description', async () => {
+    await weekStripView(ctx.plugin).cells[4].dispatch('click');
+    assert.deepEqual(ctx.plugin.settings.weekendDays, [0, 5, 6]);
+    assert.deepEqual(dataJson().weekendDays, [0, 5, 6]);
+    const view = weekStripView(ctx.plugin, { redraw: false });
+    assert.equal(view.shape, '. . . . W> <W> <W');
+    assert.equal(view.setting.desc, 'Friday, Saturday and Sunday. Used for the weekend share.');
+    assert.equal(focusedLabel(), 'Friday', 'the focus stays on the toggled day');
+  });
+
+  await check('Space and Enter toggle the focused day', async () => {
+    let view = weekStripView(ctx.plugin, { redraw: false });
+    assert.equal(await press(view.cells[4], ' '), true);
+    assert.deepEqual(ctx.plugin.settings.weekendDays, [0, 6]);
+    view = weekStripView(ctx.plugin, { redraw: false });
+    assert.equal(view.tabStops[0].getAttribute('aria-label'), 'Friday');
+    assert.equal(await press(view.cells[0], 'Enter'), true);
+    assert.deepEqual(ctx.plugin.settings.weekendDays, [0, 1, 6]);
+    assert.equal(focusedLabel(), 'Monday');
+    await press(weekStripView(ctx.plugin, { redraw: false }).cells[0], 'Enter');
+    assert.deepEqual(dataJson().weekendDays, [0, 6]);
+  });
+
+  await check('choosing Sunday as the first day reorders the strip at once: the weekend splits into the two ends', async () => {
+    const dropdown = weekStartDropdown(ctx.plugin);
+    const tab = ctx.plugin.settingTabs[0];
+    await dropdown.change('0');
+    const view = weekStripView(ctx.plugin, { redraw: false });
+    assert.ok(tab.containerEl.settings.includes(view.setting), 'the strip was redrawn in place');
+    assert.deepEqual(view.labels, ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+    assert.equal(view.shape, 'W . . . . . W');
+    assert.equal(view.setting.desc, 'Sunday and Saturday. Used for the weekend share.');
+    await dropdown.change('1');
+    assert.deepEqual(weekStripView(ctx.plugin, { redraw: false }).labels[0], 'Monday');
+  });
+
+  const weeklyKey = '2026-W51';
+  const weekendLine = async () => {
+    const vaultPath = ctx.periodPath('weekly', weeklyKey);
+    if (!ctx.exists(vaultPath)) await createPeriodNote(ctx, 'weekly', weeklyKey);
+    ctx.clearNotices();
+    await refreshActiveNote(ctx, vaultPath);
+    const match = /\*\*Weekend: [^*]+\*\*/.exec(ctx.read(vaultPath));
+    return match ? match[0] : null;
+  };
+
+  await check('weekend share follows the strip on the next render', async () => {
+    const tab = ctx.plugin.settingTabs[0];
+    tab.display();
+    const heading = tab.containerEl.settings.findIndex((setting) => setting.heading && setting.name === 'Weekly notes');
+    const toggle = tab.containerEl.settings.slice(heading + 1).find((setting) => setting.name === 'Weekend share');
+    await toggleOf(toggle).change(true);
+
+    // Mon 14 Dec 3.5 h, Tue 15 Dec 3 h, Sun 20 Dec 1 h: 7.5 h in W51.
+    assert.equal(await weekendLine(), '**Weekend: 1.00 h (13%)**');
+    await weekStripView(ctx.plugin).cells[0].dispatch('click');
+    assert.equal(await weekendLine(), '**Weekend: 4.50 h (60%)**');
+  });
+
+  await check('an empty weekend and all seven days show the inline note and leave weekend share out', async () => {
+    const NOTE = 'Notes show no weekend share while the weekend is empty or has all seven days.';
+    for (const index of [0, 5, 6]) await weekStripView(ctx.plugin).cells[index].dispatch('click');
+    assert.deepEqual(ctx.plugin.settings.weekendDays, []);
+    let view = weekStripView(ctx.plugin, { redraw: false });
+    assert.equal(view.shape, '. . . . . . .');
+    assert.equal(view.setting.desc, 'No weekend days. Used for the weekend share.');
+    assert.equal(view.note.text, NOTE);
+    assert.equal(await weekendLine(), null);
+
+    for (let index = 0; index < 7; index += 1) await weekStripView(ctx.plugin).cells[index].dispatch('click');
+    assert.deepEqual(ctx.plugin.settings.weekendDays, [0, 1, 2, 3, 4, 5, 6]);
+    view = weekStripView(ctx.plugin, { redraw: false });
+    assert.equal(view.shape, 'W> <W> <W> <W> <W> <W> <W');
+    assert.equal(view.setting.desc, 'Every day. Used for the weekend share.');
+    assert.equal(view.note.text, NOTE);
+    assert.equal(await weekendLine(), null);
+
+    await weekStripView(ctx.plugin).cells[2].dispatch('click');
+    assert.equal(weekStripView(ctx.plugin, { redraw: false }).note.text, '');
+  });
+}
+
 async function main() {
   const keep = process.argv.includes('--keep');
   const runRoot = paths.disposableRoot('sp-acceptance-run');
@@ -2513,6 +2695,7 @@ async function main() {
     await scenarioM(runRoot);
     await scenarioN(runRoot);
     await scenarioO(runRoot);
+    await scenarioP(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);

@@ -28,6 +28,8 @@ const {
   defaultSelection,
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
+  toggleWeekendDay,
+  weekStripKey,
 } = require('./engine.js');
 const {
   RETRY_REPORT,
@@ -691,9 +693,94 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         dropdown.setValue(String(settings.weekStart)).onChange((value) =>
           this.persist(() => {
             settings.weekStart = Number(value);
+            this.drawWeekStrip();
           }),
         );
       });
+
+    this.renderWeekend(containerEl);
+  }
+
+  /**
+   * The weekend's week strip (#49), on its own row under the setting's name
+   * and description. Its look lives in styles.css (ADR-0003).
+   */
+  renderWeekend(containerEl) {
+    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
+    const strip = setting.infoEl.createDiv({
+      cls: 'spt-week-strip',
+      attr: { role: 'group', 'aria-label': 'Weekend days' },
+    });
+    const note = setting.infoEl.createDiv({ cls: ['spt-week-strip-note', 'setting-item-description'] });
+    this.weekStrip = { setting, strip, note, buttons: [], focus: 0 };
+    this.drawWeekStrip();
+  }
+
+  /** Redraws the strip, description and note from the live settings. */
+  drawWeekStrip({ refocus = false } = {}) {
+    const view = this.weekStrip;
+    if (!view) return;
+    const model = this.plugin.engine.weekendStrip();
+
+    view.setting.setDesc(model.description);
+    view.note.setText(model.note || '');
+    view.strip.empty();
+    view.buttons = model.cells.map((cell, index) => {
+      const cls = ['spt-week-day'];
+      if (cell.weekend) cls.push('is-weekend');
+      if (cell.joinsPrevious) cls.push('joins-previous');
+      if (cell.joinsNext) cls.push('joins-next');
+      const button = view.strip.createEl('button', {
+        cls,
+        attr: {
+          type: 'button',
+          'aria-label': cell.long,
+          'aria-pressed': String(cell.weekend),
+          tabindex: index === view.focus ? '0' : '-1',
+        },
+      });
+      button.createSpan({ cls: 'spt-week-day-name', text: cell.short, attr: { 'aria-hidden': 'true' } });
+      button.createSpan({ cls: 'spt-week-day-mark', attr: { 'aria-hidden': 'true' } });
+      button.addEventListener('click', () => this.toggleWeekendAt(index));
+      button.addEventListener('keydown', (event) => this.weekStripKeydown(event, index));
+      return { button, day: cell.day };
+    });
+    if (refocus) view.buttons[view.focus].button.focus();
+  }
+
+  toggleWeekendAt(index) {
+    const view = this.weekStrip;
+    const settings = this.plugin.settings;
+    view.focus = index;
+    return this.persist(() => {
+      settings.weekendDays = toggleWeekendDay(settings.weekendDays, view.buttons[index].day);
+      this.drawWeekStrip({ refocus: true });
+    });
+  }
+
+  weekStripKeydown(event, index) {
+    const view = this.weekStrip;
+    const action = weekStripKey(index, event.key, { rtl: isRightToLeft(view.strip) });
+    if (!action) return undefined;
+    event.preventDefault();
+    if (action.toggle) return this.toggleWeekendAt(index);
+
+    view.focus = action.focus;
+    view.buttons.forEach(({ button }, position) =>
+      button.setAttribute('tabindex', position === action.focus ? '0' : '-1'),
+    );
+    view.buttons[action.focus].button.focus();
+    return undefined;
+  }
+}
+
+/** Whether `el` is laid out right to left (an RTL display language). */
+function isRightToLeft(el) {
+  try {
+    const view = el.win || globalThis;
+    return view.getComputedStyle(el).direction === 'rtl';
+  } catch {
+    return false;
   }
 }
 

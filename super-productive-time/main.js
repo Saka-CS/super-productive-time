@@ -822,22 +822,14 @@ __define("calendar.js", function (module, exports, __require) {
 // settings tab takes effect on the next one.
 
 const { isPlainObject } = __require('./backups.js');
-const { PERIODS } = __require('./settings.js');
-
-/** Saturday and Sunday: the weekend when the settings name none. */
-const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
+const { PERIODS, normalizeWeekendDays } = __require('./settings.js');
 
 /**
  * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday). A
  * missing or malformed value means Saturday and Sunday.
  */
 function weekendDaysOf(settings) {
-  const value = isPlainObject(settings) ? settings.weekendDays : undefined;
-  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
-  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
-    return DEFAULT_WEEKEND_DAYS.slice();
-  }
-  return [...new Set(value)];
+  return normalizeWeekendDays(isPlainObject(settings) ? settings.weekendDays : undefined);
 }
 
 /** Monday: the week start when the settings name none (0 = Sunday … 6 = Saturday). */
@@ -2304,6 +2296,7 @@ const discoverModule = __require('./discover.js');
 const backfillModule = __require('./backfill.js');
 const { decorateNote } = __require('./decorate.js');
 const refreshModule = __require('./refresh.js');
+const weekendModule = __require('./weekend.js');
 
 /**
  * Fresh status for the settings page. Deliberately backend-free: only the
@@ -2384,6 +2377,10 @@ function createEngine(env) {
     executeBackfill(selection) {
       return backfillModule.executeBackfill(env, selection);
     },
+
+    weekendStrip() {
+      return weekendModule.weekendStrip(env);
+    },
   };
 }
 
@@ -2396,6 +2393,8 @@ module.exports = {
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
+  toggleWeekendDay: weekendModule.toggleWeekendDay,
+  weekStripKey: weekendModule.weekStripKey,
 };
 });
 
@@ -4017,6 +4016,21 @@ function sectionDefaults() {
   };
 }
 
+/** Saturday and Sunday: the weekend when the settings name none. */
+const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
+
+/**
+ * The weekend from a stored value: weekday numbers 0 … 6, deduplicated and
+ * sorted. Anything malformed means Saturday and Sunday.
+ */
+function normalizeWeekendDays(value) {
+  if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
+  if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
+    return DEFAULT_WEEKEND_DAYS.slice();
+  }
+  return [...new Set(value)].sort((a, b) => a - b);
+}
+
 /** The filename format a fresh install fills in for each period. */
 const DEFAULT_FORMATS = {
   daily: 'YYYY-MM-DD',
@@ -4055,6 +4069,9 @@ function createDefaultSettings() {
     // Weeks: the first day of the week, 0 = Sunday … 6 = Saturday. Week 1 of a
     // year is always the week containing 1 January (ADR-0009).
     weekStart: 1,
+    // The weekend, as weekday numbers (0 = Sunday … 6 = Saturday). Empty and
+    // all seven are allowed; either leaves the weekend share out.
+    weekendDays: DEFAULT_WEEKEND_DAYS.slice(),
 
     // Per period
     periods: {
@@ -4116,6 +4133,7 @@ function mergeSettings(stored = {}) {
   if (!Number.isInteger(merged.weekStart) || merged.weekStart < 0 || merged.weekStart > 6) {
     merged.weekStart = 1;
   }
+  merged.weekendDays = normalizeWeekendDays(merged.weekendDays);
   if (!Number.isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;
   }
@@ -4128,6 +4146,7 @@ module.exports = {
   PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
+  normalizeWeekendDays,
   sectionDefaults,
 };
 });
@@ -4428,6 +4447,118 @@ module.exports = {
 };
 });
 
+__define("weekend.js", function (module, exports, __require) {
+'use strict';
+
+// The week strip: what the settings tab's weekend picker shows (#49).
+//
+// Seven cells in work-week order (from the week start), weekend cells marked
+// and joined to weekend neighbours so a weekend reads as one block, a
+// description naming the days in words, and an inline note when the weekend
+// is empty or has all seven days. The adapter only draws this and calls the
+// helpers below; it decides nothing about order, joins or wording.
+
+const { readCalendarConfiguration } = __require('./calendar.js');
+
+const ENGLISH_DAY_NAMES = [
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+];
+
+const NOTE = 'Notes show no weekend share while the weekend is empty or has all seven days.';
+
+// Any Sunday will do: day names are read from it plus 0 … 6 days.
+const A_SUNDAY = '2026-12-13';
+
+/** "A", "A and B", "A, B and C". */
+function listInWords(names) {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+function describe(order, weekendDays) {
+  let days;
+  if (weekendDays.length === 0) days = 'No weekend days';
+  else if (weekendDays.length >= 7) days = 'Every day';
+  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => ENGLISH_DAY_NAMES[day]));
+  return `${days}. Used for the weekend share.`;
+}
+
+/**
+ * @typedef {Object} WeekStripCell
+ * @property {number} day  0 = Sunday … 6 = Saturday
+ * @property {string} short  the short weekday name in Obsidian's display language
+ * @property {string} long  the long name, the cell's accessible name
+ * @property {boolean} weekend
+ * @property {boolean} joinsPrevious  a weekend cell whose previous cell is also weekend
+ * @property {boolean} joinsNext  a weekend cell whose next cell is also weekend
+ *
+ * @typedef {Object} WeekStrip
+ * @property {WeekStripCell[]} cells  seven, in work-week order
+ * @property {string} description  the weekend in words
+ * @property {string|null} note  shown under the strip when no weekend share can be rendered
+ */
+
+/** The strip for the current settings, read live. @returns {WeekStrip} */
+function weekendStrip(env) {
+  const calendar = readCalendarConfiguration(env);
+  const { weekStart, weekendDays } = calendar;
+  const order = Array.from({ length: 7 }, (_, index) => (weekStart + index) % 7);
+  const sunday = calendar.moment(A_SUNDAY, 'YYYY-MM-DD', true);
+  const isWeekend = (index) => index >= 0 && index < 7 && weekendDays.includes(order[index]);
+
+  const cells = order.map((day, index) => {
+    const date = sunday.clone().add(day, 'days');
+    const weekend = isWeekend(index);
+    return {
+      day,
+      short: date.format('ddd'),
+      long: date.format('dddd'),
+      weekend,
+      joinsPrevious: weekend && isWeekend(index - 1),
+      joinsNext: weekend && isWeekend(index + 1),
+    };
+  });
+
+  const empty = weekendDays.length === 0 || weekendDays.length >= 7;
+  return { cells, description: describe(order, weekendDays), note: empty ? NOTE : null };
+}
+
+/** The weekend with `day` switched in or out, sorted. */
+function toggleWeekendDay(weekendDays, day) {
+  const next = weekendDays.includes(day)
+    ? weekendDays.filter((value) => value !== day)
+    : [...weekendDays, day];
+  return next.sort((a, b) => a - b);
+}
+
+/**
+ * What a key does on the strip's focused cell at `index` (0 … 6): move the
+ * focus (arrows by one, stopping at the ends; Home and End to the ends), toggle
+ * the cell (Space, Enter), or nothing (null). Arrows are mirrored right to left.
+ */
+function weekStripKey(index, key, { rtl = false } = {}) {
+  const clamp = (value) => Math.min(6, Math.max(0, value));
+  const forward = rtl ? -1 : 1;
+  switch (key) {
+    case 'ArrowRight':
+      return { focus: clamp(index + forward) };
+    case 'ArrowLeft':
+      return { focus: clamp(index - forward) };
+    case 'Home':
+      return { focus: 0 };
+    case 'End':
+      return { focus: 6 };
+    case ' ':
+    case 'Enter':
+      return { toggle: true };
+    default:
+      return null;
+  }
+}
+
+module.exports = { weekendStrip, toggleWeekendDay, weekStripKey };
+});
+
 __define("main.js", function (module, exports, __require) {
 'use strict';
 
@@ -4459,6 +4590,8 @@ const {
   defaultSelection,
   PERIODS,
   PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
+  toggleWeekendDay,
+  weekStripKey,
 } = __require('./engine.js');
 const {
   RETRY_REPORT,
@@ -5122,9 +5255,94 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         dropdown.setValue(String(settings.weekStart)).onChange((value) =>
           this.persist(() => {
             settings.weekStart = Number(value);
+            this.drawWeekStrip();
           }),
         );
       });
+
+    this.renderWeekend(containerEl);
+  }
+
+  /**
+   * The weekend's week strip (#49), on its own row under the setting's name
+   * and description. Its look lives in styles.css (ADR-0003).
+   */
+  renderWeekend(containerEl) {
+    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
+    const strip = setting.infoEl.createDiv({
+      cls: 'spt-week-strip',
+      attr: { role: 'group', 'aria-label': 'Weekend days' },
+    });
+    const note = setting.infoEl.createDiv({ cls: ['spt-week-strip-note', 'setting-item-description'] });
+    this.weekStrip = { setting, strip, note, buttons: [], focus: 0 };
+    this.drawWeekStrip();
+  }
+
+  /** Redraws the strip, description and note from the live settings. */
+  drawWeekStrip({ refocus = false } = {}) {
+    const view = this.weekStrip;
+    if (!view) return;
+    const model = this.plugin.engine.weekendStrip();
+
+    view.setting.setDesc(model.description);
+    view.note.setText(model.note || '');
+    view.strip.empty();
+    view.buttons = model.cells.map((cell, index) => {
+      const cls = ['spt-week-day'];
+      if (cell.weekend) cls.push('is-weekend');
+      if (cell.joinsPrevious) cls.push('joins-previous');
+      if (cell.joinsNext) cls.push('joins-next');
+      const button = view.strip.createEl('button', {
+        cls,
+        attr: {
+          type: 'button',
+          'aria-label': cell.long,
+          'aria-pressed': String(cell.weekend),
+          tabindex: index === view.focus ? '0' : '-1',
+        },
+      });
+      button.createSpan({ cls: 'spt-week-day-name', text: cell.short, attr: { 'aria-hidden': 'true' } });
+      button.createSpan({ cls: 'spt-week-day-mark', attr: { 'aria-hidden': 'true' } });
+      button.addEventListener('click', () => this.toggleWeekendAt(index));
+      button.addEventListener('keydown', (event) => this.weekStripKeydown(event, index));
+      return { button, day: cell.day };
+    });
+    if (refocus) view.buttons[view.focus].button.focus();
+  }
+
+  toggleWeekendAt(index) {
+    const view = this.weekStrip;
+    const settings = this.plugin.settings;
+    view.focus = index;
+    return this.persist(() => {
+      settings.weekendDays = toggleWeekendDay(settings.weekendDays, view.buttons[index].day);
+      this.drawWeekStrip({ refocus: true });
+    });
+  }
+
+  weekStripKeydown(event, index) {
+    const view = this.weekStrip;
+    const action = weekStripKey(index, event.key, { rtl: isRightToLeft(view.strip) });
+    if (!action) return undefined;
+    event.preventDefault();
+    if (action.toggle) return this.toggleWeekendAt(index);
+
+    view.focus = action.focus;
+    view.buttons.forEach(({ button }, position) =>
+      button.setAttribute('tabindex', position === action.focus ? '0' : '-1'),
+    );
+    view.buttons[action.focus].button.focus();
+    return undefined;
+  }
+}
+
+/** Whether `el` is laid out right to left (an RTL display language). */
+function isRightToLeft(el) {
+  try {
+    const view = el.win || globalThis;
+    return view.getComputedStyle(el).direction === 'rtl';
+  } catch {
+    return false;
   }
 }
 

@@ -40,6 +40,9 @@ class El {
     this.children = [];
     this.settings = [];
     this.classes = [];
+    this.attributes = {};
+    this.listeners = {};
+    this.parent = null;
   }
 
   setText(value) {
@@ -55,9 +58,17 @@ class El {
     return this;
   }
 
+  /** Obsidian's `createEl`: `cls` (string or array), `text` and `attr` options. */
   createEl(tag, options = {}) {
     const child = new El(tag);
+    child.parent = this;
     if (options && options.text !== undefined) child.setText(options.text);
+    if (options && options.cls) {
+      for (const name of [].concat(options.cls)) child.addClass(...String(name).split(/\s+/).filter(Boolean));
+    }
+    if (options && options.attr) {
+      for (const [name, value] of Object.entries(options.attr)) child.setAttribute(name, value);
+    }
     this.children.push(child);
     return child;
   }
@@ -70,15 +81,72 @@ class El {
     return this.createEl('span', options);
   }
 
-  addClass(name) {
-    this.classes.push(name);
+  addClass(...names) {
+    for (const name of names) if (!this.classes.includes(name)) this.classes.push(name);
     return this;
   }
 
-  setAttribute() {
+  removeClass(...names) {
+    this.classes = this.classes.filter((name) => !names.includes(name));
     return this;
   }
+
+  hasClass(name) {
+    return this.classes.includes(name);
+  }
+
+  toggleClass(name, on) {
+    return on ? this.addClass(name) : this.removeClass(name);
+  }
+
+  setAttribute(name, value) {
+    if (name !== undefined) this.attributes[name] = String(value);
+    return this;
+  }
+
+  setAttr(name, value) {
+    return this.setAttribute(name, value);
+  }
+
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+  }
+
+  getAttr(name) {
+    return this.getAttribute(name);
+  }
+
+  addEventListener(type, handler) {
+    (this.listeners[type] = this.listeners[type] || []).push(handler);
+  }
+
+  /** Test-only: dispatches an event to this element's listeners; returns whether one prevented the default. */
+  async dispatch(type, init = {}) {
+    let prevented = false;
+    const event = { type, target: this, ...init, preventDefault: () => { prevented = true; } };
+    for (const handler of this.listeners[type] || []) await handler(event);
+    return prevented;
+  }
+
+  focus() {
+    El.activeElement = this;
+  }
+
+  /** Test-only: every descendant (depth first) matching `predicate`. */
+  findAll(predicate) {
+    const found = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (predicate(child)) found.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return found;
+  }
 }
+
+El.activeElement = null;
 
 class Component {
   constructor(kind) {
@@ -167,6 +235,12 @@ class Setting {
     this.name = '';
     this.desc = '';
     this.components = [];
+    this.settingEl = new El('div');
+    this.settingEl.addClass('setting-item');
+    this.infoEl = this.settingEl.createDiv({ cls: 'setting-item-info' });
+    this.nameEl = this.infoEl.createDiv({ cls: 'setting-item-name' });
+    this.descEl = this.infoEl.createDiv({ cls: 'setting-item-description' });
+    this.controlEl = this.settingEl.createDiv({ cls: 'setting-item-control' });
     if (containerEl && Array.isArray(containerEl.settings)) containerEl.settings.push(this);
   }
 
@@ -185,7 +259,8 @@ class Setting {
     return this;
   }
 
-  setClass() {
+  setClass(name) {
+    this.settingEl.addClass(name);
     return this;
   }
 
