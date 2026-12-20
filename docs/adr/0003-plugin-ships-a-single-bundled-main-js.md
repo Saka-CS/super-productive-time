@@ -1,4 +1,4 @@
-# 3. The plugin ships a single self-contained `main.js`
+# 3. The plugin ships a single self-contained `main.js`, plus an optional `styles.css`
 
 Date: 2026-12-14
 
@@ -34,7 +34,14 @@ Keep the modules in `src/` at the repository root, and generate
 `super-productive-time/main.js` as a single file that inlines them behind a tiny
 CommonJS registry. `scripts/build-plugin.js` performs the build; its output is
 committed so installing the plugin needs no toolchain. `super-productive-time/` is
-the distribution folder and holds only `manifest.json` and the generated `main.js`.
+the distribution folder and holds `manifest.json`, the generated `main.js` and, when the
+settings tab or rendered output needs custom styling, a hand-written `styles.css`. Those are
+the three files the community installer downloads, so nothing else is ever shipped.
+
+Styling lives in `styles.css`, not in `main.js`: no inline styles and no stylesheet injected
+at runtime. It uses Obsidian's theme variables (`--interactive-accent`,
+`--background-modifier-border`, …) rather than fixed colours, so it follows the person's
+theme, and its selectors are scoped to the plugin's own classes.
 
 Relative requires inside the bundle are rewritten to the bundle's own `__require`, so
 the delivered file contains no relative `require()` at all. The packaging test:
@@ -49,9 +56,9 @@ the delivered file contains no relative `require()` at all. The packaging test:
 
 - Manual and community-store installs both work: `main.js` is self-contained.
 - The distribution folder and the source are separate: `super-productive-time/`
-  contains only `manifest.json` and `main.js`, while `src/` is read by tests and the
-  build. Obsidian ignores everything outside `main.js`, and no source files are copied
-  into a vault. The tests import the modules directly, so seams stay individually
+  contains only `manifest.json`, `main.js` and, if present, `styles.css`, while `src/` is
+  read by tests and the build. Obsidian ignores every other file, and no source files are
+  copied into a vault. The tests import the modules directly, so seams stay individually
   testable.
 - Contributors must run `npm run build` after changing `src/`; `npm test` fails
   otherwise.
