@@ -351,8 +351,8 @@ an isolated profile over the DevTools protocol against a disposable test vault.
   `Module._load`, where relative requires do resolve, which is why the suite was green.
 - **After bundling:** the same real Obsidian loaded the plugin, registered all four
   commands (`refresh-this-note`, `refresh-today`, `refresh-all`, `backfill`) and the
-  settings tab, and showed only the then-expected *Calendar Plus is not installed* Notice (this
-  check predates ADR-0009; the plugin now has no startup Notice).
+  settings tab. (That run predates ADR-0009 and also showed a startup Notice the plugin no
+  longer has; it now loads without any Notice.)
   The plugin was verified both as the whole folder and as `main.js` + `manifest.json`
   alone (the shape the community installer uses).
 

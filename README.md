@@ -228,8 +228,11 @@ descending.
 
 The week convention — which day a week starts on, and which week is number one — is
 this plugin's own: the **First day of the week** setting, with week 1 being the week
-containing 1 January. It never reads or changes Obsidian's shared date settings, so
-another plugin that changes them cannot shift these weeks. Period keys (note titles)
+containing 1 January. The plugin keeps these in its own date settings, so another
+plugin that changes Obsidian's shared date settings cannot shift these weeks. It leaves
+the shared settings as they were: the only time it touches them is the instant it first
+sets up its own, when moment briefly switches the shared settings and the plugin switches
+them straight back in the same step. Period keys (note titles)
 use the digits of Obsidian's display language, so under Arabic a weekly note is
 `٢٠٢٦-W٥١`; the day keys in the hours snapshot always use Western digits.
 

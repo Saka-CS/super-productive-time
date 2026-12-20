@@ -22,6 +22,12 @@ function listInWords(names) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/**
+ * The weekend in words. It stays English while the cells use Obsidian's display
+ * language: the plugin's settings text is English throughout, and localised
+ * names inside an English sentence ("samedi and dimanche. Used for …") would
+ * read worse than either language alone.
+ */
 function describe(order, weekendDays) {
   let days;
   if (weekendDays.length === 0) days = 'No weekend days';

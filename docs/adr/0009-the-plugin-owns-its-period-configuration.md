@@ -25,8 +25,12 @@ lives in its own settings.
 - The first day of the week is a setting with the seven weekdays as choices, Monday by default.
   Week 1 of a year is the week containing 1 January. A weekly format that uses ISO week tokens
   (`GGGG`, `WW`, `W`, `E`) ignores that convention, so it counts as not set up and the status
-  panel points to `gggg`/`ww`. The plugin applies this to its own moment locale and never reads
-  or changes Obsidian's shared one, so another plugin changing the shared locale cannot shift it.
+  panel points to `gggg`/`ww`. The plugin applies this to its own moment locale, so another
+  plugin changing Obsidian's shared locale cannot shift it. The one exception: moment's
+  `defineLocale` makes the new locale the shared one as a side effect, and no public moment API
+  avoids that. So the first time a private locale is defined, the plugin notes the shared locale,
+  defines its own, and switches the shared locale straight back, all in one synchronous call.
+  Apart from that the plugin never reads or changes the shared locale.
 - The weekend is a setting, Saturday and Sunday by default.
 - Period keys use the digits of Obsidian's display language. Day keys and month keys stay in
   Western digits (ADR-0006).

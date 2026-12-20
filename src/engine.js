@@ -93,10 +93,13 @@
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
- *   The app's moment library (the one Obsidian exposes). The engine never
- *   reads or changes its shared locale: calendar.js builds a private locale
- *   from the week-start setting and `language()`, and every period key, span
- *   and week goes through that.
+ *   The app's moment library (the one Obsidian exposes). calendar.js builds a
+ *   private locale from the week-start setting and `language()`, and every
+ *   period key, span and week goes through that. The shared locale is touched
+ *   only when a private locale is first defined: moment's `defineLocale`
+ *   switches the shared locale as a side effect, so calendar.js restores it at
+ *   once, within that one synchronous call. It is never otherwise read or
+ *   changed.
  *
  * ===========================================================================
  * Public operations

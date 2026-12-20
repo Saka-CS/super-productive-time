@@ -23,7 +23,7 @@ const LANGUAGE_ALIASES = { zh: 'zh-cn', no: 'nb' };
 /**
  * Whether `name` is a moment locale this moment knows. Asked of a throwaway
  * moment instance, which loads a bundled locale on demand and otherwise keeps
- * another locale; the shared locale is never changed.
+ * another locale; the shared locale is not changed.
  */
 function hasLocale(moment, name) {
   return moment().locale(name).locale() === name;
@@ -41,9 +41,13 @@ function baseLocaleOf(moment, language) {
 /**
  * The plugin's own moment locale for a language and week start: `language`'s
  * digits and names, weeks starting on `weekStart`, and week 1 being the week
- * containing 1 January (`doy = 6 + dow`). Defined once per combination and
- * never made the shared locale: moment's `defineLocale` switches the shared
- * locale as a side effect, so it is switched straight back.
+ * containing 1 January (`doy = 6 + dow`). Defined once per combination.
+ *
+ * This is the only place the shared locale is read or changed. Moment's
+ * `defineLocale` makes the new locale the shared one as a side effect (no
+ * public API avoids it), so the shared locale is noted first and restored at
+ * once, within this one synchronous call. When the locale already exists the
+ * shared locale is not touched at all.
  */
 function privateLocale(moment, language, weekStart) {
   const base = baseLocaleOf(moment, language);
