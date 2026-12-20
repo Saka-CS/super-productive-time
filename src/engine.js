@@ -85,12 +85,18 @@
  *   `readCalendarConfiguration` (calendar.js) turns the period fields into the
  *   operation's calendar configuration.
  *
+ * @property {() => string} language
+ *   Obsidian's display language (e.g. `en`, `ar`, `zh-TW`). Period keys use its
+ *   digits; an unknown language, or no getter at all, means `en`.
+ *
  * @property {() => moment.Moment} now
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
- *   The app's moment instance (the one Obsidian exposes). Week start and
- *   week-numbering come from its locale.
+ *   The app's moment library (the one Obsidian exposes). The engine never
+ *   reads or changes its shared locale: calendar.js builds a private locale
+ *   from the week-start setting and `language()`, and every period key, span
+ *   and week goes through that.
  *
  * ===========================================================================
  * Public operations

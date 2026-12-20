@@ -15,8 +15,9 @@ const realMoment = require('moment');
 const { CLOCK } = require('./expected.js');
 
 // ---------------------------------------------------------------------------
-// A moment with a frozen clock. The real moment instance stays the source of
-// the week convention: Sunday-start weeks, the week holding 1 January first.
+// A moment with a frozen clock. The shared locale is left exactly as moment
+// ships it: the plugin's week convention comes from its own week-start setting
+// and its digits from `getLanguage()`, never from the shared locale.
 // ---------------------------------------------------------------------------
 
 function createMoment() {
@@ -25,8 +26,6 @@ function createMoment() {
     const value = realMoment[key];
     fixed[key] = typeof value === 'function' ? value.bind(realMoment) : value;
   }
-  realMoment.locale('en');
-  realMoment.updateLocale('en', { week: { dow: 0, doy: 6 } });
   return fixed;
 }
 
@@ -607,8 +606,9 @@ class Plugin {
  * @param {boolean} [options.desktop]
  * @param {string} [options.configDir]  the vault's config folder, `.obsidian` by default
  * @param {Object} options.fs             the guarded filesystem
+ * @param {string} [options.language]     Obsidian's display language, `en` by default
  */
-function createObsidian({ vaultRoot, fakeHome, desktop = true, configDir, fs }) {
+function createObsidian({ vaultRoot, fakeHome, desktop = true, configDir, fs, language = 'en' }) {
   const moment = createMoment();
   const notices = [];
   const fsOpens = [];
@@ -696,6 +696,7 @@ function createObsidian({ vaultRoot, fakeHome, desktop = true, configDir, fs }) 
     Platform,
     normalizePath,
     moment,
+    getLanguage: () => language,
     getFrontMatterInfo(content) {
       const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
       if (!match) return { exists: false, frontmatter: '', from: 0, to: 0 };

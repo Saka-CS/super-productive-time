@@ -1,104 +1,68 @@
 'use strict';
 
-// The shared native-digit locale fixture: a scenario runs once under each
-// native-digit locale under test, with the calendar's week convention applied
-// after the environment is built, and the shared moment always returns to `en`.
+// The shared native-digit language fixture and the language the engine takes
+// its digits from (ADR-0006, ADR-0009): a scenario runs once per native-digit
+// language with `language()` reporting it, and the shared moment locale is
+// never touched.
+
+process.env.TZ = 'Etc/GMT-3';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const moment = require('moment');
 
-const { createEnv, NATIVE_DIGIT_LOCALES, underEachNativeDigitLocale } = require('./helpers.js');
+const { createEngine } = require('../src/engine.js');
+const {
+  createEnv,
+  weeklyOnlyConfig,
+  WEEKLY_FOLDER,
+  NATIVE_DIGIT_LOCALES,
+  underEachNativeDigitLocale,
+} = require('./helpers.js');
 
-/** Each native-digit locale's week convention, as moment holds it right now. */
-function localeWeeks() {
-  return Object.fromEntries(
-    NATIVE_DIGIT_LOCALES.map((locale) => {
-      const data = moment.localeData(locale);
-      return [locale, { dow: data.firstDayOfWeek(), doy: data.firstDayOfYear() }];
-    }),
-  );
-}
-
-// Read before any test runs a scenario.
-const WEEKS_BEFORE_ANY_RUN = localeWeeks();
-
-test('the native-digit locales under test are ar, fa and hi', () => {
+test('the native-digit languages under test are ar, fa and hi', () => {
   assert.deepEqual(NATIVE_DIGIT_LOCALES, ['ar', 'fa', 'hi']);
 });
 
-test('a scenario runs under each native-digit locale, after its environment is built', async () => {
+test('a scenario runs once per native-digit language, with language() reporting it', async () => {
   const seen = [];
   await underEachNativeDigitLocale(
-    (locale) => ({ locale, ...createEnv() }),
-    async (fixture, locale) => {
-      const year = fixture.env.now().format('YYYY');
-      seen.push({ locale, built: fixture.locale, active: moment.locale(), year });
+    (language) => ({ built: language, ...createEnv({ language }) }),
+    async (fixture, language) => {
+      seen.push({ language, built: fixture.built, reported: fixture.env.language(), shared: moment.locale() });
     },
   );
   assert.deepEqual(seen, [
-    { locale: 'ar', built: 'ar', active: 'ar', year: '٢٠٢٦' },
-    { locale: 'fa', built: 'fa', active: 'fa', year: '۲۰۲۶' },
-    { locale: 'hi', built: 'hi', active: 'hi', year: '२०२६' },
-  ]);
-  assert.equal(moment.locale(), 'en');
-});
-
-test('the calendar week convention applies under each locale, Sunday-first by default', async () => {
-  const firstDays = [];
-  await underEachNativeDigitLocale(
-    () => createEnv(),
-    async () => {
-      firstDays.push(moment.localeData().firstDayOfWeek());
-    },
-  );
-  assert.deepEqual(firstDays, [0, 0, 0]);
-
-  const custom = [];
-  await underEachNativeDigitLocale(
-    () => createEnv(),
-    async () => {
-      custom.push([moment.localeData().firstDayOfWeek(), moment.localeData().firstDayOfYear()]);
-    },
-    { week: { dow: 1, doy: 4 } },
-  );
-  assert.deepEqual(custom, [
-    [1, 4],
-    [1, 4],
-    [1, 4],
+    { language: 'ar', built: 'ar', reported: 'ar', shared: 'en' },
+    { language: 'fa', built: 'fa', reported: 'fa', shared: 'en' },
+    { language: 'hi', built: 'hi', reported: 'hi', shared: 'en' },
   ]);
 });
 
-test('the shared moment returns to en even when a scenario throws', async () => {
-  await assert.rejects(
-    underEachNativeDigitLocale(
-      () => createEnv(),
-      async () => {
-        throw new Error('boom');
-      },
-    ),
-    /boom/,
-  );
-  assert.equal(moment.locale(), 'en');
-  assert.equal(moment().format('YYYY').length, 4);
-  assert.match(moment('2026-12-20').format('YYYY-MM-DD'), /^2026-12-20$/);
+/** The weekly status row and the recognition of `key` under `language`. */
+function weeklyUnder(language, key) {
+  const { env } = createEnv({ calendar: weeklyOnlyConfig(), language });
+  return createEngine(env).recognizeNote(`${WEEKLY_FOLDER}/${key}.md`);
+}
+
+test('period keys take their digits from language(), day keys stay Western', () => {
+  const recognition = weeklyUnder('fa', '۲۰۲۶-W۵۱');
+  assert.equal(recognition.recognized, true);
+  assert.equal(recognition.startDate, '2026-12-13');
+  assert.equal(recognition.endDate, '2026-12-19');
+  // The same note named in Western digits is not this language's key.
+  assert.equal(weeklyUnder('fa', '2026-W51').recognized, false);
 });
 
-test('each locale keeps the week convention moment ships for it after any run', async () => {
-  // Saturday-first for ar and fa, Sunday-first for hi.
-  const shipped = { ar: { dow: 6, doy: 12 }, fa: { dow: 6, doy: 12 }, hi: { dow: 0, doy: 6 } };
-  assert.deepEqual(WEEKS_BEFORE_ANY_RUN, shipped);
+test('a regional display language uses its base language’s digits', () => {
+  // moment has no `ar-xx` locale: the base language `ar` decides.
+  assert.equal(weeklyUnder('ar-XX', '٢٠٢٦-W٥١').recognized, true);
+});
 
-  await assert.rejects(
-    underEachNativeDigitLocale(
-      () => createEnv(),
-      async () => {
-        throw new Error('boom');
-      },
-      { week: { dow: 1, doy: 4 } },
-    ),
-    /boom/,
-  );
-
-  assert.deepEqual(localeWeeks(), shipped);
+test('a display language moment does not know falls back to Western digits', () => {
+  assert.equal(weeklyUnder('tlh', '2026-W51').recognized, true);
+  // An environment without language() at all behaves the same.
+  const { env } = createEnv({ calendar: weeklyOnlyConfig() });
+  delete env.language;
+  assert.equal(createEngine(env).recognizeNote(`${WEEKLY_FOLDER}/2026-W51.md`).recognized, true);
 });

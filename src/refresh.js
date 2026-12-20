@@ -48,8 +48,8 @@ function periodNotePath(entry, date) {
 }
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
-async function todayPaths(env, configured) {
-  const today = env.now();
+async function todayPaths(env, calendar, configured) {
+  const today = calendar.now();
   const paths = [];
   const seen = new Set();
 
@@ -208,7 +208,7 @@ async function refreshToday(env) {
 
   let paths;
   try {
-    paths = await todayPaths(env, configured);
+    paths = await todayPaths(env, calendar, configured);
   } catch {
     paths = [];
   }

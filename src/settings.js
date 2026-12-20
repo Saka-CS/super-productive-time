@@ -75,6 +75,10 @@ function createDefaultSettings() {
     showZeroRows: false,
     insertion: 'after-frontmatter',
 
+    // Weeks: the first day of the week, 0 = Sunday … 6 = Saturday. Week 1 of a
+    // year is always the week containing 1 January (ADR-0009).
+    weekStart: 1,
+
     // Per period
     periods: {
       daily: periodDefaults('daily', {
@@ -131,6 +135,9 @@ function mergeSettings(stored = {}) {
   }
   if (!Number.isInteger(merged.decimals) || merged.decimals < 0 || merged.decimals > 2) {
     merged.decimals = 2;
+  }
+  if (!Number.isInteger(merged.weekStart) || merged.weekStart < 0 || merged.weekStart > 6) {
+    merged.weekStart = 1;
   }
   if (!Number.isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;

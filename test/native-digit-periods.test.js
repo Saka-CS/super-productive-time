@@ -1,8 +1,8 @@
 'use strict';
 
-// Periodic notes named in native digits (ADR-0006). Calendar Plus names notes
-// with the shared moment in the active locale, so under `ar`, `fa` and `hi` a
-// weekly note is `٢٠٢٦-W٥١`. The snapshot's day keys are Western digits on
+// Periodic notes named in native digits (ADR-0006, ADR-0009). Period keys use
+// the digits of the display language (`language()`), so under `ar`, `fa` and
+// `hi` a weekly note is `٢٠٢٦-W٥١`. The snapshot's day keys are Western digits on
 // every device, so every day key period recognition and rendering compute must
 // be too. Each scenario renders the same note under `en` first and expects the
 // native-digit run to match it.
@@ -18,7 +18,6 @@ const moment = require('moment');
 
 const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const {
-  configureLocale,
   createEnv,
   fivePeriodConfig,
   periodicNotePath: notePath,
@@ -27,9 +26,9 @@ const {
 
 const HOUR = 3600000;
 
-// Calendar Plus's names for Tue 15 December, week 51, December, Q4 and 2026
-// (`YYYY-MM-DD`, `gggg-[W]ww`, `YYYY-MM`, `YYYY-[Q]Q`, `YYYY`) in each locale's
-// own digits.
+// The names for Tue 15 December, week 51, December, Q4 and 2026
+// (`YYYY-MM-DD`, `gggg-[W]ww`, `YYYY-MM`, `YYYY-[Q]Q`, `YYYY`) in each
+// language's own digits.
 const NATIVE_KEYS = {
   ar: { daily: '٢٠٢٦-١٢-١٥', weekly: '٢٠٢٦-W٥١', monthly: '٢٠٢٦-١٢', quarterly: '٢٠٢٦-Q٤', yearly: '٢٠٢٦' },
   fa: { daily: '۲۰۲۶-۱۲-۱۵', weekly: '۲۰۲۶-W۵۱', monthly: '۲۰۲۶-۱۲', quarterly: '۲۰۲۶-Q۴', yearly: '۲۰۲۶' },
@@ -82,9 +81,11 @@ function allSections(period) {
   return settings;
 }
 
-function fixture(path, { now, days, settings }) {
+function fixture(path, { now, days, settings }, { language = 'en', weekStart } = {}) {
   return createEnv({
     now,
+    language,
+    ...(weekStart === undefined ? {} : { weekStart }),
     calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
@@ -93,37 +94,31 @@ function fixture(path, { now, days, settings }) {
   });
 }
 
-/** Renders the English-named note under `en`: the expected block. */
-async function englishRun(period, options, { week } = {}) {
+/** Renders the English-named note in `en`: the expected block. */
+async function englishRun(period, options, { weekStart } = {}) {
   const path = notePath(period, ENGLISH_KEYS[period]);
-  const { env, readFile } = fixture(path, options);
-  try {
-    if (week) moment.updateLocale('en', { week });
-    const outcome = await createEngine(env).refreshNote(path);
-    assert.equal(outcome.status, 'written', 'the English run renders');
-  } finally {
-    configureLocale();
-  }
+  const { env, readFile } = fixture(path, options, { weekStart });
+  const outcome = await createEngine(env).refreshNote(path);
+  assert.equal(outcome.status, 'written', 'the English run renders');
   return readFile(path);
 }
 
 /** Refreshes the native-named note under each locale and expects `expected(locale)`. */
-async function expectEachNativeRun(period, options, expected, { week } = {}) {
+async function expectEachNativeRun(period, options, expected, { weekStart } = {}) {
   await underEachNativeDigitLocale(
-    (locale) => fixture(notePath(period, NATIVE_KEYS[locale][period]), options),
+    (locale) => fixture(notePath(period, NATIVE_KEYS[locale][period]), options, { language: locale, weekStart }),
     async ({ env, readFile }, locale) => {
       const path = notePath(period, NATIVE_KEYS[locale][period]);
       const outcome = await createEngine(env).refreshNote(path);
       assert.equal(outcome.status, 'written', locale);
-      assert.equal(outcome.key, NATIVE_KEYS[locale][period], `${locale}: the period key stays in the active locale`);
+      assert.equal(outcome.key, NATIVE_KEYS[locale][period], `${locale}: the period key stays in the language's digits`);
       assert.equal(readFile(path), expected(locale), locale);
     },
-    week ? { week } : undefined,
   );
 }
 
-/** A display word in the active locale, as the block labels it. */
-const localized = (iso, pattern) => moment(iso).format(pattern);
+/** A display word in `locale`, as the block labels it. */
+const localized = (locale, iso, pattern) => moment(iso).locale(locale).format(pattern);
 
 // W51: Sun 13 to Sat 19 December. W50 one hour a day; W51 1.5 hours of Draw A
 // Box a day, except Mon 14 to Wed 16, which are one hour of Read.
@@ -140,18 +135,18 @@ test('a completed weekly note named in native digits renders the same block as i
   assert.match(expected, /vs last week/);
 
   await underEachNativeDigitLocale(
-    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options, { language: locale }) }),
     async ({ env, readFile }, locale) => {
       const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
       const outcome = await createEngine(env).refreshNote(path);
       assert.equal(outcome.status, 'written', locale);
-      assert.equal(outcome.key, NATIVE_KEYS[locale].weekly, `${locale}: the period key stays in the active locale`);
+      assert.equal(outcome.key, NATIVE_KEYS[locale].weekly, `${locale}: the period key stays in the language's digits`);
       assert.equal(readFile(path), expected, locale);
     },
   );
 });
 
-test('a partial weekly note in native digits counts elapsed days from today and labels the weekday in the locale', async () => {
+test('a partial weekly note in native digits counts elapsed days from today and labels the weekday in the language', async () => {
   // Today is Tuesday 15 December: K = 3 of 7.
   const options = {
     now: '2026-12-15T09:00:00+03:00',
@@ -162,8 +157,8 @@ test('a partial weekly note in native digits counts elapsed days from today and 
   assert.match(expected, /Tracked days: 3 \/ 3/);
   assert.match(expected, /\(As of Tuesday\)/);
 
-  await expectEachNativeRun('weekly', options, () =>
-    expected.replace('As of Tuesday', `As of ${localized('2026-12-15', 'dddd')}`),
+  await expectEachNativeRun('weekly', options, (locale) =>
+    expected.replace('As of Tuesday', `As of ${localized(locale, '2026-12-15', 'dddd')}`),
   );
 });
 
@@ -178,10 +173,10 @@ test('a monthly note in native digits renders its week rows and compares with th
   assert.match(expected, /\*\*vs Nov: \+1\.00 h\/day \(\+100%\) \(10 \/ 31\)\*\*/);
   assert.match(expected, /\| Dec 1–5 \| 10\.00 h \|\n\| Dec 6–12 \| 10\.00 h \|/);
 
-  await expectEachNativeRun('monthly', options, () =>
+  await expectEachNativeRun('monthly', options, (locale) =>
     expected
-      .replace('vs Nov', `vs ${localized('2026-11-01', 'MMM')}`)
-      .replace(/\| Dec /g, `| ${localized('2026-12-01', 'MMM')} `),
+      .replace('vs Nov', `vs ${localized(locale, '2026-11-01', 'MMM')}`)
+      .replace(/\| Dec /g, `| ${localized(locale, '2026-12-01', 'MMM')} `),
   );
 });
 
@@ -214,11 +209,11 @@ test('a quarterly note in native digits renders its month rows and compares with
   assert.match(expected, /\*\*vs Q3: \+1\.00 h\/day \(\+100%\) \(71 \/ 92\)\*\*/);
   assert.match(expected, /\| Oct \| 62\.00 h \|\n\| Nov \| 60\.00 h \|\n\| Dec \| 20\.00 h \|/);
 
-  await expectEachNativeRun('quarterly', options, () =>
+  await expectEachNativeRun('quarterly', options, (locale) =>
     expected
-      .replace('| Oct |', `| ${localized('2026-10-01', 'MMM')} |`)
-      .replace('| Nov |', `| ${localized('2026-11-01', 'MMM')} |`)
-      .replace('| Dec |', `| ${localized('2026-12-01', 'MMM')} |`),
+      .replace('| Oct |', `| ${localized(locale, '2026-10-01', 'MMM')} |`)
+      .replace('| Nov |', `| ${localized(locale, '2026-11-01', 'MMM')} |`)
+      .replace('| Dec |', `| ${localized(locale, '2026-12-01', 'MMM')} |`),
   );
 });
 
@@ -232,26 +227,26 @@ test('a yearly note in native digits renders its month rows', async () => {
   const expected = await englishRun('yearly', options);
   assert.match(expected, /\| Nov \| 3\.00 h \|\n\| Dec \| 4\.00 h \|/);
 
-  await expectEachNativeRun('yearly', options, () =>
+  await expectEachNativeRun('yearly', options, (locale) =>
     expected
-      .replace('| Nov |', `| ${localized('2026-11-01', 'MMM')} |`)
-      .replace('| Dec |', `| ${localized('2026-12-01', 'MMM')} |`),
+      .replace('| Nov |', `| ${localized(locale, '2026-11-01', 'MMM')} |`)
+      .replace('| Dec |', `| ${localized(locale, '2026-12-01', 'MMM')} |`),
   );
 });
 
-test('with a Monday-start calendar week, native-digit weekly notes keep the same week boundaries', async () => {
+test('with a Monday week start, native-digit weekly notes keep the same week boundaries', async () => {
   // Monday-start W51 of 2026 runs Mon 14 to Sun 20 December; Sun 13 belongs to W50.
-  const week = { dow: 1, doy: 4 };
+  const weekStart = 1;
   const options = {
     now: '2026-12-21T09:00:00+03:00',
     days: { ...everyDay('2026-12-07', '2026-12-13', 1), ...everyDay('2026-12-14', '2026-12-20', 2) },
     settings: allSections('weekly'),
   };
-  const expected = await englishRun('weekly', options, { week });
+  const expected = await englishRun('weekly', options, { weekStart });
   assert.match(expected, /\*\*Total: 14\.00 h\*\* - \*\*Tracked days: 7 \/ 7\*\*/);
   assert.match(expected, /vs last week: \+1\.00 h\/day \(\+100%\)/);
 
-  await expectEachNativeRun('weekly', options, () => expected, { week });
+  await expectEachNativeRun('weekly', options, () => expected, { weekStart });
 });
 
 test('refresh-all, refresh-today and decoration on creation refresh notes named in native digits', async () => {
@@ -262,7 +257,7 @@ test('refresh-all, refresh-today and decoration on creation refresh notes named 
   };
 
   await underEachNativeDigitLocale(
-    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options, { language: locale }) }),
     async ({ env, readFile, locale }) => {
       const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
       const all = await createEngine(env).refreshAll();
@@ -272,7 +267,7 @@ test('refresh-all, refresh-today and decoration on creation refresh notes named 
   );
 
   await underEachNativeDigitLocale(
-    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options, { language: locale }) }),
     async ({ env, readFile, locale }) => {
       const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
       const today = await createEngine(env).refreshToday();
@@ -282,7 +277,7 @@ test('refresh-all, refresh-today and decoration on creation refresh notes named 
   );
 
   await underEachNativeDigitLocale(
-    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options) }),
+    (locale) => ({ locale, ...fixture(notePath('weekly', NATIVE_KEYS[locale].weekly), options, { language: locale }) }),
     async ({ env, readFile, locale }) => {
       const path = notePath('weekly', NATIVE_KEYS[locale].weekly);
       const created = await createEngine(env).onNoteCreated(path);

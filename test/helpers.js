@@ -24,15 +24,13 @@ const periodicNotePath = (period, key) => `${PERIODIC_ROOT}/${PERIOD_FOLDERS[per
 /** Where the fake snapshot file says it lives unless a test picks a path. */
 const DEFAULT_SNAPSHOT_PATH = '.obsidian/plugins/super-productive-time/snapshot.json';
 
-/** The suite's calendar week convention: Sunday-first, the week holding 1 January numbered first. */
-const SUNDAY_START_WEEK = Object.freeze({ dow: 0, doy: 6 });
-
-/** Puts the shared moment back in `en` with the suite's Sunday-start weeks. */
-function configureLocale() {
-  moment.locale('en');
-  moment.updateLocale('en', { week: { ...SUNDAY_START_WEEK } });
-  return moment;
-}
+/**
+ * The suite's week start: Sunday (0 = Sunday … 6 = Saturday), the owner's
+ * convention. Week 1 is always the week holding 1 January. A test that needs
+ * another week start passes `weekStart` to createEnv; `weekStart: null` keeps
+ * whatever the settings say (a fresh install's Monday).
+ */
+const SUITE_WEEK_START = 0;
 
 function emptyPeriod(overrides = {}) {
   return { enabled: false, format: '', folder: '', ...overrides };
@@ -73,14 +71,15 @@ function fivePeriodConfig({ withQuarterly = false } = {}) {
  * test that changes `calendar` (or `base`) mid-test sees it on the next
  * operation, exactly as an edit in the settings tab would.
  */
-function settingsWithCalendar(base, calendar) {
-  if (!calendar) return base;
+function settingsWithCalendar(base, calendar, weekStart) {
+  const withWeek = weekStart === null ? base : { ...base, weekStart };
+  if (!calendar) return withWeek;
   const periods = { ...(base.periods || {}) };
   for (const [period, config] of Object.entries(calendar)) {
     const { enabled, folder, format } = config;
     periods[period] = { ...(periods[period] || {}), enabled, folder, format };
   }
-  return { ...base, periods };
+  return { ...withWeek, periods };
 }
 
 /**
@@ -93,6 +92,8 @@ function settingsWithCalendar(base, calendar) {
  * @param {boolean} [options.desktop] whether this is a desktop app; defaults to `backups !== null`, so an env without backups is mobile
  * @param {object|null} [options.calendar] each period's `{enabled, folder, format}`, laid over `settings`
  * @param {object} [options.settings] plugin settings; defaults to a fresh install's
+ * @param {number|null} [options.weekStart] the week-start setting laid over `settings`; defaults to the suite's Sunday, null keeps the settings' own
+ * @param {string} [options.language] what `language()` reports (Obsidian's display language); defaults to `en`
  * @param {string} [options.now] the clock, parseable by moment
  * @param {string} [options.snapshotPath] where the in-memory snapshot file says it lives
  * @param {string|null} [options.snapshot] initial snapshot file text; null or absent means no file
@@ -106,13 +107,14 @@ function createEnv(options = {}) {
     desktop = backups !== null,
     calendar = null,
     settings = null,
+    weekStart = SUITE_WEEK_START,
+    language = 'en',
     now = '2026-12-20T10:00:00+03:00',
     snapshotPath = DEFAULT_SNAPSHOT_PATH,
     snapshot = null,
     snapshotWriteFails = false,
   } = options;
 
-  const mm = configureLocale();
   const baseSettings = settings || require('../src/settings.js').createDefaultSettings();
   const store = new Map(Object.entries(files));
   const writes = [];
@@ -188,12 +190,13 @@ function createEnv(options = {}) {
 
   const env = {
     vault,
-    moment: mm,
+    moment,
     backups: () => backupsCapability,
     snapshotFile,
     isDesktop: () => desktop,
-    settings: () => settingsWithCalendar(baseSettings, calendar),
-    now: () => mm(now),
+    settings: () => settingsWithCalendar(baseSettings, calendar, weekStart),
+    language: () => language,
+    now: () => moment(now),
   };
 
   return {
@@ -219,36 +222,20 @@ function createEnv(options = {}) {
   };
 }
 
-/** Locales with their own digits, one per distinct digit system under test (ADR-0006). */
+/** Languages with their own digits, one per distinct digit system under test (ADR-0006). */
 const NATIVE_DIGIT_LOCALES = ['ar', 'fa', 'hi'];
 
 /**
- * Runs a scenario once under each native-digit locale under test.
+ * Runs a scenario once per native-digit language under test. `build(language)`
+ * constructs the environment, normally passing `language` to createEnv so the
+ * engine's `language()` reports it; the shared moment locale is never touched.
  *
- * `build(locale)` constructs the environment first (createEnv resets the shared
- * moment to `en`); only then is the shared moment switched to the locale and the
- * Calendar Plus week convention applied, as Calendar Plus does at runtime. The
- * shared moment always returns to `en`, and each locale gets back the week
- * convention it had before, even when the scenario throws.
- *
- * @param {(locale: string) => any} build
- * @param {(fixture: any, locale: string) => Promise<void>|void} scenario
- * @param {Object} [options]
- * @param {{dow: number, doy: number}} [options.week] the calendar's week convention; defaults to the suite's Sunday-start weeks
+ * @param {(language: string) => any} build
+ * @param {(fixture: any, language: string) => Promise<void>|void} scenario
  */
-async function underEachNativeDigitLocale(build, scenario, { week = SUNDAY_START_WEEK } = {}) {
-  for (const locale of NATIVE_DIGIT_LOCALES) {
-    const fixture = build(locale);
-    const data = moment.localeData(locale);
-    const ownWeek = { dow: data.firstDayOfWeek(), doy: data.firstDayOfYear() };
-    try {
-      moment.locale(locale);
-      moment.updateLocale(locale, { week: { ...week } });
-      await scenario(fixture, locale);
-    } finally {
-      moment.updateLocale(locale, { week: ownWeek });
-      moment.locale('en');
-    }
+async function underEachNativeDigitLocale(build, scenario) {
+  for (const language of NATIVE_DIGIT_LOCALES) {
+    await scenario(build(language), language);
   }
 }
 
@@ -290,11 +277,10 @@ function backup({ task: active = [], archiveYoung, archiveOld, projects = {} } =
 
 module.exports = {
   DEFAULT_SNAPSHOT_PATH,
-  SUNDAY_START_WEEK,
+  SUITE_WEEK_START,
   WEEKLY_FOLDER,
   MONTHLY_FOLDER,
   periodicNotePath,
-  configureLocale,
   createEnv,
   NATIVE_DIGIT_LOCALES,
   underEachNativeDigitLocale,

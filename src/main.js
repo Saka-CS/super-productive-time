@@ -18,6 +18,7 @@ const {
   TFolder,
   normalizePath,
   moment,
+  getLanguage,
 } = require('obsidian');
 
 const {
@@ -358,6 +359,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
       settings: () => this.settings,
+      language: displayLanguage,
       now: () => moment(),
       moment,
     };
@@ -382,6 +384,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.renderData(containerEl);
     this.renderDisplay(containerEl);
     this.renderPeriods(containerEl);
+    this.renderWeeks(containerEl);
 
     this.refreshStatus();
   }
@@ -672,7 +675,56 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       }
     }
   }
+
+  renderWeeks(containerEl) {
+    const settings = this.plugin.settings;
+
+    new Setting(containerEl).setName('Weeks').setHeading();
+
+    new Setting(containerEl)
+      .setName('First day of the week')
+      .setDesc(
+        'Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January.',
+      )
+      .addDropdown((dropdown) => {
+        for (const [day, label] of WEEKDAY_OPTIONS) dropdown.addOption(String(day), label);
+        dropdown.setValue(String(settings.weekStart)).onChange((value) =>
+          this.persist(() => {
+            settings.weekStart = Number(value);
+          }),
+        );
+      });
+  }
 }
+
+/**
+ * Obsidian's display language: `getLanguage()` where the API has it, otherwise
+ * the `language` Obsidian keeps in local storage (absent means English).
+ */
+function displayLanguage() {
+  if (typeof getLanguage === 'function') {
+    const language = getLanguage();
+    if (language) return language;
+  }
+  try {
+    const stored = globalThis.localStorage && globalThis.localStorage.getItem('language');
+    if (stored) return stored;
+  } catch {
+    // No local storage: English.
+  }
+  return 'en';
+}
+
+/** The seven weekdays as the week-start dropdown offers them, Monday first. */
+const WEEKDAY_OPTIONS = [
+  [1, 'Monday'],
+  [2, 'Tuesday'],
+  [3, 'Wednesday'],
+  [4, 'Thursday'],
+  [5, 'Friday'],
+  [6, 'Saturday'],
+  [0, 'Sunday'],
+];
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the

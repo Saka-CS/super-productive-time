@@ -455,7 +455,7 @@ function previousPeriodDays(period, periodDays, moment) {
   const unit = COMPARISON_UNITS[period];
   if (!unit || !moment || periodDays.length === 0) return [];
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
-  // Weeks follow the calendar's own week start, so step back by length.
+  // Weeks follow the plugin's week start, so step back by length.
   const start =
     unit === 'week' ? first.clone().subtract(7, 'days') : first.clone().subtract(1, unit).startOf(unit);
   const end = unit === 'week' ? first.clone().subtract(1, 'day') : start.clone().endOf(unit);
@@ -626,7 +626,7 @@ function dayRangeMs(trackedByDay, start, end) {
 }
 
 /**
- * Sunday-start (or whatever the calendar's week start is) spans of the
+ * Spans of the period starting on the plugin's week start,
  * period, clipped to the period and labelled by date range rather than week
  * number. Only rows with hours appear unless zero-value rows are enabled.
  */
@@ -675,8 +675,8 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
 }
 
 /**
- * Total tracked hours per weekday in work-week order, starting on the calendar
- * convention's week start and labelled with the locale's short weekday names.
+ * Total tracked hours per weekday in work-week order, starting on the plugin's
+ * week start and labelled with the display language's short weekday names.
  * Totals, not averages per occurrence. Empty weekdays only with zero rows on.
  */
 function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {

@@ -218,6 +218,7 @@ async function setup({
   backup = 'base',
   preNotes = {},
   periods = fixture.periodSettings(),
+  weekStart = OWNER_WEEK_START,
   configDir = '.obsidian',
 }) {
   const root = path.join(runRoot, label);
@@ -286,6 +287,7 @@ async function setup({
     notices: harness.notices.slice(),
   };
   if (periods) await configurePeriods(plugin, periods);
+  if (periods && weekStart !== null) await configureWeekStart(plugin, weekStart);
 
   const ctx = {
     label,
@@ -344,6 +346,26 @@ async function configurePeriods(plugin, periods) {
     await control('Folder', 'text').change(config.folder);
     await control('Filename format', 'text').change(config.format);
   }
+}
+
+/**
+ * The owner-like week start every scenario uses unless it asks otherwise:
+ * Sunday. `weekStart: null` keeps a fresh install's Monday.
+ */
+const OWNER_WEEK_START = 0;
+
+/** The week-start dropdown of the plugin's settings tab. */
+function weekStartDropdown(plugin) {
+  const tab = plugin.settingTabs[0];
+  tab.display();
+  const setting = tab.containerEl.settings.find((candidate) => candidate.name === 'First day of the week');
+  assert.ok(setting, 'the settings tab has a "First day of the week" setting');
+  return setting.components.find((component) => component.kind === 'dropdown');
+}
+
+/** Picks the first day of the week the way a person does: in the settings tab. */
+async function configureWeekStart(plugin, weekStart) {
+  await weekStartDropdown(plugin).change(String(weekStart));
 }
 
 const PERIOD_HEADINGS = {
@@ -2398,6 +2420,73 @@ async function scenarioN(runRoot) {
 // Main
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Scenario O — the default Monday week start and the plugin's own week convention
+// ---------------------------------------------------------------------------
+
+async function scenarioO(runRoot) {
+  group('Scenario O — the default Monday week start, independent of the shared locale');
+
+  const ctx = await setup({ runRoot, label: 'o-default-week', weekStart: null });
+  const realMoment = require('moment');
+  const weeklyKey = '2026-W51';
+
+  await check('a fresh install starts the week on Monday and offers all seven weekdays', () => {
+    assert.equal(ctx.loaded.settings.weekStart, 1);
+    const dropdown = weekStartDropdown(ctx.plugin);
+    assert.equal(dropdown.value, '1');
+    assert.deepEqual(
+      [...dropdown.options.values()],
+      ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+    );
+  });
+
+  await check('under Monday weeks a new 2026-W51 note covers Mon 14 – Sun 20 December', async () => {
+    const recognition = ctx.plugin.engine.recognizeNote(ctx.periodPath('weekly', weeklyKey));
+    assert.equal(recognition.startDate, '2026-12-14');
+    assert.equal(recognition.endDate, '2026-12-20');
+    // 14 Dec 3.5 h + 15 Dec 3 h + 20 Dec 1 h; CLOCK (Monday 14th) is day 1 of the week.
+    const { text } = await createPeriodNote(ctx, 'weekly', weeklyKey);
+    assert.ok(text.includes('**Total: 7.50 h** - **Tracked days: 3 / 1**'), text);
+  });
+
+  await check('another plugin changing the shared moment locale shifts no week', async () => {
+    const vaultPath = ctx.periodPath('weekly', weeklyKey);
+    const before = ctx.read(vaultPath);
+    try {
+      realMoment.updateLocale('en', { week: { dow: 0, doy: 6 } });
+      realMoment.locale('fr');
+      ctx.clearNotices();
+      await refreshActiveNote(ctx, vaultPath);
+      assert.equal(ctx.read(vaultPath), before);
+      assert.equal(realMoment.locale(), 'fr', 'the plugin leaves the shared locale alone');
+    } finally {
+      realMoment.locale('en');
+      realMoment.updateLocale('en', null);
+    }
+  });
+
+  await check('choosing Sunday in the tab moves the same weekly note to Sun 13 – Sat 19 on the next operation', async () => {
+    await configureWeekStart(ctx.plugin, 0);
+    const recognition = ctx.plugin.engine.recognizeNote(ctx.periodPath('weekly', weeklyKey));
+    assert.equal(recognition.startDate, '2026-12-13');
+    assert.equal(recognition.endDate, '2026-12-19');
+    await configureWeekStart(ctx.plugin, 1);
+  });
+
+  await check('a weekly format with ISO week tokens is reported as not set up, pointing to gggg/ww', async () => {
+    await configurePeriods(ctx.plugin, { weekly: { ...fixture.periodSettings().weekly, format: 'GGGG-[W]WW' } });
+    const text = [].concat(await panelText(ctx.plugin.settingTabs[0])).join('\n');
+    assert.ok(
+      text.includes(
+        'Weekly: not set up — the Weekly filename format uses ISO week tokens (GGGG, WW, W or E), ' +
+          'which ignore the week start. Use gggg for the year and ww for the week in Super Productive Time settings.',
+      ),
+      text,
+    );
+  });
+}
+
 async function main() {
   const keep = process.argv.includes('--keep');
   const runRoot = paths.disposableRoot('sp-acceptance-run');
@@ -2423,6 +2512,7 @@ async function main() {
     await scenarioL(runRoot);
     await scenarioM(runRoot);
     await scenarioN(runRoot);
+    await scenarioO(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);

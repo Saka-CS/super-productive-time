@@ -19,10 +19,10 @@ const INBOX_TITLE = 'Inbox';
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 // Day keys, month keys and the snapshot timestamp are always written in Western
-// digits, whatever locale the calendar runs in (ADR-0006). Each formatter clones
+// digits, whatever the display language is (ADR-0006). Each formatter clones
 // the moment and switches only the clone to `en`, at format time: the caller's
 // moment keeps its locale and week convention, and any week arithmetic must
-// already have happened in the active locale.
+// already have happened in the plugin's private locale (calendar.js).
 function formatInEn(date, pattern) {
   return date.clone().locale('en').format(pattern);
 }
