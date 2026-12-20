@@ -374,9 +374,9 @@ test('notes outside every configured folder, with non-parsing titles, or in a di
   const status = Object.fromEntries(
     engine.periodStatus().map((entry) => [entry.period, entry]),
   );
-  assert.equal(status.quarterly.configured, false);
+  assert.equal(status.quarterly.usable, false);
   assert.equal(status.quarterly.reason, 'disabled-in-settings');
-  assert.equal(status.daily.configured, false);
+  assert.equal(status.daily.usable, false);
   assert.equal(status.daily.reason, 'empty-folder');
 });
 

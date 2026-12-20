@@ -8,8 +8,8 @@ const assert = require('node:assert/strict');
 
 const { selectionSummary, defaultSelection } = require('../src/engine.js');
 
-function row(period, create, modify, { configured = true, skip = 0 } = {}) {
-  return { period, configured, create, modify, skip };
+function row(period, create, modify, { usable = true, skip = 0 } = {}) {
+  return { period, usable, create, modify, skip };
 }
 
 const PLAN = {
@@ -17,7 +17,7 @@ const PLAN = {
     row('daily', 5, 1),
     row('weekly', 2, 0, { skip: 1 }),
     row('monthly', 1, 1),
-    row('quarterly', 0, 0, { configured: false }),
+    row('quarterly', 0, 0, { usable: false }),
   ],
 };
 
@@ -48,7 +48,7 @@ test('one note is singular, others plural', () => {
 });
 
 test('an unconfigured row never counts, even if named', () => {
-  const plan = { rows: [row('daily', 3, 0), row('weekly', 4, 4, { configured: false })] };
+  const plan = { rows: [row('daily', 3, 0), row('weekly', 4, 4, { usable: false })] };
   assert.equal(selectionSummary(plan, ['daily', 'weekly']), 'Creates 3 notes, modifies 0 notes');
 });
 

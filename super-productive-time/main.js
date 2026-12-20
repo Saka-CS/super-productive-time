@@ -79,7 +79,7 @@ function emptyTotals() {
 /**
  * The summary line for a selection: "Creates N notes, modifies M notes"
  * totalled over the selected rows only. `selected` is any iterable of period
- * names; unconfigured rows never count because they can never be written.
+ * names; rows that are not set up never count because they can never be written.
  * `plan.summary` is this for the default selection, so the modal's opening
  * text and its live text come from the same function.
  */
@@ -87,16 +87,16 @@ function selectionSummary(plan, selected) {
   const chosen = new Set(selected);
   const totals = emptyTotals();
   for (const row of (plan && plan.rows) || []) {
-    if (!row.configured || !chosen.has(row.period)) continue;
+    if (!row.usable || !chosen.has(row.period)) continue;
     totals.create += row.create;
     totals.modify += row.modify;
   }
   return summaryFor(totals);
 }
 
-/** The rows the modal selects when it opens: every configured row. */
+/** The rows the modal selects when it opens: every usable row. */
 function defaultSelection(plan) {
-  return plan.rows.filter((row) => row.configured).map((row) => row.period);
+  return plan.rows.filter((row) => row.usable).map((row) => row.period);
 }
 
 /** The snapshot's tracked days, chronological. Zero days never count. */
@@ -207,12 +207,12 @@ async function computePlan(env, { write, calendar = null }) {
 
       const status = statusByPeriod.get(period);
       const options = calendarConfig.periods[period];
-      const configured = status.configured;
+      const usable = status.usable;
 
       const row = {
         period,
         label: PERIOD_LABELS[period],
-        configured,
+        usable,
         reason: null,
         reasonText: null,
         create: 0,
@@ -221,7 +221,7 @@ async function computePlan(env, { write, calendar = null }) {
         notes: [],
       };
 
-      if (!configured) {
+      if (!usable) {
         row.reason = status.reason;
 
         // The same catalog prose the settings panel uses, so a disabled row
@@ -302,9 +302,9 @@ async function computePlan(env, { write, calendar = null }) {
  * The read-only plan for the backfill modal.
  *
  * One row per period that has tracked hours. Rows carry
- * `{period, label, configured, reason, reasonText, create, modify, skip,
+ * `{period, label, usable, reason, reasonText, create, modify, skip,
  * notes}`; `notes` is the per-key detail used
- * by execution. Unconfigured periods appear with zero counts and a
+ * by execution. Periods that are not set up appear with zero counts and a
  * human-readable reason; they can never be selected.
  *
  * `warning` is the sentence the modal shows before anything is written,
@@ -382,7 +382,7 @@ async function executeBackfill(env, selection) {
     const now = calendar.now();
 
     for (const row of plan.rows) {
-      if (!row.configured || !selected.has(row.period)) continue;
+      if (!row.usable || !selected.has(row.period)) continue;
 
       const periodResult = {
         period: row.period,
@@ -1620,7 +1620,7 @@ function recognitionText(recognition) {
         `Open a Markdown note and try again; ${written}.`
       );
 
-    case 'no-configured-period': {
+    case 'no-usable-period': {
       if (label && diagnostics.reason) {
         return `this note isn't a periodic note: ${withConsequence(
           describeReason(diagnostics.reason, { period: diagnostics.period }),
@@ -2165,9 +2165,9 @@ __define("engine.js", function (module, exports, __require) {
  *                        A refusal may carry an internal `diagnostics` object
  *                        with the inferred period and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period as {period, configured, reason, reasonText}.
+ * `periodStatus()`       every period as {period, usable, reason, reasonText}.
  *                        `reasonText` is the shared catalog cause followed by
- *                        its fix; configured rows have a null reason.
+ *                        its fix; usable rows have a null reason.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
@@ -2236,16 +2236,16 @@ __define("engine.js", function (module, exports, __require) {
  *                        {rows, totals, summary, snapshot, trackedDays, notice,
  *                         warning}. `warning` is the sentence shown before
  *                         confirming, advising a vault backup. Each row is
- *                        {period, label, configured, reason, reasonText,
+ *                        {period, label, usable, reason, reasonText,
  *                         create, modify, skip, notes} and is present only
  *                         when that period has an eligible day: tracked hours, or a positive focus or
  *                         tasks-done count whose section is enabled for that
  *                         period. Notes exist only for keys with an eligible
  *                         day; `trackedDays` still counts tracked-hour days
- *                         only. Unconfigured periods carry zero counts
+ *                         only. Periods that are not set up carry zero counts
  *                        and a human-readable reason and cannot be selected.
  *                        `summary` is "Creates N notes, modifies M notes"
- *                        for the default selection (every configured row);
+ *                        for the default selection (every usable row);
  *                        it equals `selectionSummary(plan, periods)` for
  *                        those periods.
  * `selectionSummary(plan, periods)`
@@ -2255,7 +2255,7 @@ __define("engine.js", function (module, exports, __require) {
  *                        "Creates 0 notes, modifies 0 notes".
  * `defaultSelection(plan)`
  *                        module-level and pure: the periods the modal selects
- *                        when it opens (every configured row).
+ *                        when it opens (every usable row).
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
  *                        array of period names. Creates missing notes holding
@@ -2498,7 +2498,7 @@ function usesIsoWeekTokens(format) {
  * is on, its folder is set and its format is set (for weekly, without ISO week
  * tokens). An empty folder never means
  * the whole vault. Returns one entry per period, in period order, with
- * `configured` and the stable `reason` it is not usable (null when it is).
+ * `usable` and the stable `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
  * format while the Daily folder is missing.
  */
@@ -2514,13 +2514,13 @@ function periodEntries(calendar) {
     else if (!format.trim()) reason = 'empty-format';
     else if (period === 'weekly' && usesIsoWeekTokens(format)) reason = 'iso-weekly-format';
 
-    return { period, format, folder, configured: reason === null, reason };
+    return { period, format, folder, usable: reason === null, reason };
   });
 }
 
 /** The periods this plugin may decorate. */
 function usablePeriods(calendar) {
-  return periodEntries(calendar).filter((entry) => entry.configured);
+  return periodEntries(calendar).filter((entry) => entry.usable);
 }
 
 /** Whether a basename round-trips through one period's configured format. */
@@ -2546,7 +2546,7 @@ function singleInferredPeriod(env, calendar, path) {
  * Diagnosis for a note whose period is not ready. Exactly one matching period
  * is specific enough to name; zero or several fall back to the generic message.
  */
-function noConfiguredPeriodDiagnostics(env, calendar, path) {
+function noUsablePeriodDiagnostics(env, calendar, path) {
   const match = singleInferredPeriod(env, calendar, path);
   if (!match) return null;
   return {
@@ -2571,13 +2571,13 @@ function titleFormatDiagnostics(candidates) {
 }
 
 /**
- * One period's public status row: {period, configured, reason, reasonText}.
+ * One period's public status row: {period, usable, reason, reasonText}.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
  * cause followed by its fix; the settings panel prefixes the period label.
  */
 function statusRow(entry) {
-  const row = { period: entry.period, configured: entry.configured, reason: entry.reason };
+  const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
   if (!entry.reason) return { ...row, reasonText: null };
   return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
 }
@@ -2611,18 +2611,18 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) {
-    const diagnostics = noConfiguredPeriodDiagnostics(env, calendar, normalized);
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) {
+    const diagnostics = noUsablePeriodDiagnostics(env, calendar, normalized);
     return {
       recognized: false,
-      reason: 'no-configured-period',
+      reason: 'no-usable-period',
       ...(diagnostics ? { diagnostics } : {}),
     };
   }
 
   const key = basenameOf(normalized).replace(/\.md$/i, '');
-  const candidates = configured
+  const candidates = usable
     .filter((entry) => isInsideFolder(normalized, entry.folder))
     .sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
 
@@ -2742,7 +2742,7 @@ function noPeriodOutcome() {
     failed: 0,
     changed: false,
     snapshot: null,
-    reason: 'no-configured-period',
+    reason: 'no-usable-period',
     notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), 'nothing was written')}`,
     results: [],
   };
@@ -2754,12 +2754,12 @@ function periodNotePath(entry, date) {
 }
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
-async function todayPaths(env, calendar, configured) {
+async function todayPaths(env, calendar, usable) {
   const today = calendar.now();
   const paths = [];
   const seen = new Set();
 
-  for (const entry of configured) {
+  for (const entry of usable) {
     const path = periodNotePath(entry, today);
     if (seen.has(path)) continue;
     seen.add(path);
@@ -2777,8 +2777,8 @@ async function todayPaths(env, calendar, configured) {
 }
 
 /** Every recognized periodic note under the configured period folders. */
-async function allPeriodPaths(env, calendar, configured) {
-  const folders = [...new Set(configured.map((entry) => entry.folder))];
+async function allPeriodPaths(env, calendar, usable) {
+  const folders = [...new Set(usable.map((entry) => entry.folder))];
   const found = new Set();
 
   for (const folder of folders) {
@@ -2909,12 +2909,12 @@ async function refreshPaths(env, calendar, paths, scope) {
 /** Refreshes the existing notes of the five periods that contain today. */
 async function refreshToday(env) {
   const calendar = readCalendarConfiguration(env);
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) return noPeriodOutcome();
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
-    paths = await todayPaths(env, calendar, configured);
+    paths = await todayPaths(env, calendar, usable);
   } catch {
     paths = [];
   }
@@ -2925,12 +2925,12 @@ async function refreshToday(env) {
 /** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
   const calendar = readCalendarConfiguration(env);
-  const configured = usablePeriods(calendar);
-  if (configured.length === 0) return noPeriodOutcome();
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
-    paths = await allPeriodPaths(env, calendar, configured);
+    paths = await allPeriodPaths(env, calendar, usable);
   } catch {
     paths = [];
   }
@@ -5225,7 +5225,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       for (const period of status.periods) {
         const label = PERIOD_KIND_LABELS[period.period] || period.period;
         paragraph(
-          period.configured
+          period.usable
             ? `${label}: set up`
             : `${label}: not set up — ${period.reasonText || 'not set up'}`,
         );
@@ -5463,7 +5463,7 @@ class BackfillModal extends Modal {
         .addToggle((toggle) =>
           toggle
             .setValue(state.checked)
-            .setDisabled(!row.configured)
+            .setDisabled(!row.usable)
             .onChange((value) => {
               state.checked = value;
               refreshSummary();
@@ -5488,7 +5488,7 @@ class BackfillModal extends Modal {
   }
 
   /**
-   * The rows whose toggle is on, in plan order. Unconfigured rows start off
+   * The rows whose toggle is on, in plan order. Rows that are not set up start off
    * and their toggles are disabled, so they can never appear here.
    */
   selectedPeriods() {
@@ -5498,8 +5498,8 @@ class BackfillModal extends Modal {
   }
 
   rowText(row) {
-    if (!row.configured) {
-      const reason = withFullStop(row.reasonText || 'not configured');
+    if (!row.usable) {
+      const reason = withFullStop(row.reasonText || 'not set up');
       return `${row.label}: ${reason} Nothing will be written.`;
     }
 

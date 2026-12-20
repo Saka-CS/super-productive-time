@@ -437,7 +437,7 @@ function recognitionText(recognition) {
         `Open a Markdown note and try again; ${written}.`
       );
 
-    case 'no-configured-period': {
+    case 'no-usable-period': {
       if (label && diagnostics.reason) {
         return `this note isn't a periodic note: ${withConsequence(
           describeReason(diagnostics.reason, { period: diagnostics.period }),

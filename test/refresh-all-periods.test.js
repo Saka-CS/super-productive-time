@@ -308,7 +308,7 @@ test('with no period configured both bulk refreshes explain why and write nothin
   for (const outcome of [today, all]) {
     assert.equal(outcome.status, 'skipped');
     assert.equal(outcome.refreshed, 0);
-    assert.equal(outcome.reason, 'no-configured-period');
+    assert.equal(outcome.reason, 'no-usable-period');
     assert.equal(
       outcome.notice,
       'Super Productive Time: no periodic notes are set up. Turn on the periods you use and ' +
@@ -330,7 +330,7 @@ test('on a fresh install both bulk refreshes ask for folders and write nothing',
 
   for (const outcome of [await engine.refreshToday(), await engine.refreshAll()]) {
     assert.equal(outcome.status, 'skipped');
-    assert.equal(outcome.reason, 'no-configured-period');
+    assert.equal(outcome.reason, 'no-usable-period');
   }
   assert.deepEqual(writes, []);
 });

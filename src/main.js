@@ -533,7 +533,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       for (const period of status.periods) {
         const label = PERIOD_KIND_LABELS[period.period] || period.period;
         paragraph(
-          period.configured
+          period.usable
             ? `${label}: set up`
             : `${label}: not set up — ${period.reasonText || 'not set up'}`,
         );
@@ -771,7 +771,7 @@ class BackfillModal extends Modal {
         .addToggle((toggle) =>
           toggle
             .setValue(state.checked)
-            .setDisabled(!row.configured)
+            .setDisabled(!row.usable)
             .onChange((value) => {
               state.checked = value;
               refreshSummary();
@@ -796,7 +796,7 @@ class BackfillModal extends Modal {
   }
 
   /**
-   * The rows whose toggle is on, in plan order. Unconfigured rows start off
+   * The rows whose toggle is on, in plan order. Rows that are not set up start off
    * and their toggles are disabled, so they can never appear here.
    */
   selectedPeriods() {
@@ -806,8 +806,8 @@ class BackfillModal extends Modal {
   }
 
   rowText(row) {
-    if (!row.configured) {
-      const reason = withFullStop(row.reasonText || 'not configured');
+    if (!row.usable) {
+      const reason = withFullStop(row.reasonText || 'not set up');
       return `${row.label}: ${reason} Nothing will be written.`;
     }
 

@@ -51,7 +51,7 @@ test('on a fresh install the status asks for the daily and weekly folders in thi
 
   const periods = statusByPeriod(await createEngine(env).status());
 
-  assert.equal(periods.daily.configured, false);
+  assert.equal(periods.daily.usable, false);
   assert.equal(periods.daily.reason, 'empty-folder');
   assert.equal(
     periods.daily.reasonText,

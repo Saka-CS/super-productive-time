@@ -79,7 +79,7 @@ function planShape(plan) {
   return {
     rows: plan.rows.map((row) => ({
       period: row.period,
-      configured: row.configured,
+      usable: row.usable,
       create: row.create,
       modify: row.modify,
       skip: row.skip,

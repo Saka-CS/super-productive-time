@@ -790,7 +790,7 @@ async function scenarioC(runRoot) {
     assert.deepEqual(plan.totals, { create: 5, modify: 1, skip: 9 });
 
     const rest = plan.rows
-      .filter((row) => row.configured)
+      .filter((row) => row.usable)
       .map((row) => row.period);
     ctx.clearNotices();
     const filled = await ctx.plugin.engine.executeBackfill(rest);
@@ -827,7 +827,7 @@ async function scenarioD(runRoot) {
   await check('all fifteen periodic notes exist before the refresh', async () => {
     const plan = await ctx.plugin.engine.planBackfill();
     const selection = plan.rows
-      .filter((row) => row.configured)
+      .filter((row) => row.usable)
       .map((row) => row.period);
     const result = await ctx.plugin.engine.executeBackfill(selection);
     assert.equal(result.created, 15);
@@ -1197,7 +1197,7 @@ async function scenarioG(runRoot) {
   await check('no recognition notice exposes an internal reason code', () => {
     const notices = ctx.notes().join('\n');
     for (const code of [
-      'no-configured-period',
+      'no-usable-period',
       'not-in-period-folder',
       'title-does-not-match-format',
       'not-a-markdown-note',
