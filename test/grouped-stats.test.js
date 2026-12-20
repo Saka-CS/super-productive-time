@@ -37,7 +37,7 @@ function snapshot(days = DAYS) {
 async function render(note, { now, settings, days } = {}) {
   const { env, readFile } = createEnv({
     now,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings: settings || createDefaultSettings(),
     snapshot: snapshot(days),
@@ -169,7 +169,7 @@ test('defaults: tracked days on from weekly upwards, average off everywhere', ()
 });
 
 test('average is offered from weekly upwards, after tracked days', () => {
-  const engine = createEngine(createEnv({ cp: fivePeriodConfig({ withQuarterly: true }) }).env);
+  const engine = createEngine(createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) }).env);
   assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
   for (const period of ['weekly', 'monthly', 'quarterly', 'yearly']) {
     assert.deepEqual(engine.applicableSections(period).slice(0, 3), ['total', 'daysWorked', 'average'], period);

@@ -41,7 +41,7 @@ const DECEMBER_DAYS = {
 test('a monthly note is split into Sunday-start weeks clipped to the month and labelled by date range', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: snapshot(DECEMBER_DAYS),
     files: {
@@ -82,7 +82,7 @@ test('zero-value rows add the empty weeks of a month, still labelled by date ran
   settings.showZeroRows = true;
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings,
     snapshot: snapshot(DECEMBER_DAYS),
@@ -102,7 +102,7 @@ test('zero-value rows add the empty weeks of a month, still labelled by date ran
 test('a quarterly note is split by short month name, omitting months without hours', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     snapshot: snapshot({
       '2026-09-30': { Outside: 3600000 },
@@ -141,7 +141,7 @@ test('a quarterly note is split by short month name, omitting months without hou
 test('a yearly note splits by short month name, in order, and ignores other years', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: snapshot({
       '2025-12-31': { Outside: 3600000 },
@@ -184,7 +184,7 @@ test('zero-value rows add the empty months of a quarter and of a year', async ()
   settings.showZeroRows = true;
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot: snapshot({ '2026-10-05': { Inbox: 3600000 } }),
@@ -293,7 +293,7 @@ ${PROJECTS}
   const files = Object.fromEntries(cases.map(([path]) => [path, '---\ntags: journal\n---\n']));
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     snapshot: snapshot(FIVE_NOTE_DAYS),
     files: { ...files },
@@ -315,7 +315,7 @@ test('a year-boundary week belongs to its week-year and counts exactly its seven
   const note = '99 - Meta/01 - Periodic Notes/Weekly/2027-W01.md';
   const { env, readFile } = createEnv({
     now: '2027-01-01T10:00:00+03:00',
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: snapshot({
       '2026-12-26': { Outside: 9999999 },
@@ -336,9 +336,9 @@ test('a year-boundary week belongs to its week-year and counts exactly its seven
 });
 
 test('notes outside every configured folder, with non-parsing titles, or in a disabled period stay untouched', async () => {
-  const cp = fivePeriodConfig();
-  cp.quarterly.folder = '99 - Meta/01 - Periodic Notes/Quarterly'; // disabled but pointed at a folder
-  cp.daily.folder = ''; // empty folder must never mean "the whole vault"
+  const calendar = fivePeriodConfig();
+  calendar.quarterly.folder = '99 - Meta/01 - Periodic Notes/Quarterly'; // disabled but pointed at a folder
+  calendar.daily.folder = ''; // empty folder must never mean "the whole vault"
 
   const outside = 'Journal/2026-12-14.md';
   const nonParsing = '99 - Meta/01 - Periodic Notes/Daily/2026-12-14-extra.md';
@@ -347,7 +347,7 @@ test('notes outside every configured folder, with non-parsing titles, or in a di
 
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    cp,
+    calendar,
     backups: null,
     snapshot: snapshot(FIVE_NOTE_DAYS),
     files: {
@@ -372,21 +372,21 @@ test('notes outside every configured folder, with non-parsing titles, or in a di
   assert.equal(readFile(emptyFolder), 'Daily text.\n');
 
   const status = Object.fromEntries(
-    engine.periodStatus().map((entry) => [entry.series, entry]),
+    engine.periodStatus().map((entry) => [entry.period, entry]),
   );
   assert.equal(status.quarterly.configured, false);
-  assert.equal(status.quarterly.reason, 'disabled-in-calendar-plus');
+  assert.equal(status.quarterly.reason, 'disabled-in-settings');
   assert.equal(status.daily.configured, false);
   assert.equal(status.daily.reason, 'empty-folder');
 });
 
 test('a period folder nested inside another is recognised as the more specific period', async () => {
-  const cp = fivePeriodConfig();
-  cp.monthly.folder = '99 - Meta/01 - Periodic Notes/Weekly/Monthly';
+  const calendar = fivePeriodConfig();
+  calendar.monthly.folder = '99 - Meta/01 - Periodic Notes/Weekly/Monthly';
   const note = '99 - Meta/01 - Periodic Notes/Weekly/Monthly/2026-12.md';
   const { env, readFile } = createEnv({
     now: NOW,
-    cp,
+    calendar,
     backups: null,
     snapshot: snapshot(FIVE_NOTE_DAYS),
     files: { [note]: '' },
@@ -422,7 +422,7 @@ test('per-period section toggles are respected and a section of another period n
   const weekly = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings,
     snapshot: snapshot(FIVE_NOTE_DAYS),
@@ -461,7 +461,7 @@ test('decimals and the share toggle shape the tables from settings', async () =>
   settings.showShare = false;
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings,
     snapshot: snapshot(FIVE_NOTE_DAYS),

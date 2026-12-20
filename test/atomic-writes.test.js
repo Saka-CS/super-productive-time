@@ -64,7 +64,7 @@ const START_ONLY = ['Intro.', '', START, 'stale numbers', ''].join('\n');
 function makeEnv(content, options = {}) {
   const created = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: options.snapshot || SNAPSHOT,
     files: {
@@ -222,7 +222,7 @@ test('create writes through the atomic operation and refuses a block that arrive
 function makeBackfillEnv(content) {
   const created = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: DAILY_SNAPSHOT,
     files: {
@@ -282,7 +282,7 @@ test('backfill skips an existing note that vanishes during the write', async () 
 test('new-note creation and the snapshot keep the ordinary write path', async () => {
   const harness = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: {
       '2026-12-14_095500.json': backup({
         projects: { P1: 'Draw A Box' },

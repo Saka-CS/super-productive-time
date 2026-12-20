@@ -66,7 +66,7 @@ function snapshotJson({ days = {}, activity } = {}) {
 function fixture({ snapshot, settings, files = {} }) {
   return createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot,

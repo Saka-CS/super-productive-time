@@ -38,7 +38,7 @@ const WEEKLY_BLOCK = `<!-- sp-hours:start -->
 test('refreshing a weekly note inserts the block after frontmatter and reports snapshot age', async () => {
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     snapshot: JSON.stringify(snapshot()),
     files: {
       [WEEKLY_NOTE]: '---\ntags:\n  - journal\ndate: 2026-12-13\n---\n# Week 51\n\nTemplate text.\n',
@@ -69,7 +69,7 @@ test('refreshing a weekly note inserts the block after frontmatter and reports s
 test('a second refresh is byte-identical and reports the note unchanged', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     snapshot: JSON.stringify(snapshot()),
     files: {
       [WEEKLY_NOTE]: '---\ntags: journal\n---\n# Week 51\n',
@@ -94,7 +94,7 @@ test('a second refresh is byte-identical and reports the note unchanged', async 
 test('refresh replaces only the region between the markers', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     snapshot: JSON.stringify(snapshot()),
     files: {
       [WEEKLY_NOTE]: [
@@ -126,7 +126,7 @@ test('refresh replaces only the region between the markers', async () => {
 test('a week with no tracked days and no enabled details leaves the note alone instead of rendering an empty table', async () => {
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     snapshot: JSON.stringify(
       snapshot({ days: { '2026-12-20': { Outside: 9999999 } } }),
     ),
@@ -147,7 +147,7 @@ test('a week with no tracked days and no enabled details leaves the note alone i
 test('numbers use the configured decimals', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     settings: {
       ...require('../src/settings.js').createDefaultSettings(),
       decimals: 1,
@@ -169,7 +169,7 @@ test('numbers use the configured decimals', async () => {
 test('project titles cannot break the table with pipes or newlines', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     snapshot: JSON.stringify(
       snapshot({
         days: { '2026-12-14': { 'Line\nBreak | Pipe': 3600000 } },

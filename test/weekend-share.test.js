@@ -3,8 +3,8 @@
 // Weekend share: the stat line `Weekend: <hours> h (<share>%)` among the hours
 // block's stats, right after Average.
 //
-// The weekend is whatever Calendar Plus marks as weekend days, read from the
-// live options on every operation (ADR-0001). Driven only through the engine's
+// The weekend is the plugin's weekend-days setting, read live on every
+// operation (ADR-0009). Driven only through the engine's
 // public operations; expected bytes are hand-computed from the fixtures.
 
 const test = require('node:test');
@@ -47,17 +47,16 @@ function weekendSettings(periods = ['weekly']) {
   return settings;
 }
 
-/** Calendar Plus options; `weekendDays` is left out when undefined. */
-function calendarPlus(weekendDays) {
-  const cp = fivePeriodConfig({ withQuarterly: true });
-  if (weekendDays !== undefined) cp.weekendDays = weekendDays;
-  return cp;
+/** Settings with weekend share on and these weekend days; left out when undefined. */
+function withWeekend(weekendDays, settings = weekendSettings()) {
+  if (weekendDays !== undefined) settings.weekendDays = weekendDays;
+  return settings;
 }
 
-function env({ settings = weekendSettings(), cp = calendarPlus([0, 6]), files, ...rest } = {}) {
+function env({ settings = withWeekend([0, 6]), files, ...rest } = {}) {
   return createEnv({
     now: NOW,
-    cp,
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     settings,
     snapshot: storedSnapshot(),
     files: files || { [NOTES.weekly]: '' },
@@ -75,7 +74,7 @@ const WEEK_50_PROJECTS = `| Project | Hours | Share |
 | Inbox | 4.00 h | 40% |`;
 
 test('a week with Saturday and Sunday as weekend days shows their hours and share after the tracked days', async () => {
-  const { env: e, readFile } = env({ cp: calendarPlus([0, 6]) });
+  const { env: e, readFile } = env({ settings: withWeekend([0, 6]) });
 
   await createEngine(e).refreshNote(NOTES.weekly);
 
@@ -88,42 +87,29 @@ test('a week with Saturday and Sunday as weekend days shows their hours and shar
 });
 
 test('a Friday and Saturday weekend gives a different, hand-checked share from Saturday and Sunday', async () => {
-  const { env: e, readFile } = env({ cp: calendarPlus([5, 6]) });
+  const { env: e, readFile } = env({ settings: withWeekend([5, 6]) });
 
   await createEngine(e).refreshNote(NOTES.weekly);
 
   assert.match(readFile(NOTES.weekly), /\*\*Tracked days: 4 \/ 7\*\* - \*\*Weekend: 5\.00 h \(50%\)\*\*\n/);
 });
 
-test('changing the weekend days in Calendar Plus changes the next render with no plugin setting involved', async () => {
-  const cp = calendarPlus([0, 6]);
-  const settings = weekendSettings();
-  const before = JSON.stringify(settings);
-  const { env: e, readFile } = env({ cp, settings });
+test('changing the weekend days in the settings changes the next render', async () => {
+  const settings = withWeekend([0, 6]);
+  const { env: e, readFile } = env({ settings });
   const engine = createEngine(e);
 
   await engine.refreshNote(NOTES.weekly);
   assert.match(readFile(NOTES.weekly), /\*\*Weekend: 3\.00 h \(30%\)\*\*/);
 
-  cp.weekendDays = [5, 6];
+  settings.weekendDays = [5, 6];
   await engine.refreshNote(NOTES.weekly);
   assert.match(readFile(NOTES.weekly), /\*\*Weekend: 5\.00 h \(50%\)\*\*/);
-  assert.equal(JSON.stringify(settings), before);
 });
 
-test('weekend shading being off in Calendar Plus does not change the weekend', async () => {
-  const cp = calendarPlus([5, 6]);
-  cp.shadeWeekendColumns = false;
-  const { env: e, readFile } = env({ cp });
-
-  await createEngine(e).refreshNote(NOTES.weekly);
-
-  assert.match(readFile(NOTES.weekly), /\*\*Weekend: 5\.00 h \(50%\)\*\*/);
-});
-
-test('missing or malformed weekend days fall back to Calendar Plus default of Saturday and Sunday', async () => {
+test('missing or malformed weekend days fall back to Saturday and Sunday', async () => {
   for (const weekendDays of [undefined, null, '5,6', { 5: true }, [5, 7], [-1], [5.5, 6], ['5', '6']]) {
-    const { env: e, readFile } = env({ cp: calendarPlus(weekendDays) });
+    const { env: e, readFile } = env({ settings: withWeekend(weekendDays) });
 
     await createEngine(e).refreshNote(NOTES.weekly);
 
@@ -137,7 +123,7 @@ test('missing or malformed weekend days fall back to Calendar Plus default of Sa
 
 test('no weekend days, or all seven, leave the Weekend line out', async () => {
   for (const weekendDays of [[], [0, 1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1, 0, 6]]) {
-    const { env: e, readFile } = env({ cp: calendarPlus(weekendDays) });
+    const { env: e, readFile } = env({ settings: withWeekend(weekendDays) });
 
     await createEngine(e).refreshNote(NOTES.weekly);
 
@@ -251,8 +237,8 @@ test('turning weekend share on never makes an empty week renderable', async () =
   assert.equal(readFile(NOTES.weekly), '');
 });
 
-test('backfill creates weekly notes whose Weekend line follows the live Calendar Plus weekend', async () => {
-  const { env: e, readFile } = env({ cp: calendarPlus([5, 6]), files: {} });
+test('backfill creates weekly notes whose Weekend line follows the weekend setting', async () => {
+  const { env: e, readFile } = env({ settings: withWeekend([5, 6]), files: {} });
   const engine = createEngine(e);
 
   await engine.planBackfill();

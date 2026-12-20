@@ -57,7 +57,7 @@ function withShareShift(period, extra = {}, display = {}) {
 async function render(path, { now, settings, days, activity }) {
   const { env, readFile } = createEnv({
     now,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot: snapshotJson(days, activity),

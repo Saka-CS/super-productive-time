@@ -35,11 +35,11 @@ const DAILY_BLOCK = `<!-- sp-hours:start -->
 // New notes created by backfill hold only the block, with LF line endings
 // ---------------------------------------------------------------------------
 
-test('a created note uses LF even when a CRLF template is configured', async () => {
+test('a created note uses LF even when a CRLF template exists in the vault', async () => {
   const template = '# {{date}}\r\n\r\nTemplate text.\r\n';
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     snapshot: DAILY_SNAPSHOT,
     files: {

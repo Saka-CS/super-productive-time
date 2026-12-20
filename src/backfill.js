@@ -108,7 +108,7 @@ function eligibleDays(period, days, snapshot, settings) {
 }
 
 /**
- * Groups eligible days by the period key Calendar Plus would put in the
+ * Groups eligible days by the period key the period's format puts in the
  * filename. Formatting through the same moment instance means the key can
  * never disagree with the note's name.
  */
@@ -169,19 +169,17 @@ async function computePlan(env, { write, calendar = null }) {
 
     // Execution passes the configuration it already built; a plan builds its own.
     const calendarConfig = calendar || readCalendarConfiguration(env);
-    const statusBySeries = new Map(
-      periods.periodStatus(env, calendarConfig).map((entry) => [entry.series, entry]),
+    const statusByPeriod = new Map(
+      periods.periodStatus(env, calendarConfig).map((entry) => [entry.period, entry]),
     );
 
     for (const period of PERIODS) {
       const days = eligibleByPeriod.get(period);
       if (days.length === 0) continue;
 
-      const status = statusBySeries.get(period);
-      const options = calendarConfig.series[period];
-      const configured = Boolean(
-        status && status.configured && options && options.format.trim().length > 0,
-      );
+      const status = statusByPeriod.get(period);
+      const options = calendarConfig.periods[period];
+      const configured = status.configured;
 
       const row = {
         period,
@@ -196,7 +194,7 @@ async function computePlan(env, { write, calendar = null }) {
       };
 
       if (!configured) {
-        row.reason = (status && status.reason) || 'not-configured';
+        row.reason = status.reason;
 
         // The same catalog prose the settings panel uses, so a disabled row
         // here and a status row there can never describe the cause differently.
@@ -358,9 +356,6 @@ async function executeBackfill(env, selection) {
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
-
-      const options = calendar.series[row.period];
-      if (!options || !options.format) continue;
 
       const periodResult = {
         period: row.period,

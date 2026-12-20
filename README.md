@@ -23,9 +23,9 @@ file explorer or search. Every rendering — desktop or phone — reads only tha
 On a phone the snapshot is whatever sync delivered into the plugin folder; see
 [Sync](#sync).
 
-Period configuration is not duplicated here: folders, filename formats, templates and
-which periods are active all come from **Calendar Plus**, read live on every
-operation. The plugin has no stylesheet. It ships one self-contained `main.js`,
+The plugin depends on no other plugin. Each period's on/off switch, folder and filename
+format live in this plugin's own settings and are read live on every operation. It
+ships one self-contained `main.js`,
 generated from the modules in `src/` by `npm run build`, because Obsidian's plugin
 loader does not resolve relative `require()` calls.
 
@@ -52,14 +52,18 @@ note, refresh one, or run a backfill.
 
 ## First-run configuration
 
-1. **Install and enable Calendar Plus first.** It owns the period folders, filename
-   formats, templates and enabled flags. Configure them there:
-   - the folder each period writes into,
-   - the filename format (`YYYY-MM-DD`, `gggg-[W]ww`, `YYYY-MM`, `YYYY-[Q]Q`, `YYYY`),
-   - an optional template per period,
-   - which periods are enabled.
-2. Enable this plugin. It reads that configuration live; changing a folder or format
-   in Calendar Plus takes effect on the next operation, with no reload of this plugin.
+1. Open **Settings → Super Productive Time → Per period**. A fresh install has the
+   standard filename formats filled in (`YYYY-MM-DD`, `gggg-[W]ww`, `YYYY-MM`,
+   `YYYY-[Q]Q`, `YYYY`), every folder empty, and only daily and weekly switched on, so
+   nothing is written until you choose where notes live. For each period you use:
+   - switch **Tracked hours block** on,
+   - set **Folder** to the folder that period's notes live in,
+   - check **Filename format**, the moment.js format of the note titles.
+
+   A change takes effect on the next operation, with no reload.
+2. Check the **Periods** list in the status panel: each period reads `set up`, or
+   names what is missing, e.g. `Daily: not set up — no Daily folder is set. Set the
+   Daily folder in Super Productive Time settings.`
 3. Optionally point this plugin at a specific Super Productivity backups directory in
    **Backups directory**, or press **Detect** and let it find one. Leaving the field
    empty means "detect automatically".
@@ -68,19 +72,18 @@ note, refresh one, or run a backfill.
    the plugin loads on desktop; a render or backfill rebuilds it from the newest backup.
 5. To render on a phone, turn on plugin-folder sync for every device; see [Sync](#sync).
 
-A period whose folder is empty, that is disabled in Calendar Plus, or that is switched
-off in this plugin is skipped and reported. The plugin deliberately does not adopt
-Calendar Plus' "empty folder means the whole vault" behaviour: a decorator must never
-claim unrelated notes.
+A period is used only when it is switched on and both its folder and filename format
+are set; otherwise it is skipped and reported as not set up. An empty folder never
+means the whole vault: a decorator must never claim unrelated notes.
 
-## The Calendar Plus dependency
+## Creating notes with another plugin
 
-Calendar Plus is required — but only for the decisions about *where* notes live.
-If it is missing or disabled, the plugin still registers its four commands, explains
-the missing dependency in a Notice, and performs no writes. Installing Calendar Plus
-and reloading Obsidian is all that is needed afterwards. At load the Notice reads
-`Super Productive Time: Calendar Plus is not installed or enabled. Install and enable
-it, then reload Obsidian; periodic notes won't be updated until then.`
+The plugin does not care which tool creates a periodic note — Calendar Plus, Periodic
+Notes, the core Daily notes plugin, or you by hand. A new note is decorated when it
+lands in a configured folder with a title that matches that period's format. It reads
+no other plugin's settings, so if you create notes with another plugin, keep the
+folders, filename formats and week start in step with that plugin by hand: a change
+in one is not seen by the other.
 
 ## Commands
 
@@ -93,10 +96,9 @@ Refreshes the hours block in the note you are looking at. If the note is not a
 periodic note, or contains duplicate or incomplete markers, a Notice names the
 specific cause, tells you what to change, and confirms that nothing was written. When
 the filename identifies one period kind, the Notice names that period's setting — for
-example a missing Daily folder in Calendar Plus, or a period switched off in this
-plugin's settings. When the filename matches several period kinds or none, it gives
-the generic "enable the periods you use and set their folders" guidance instead of
-guessing. If the note changes while the refresh is running, the write is refused
+example a missing Daily folder, or a period switched off, in this plugin's settings.
+When the filename matches several period kinds or none, it gives the generic "turn on
+the periods you use and set their folders" guidance instead of guessing. If the note changes while the refresh is running, the write is refused
 rather than overwriting the newer content. Does not create notes.
 
 ### Refresh tracked hours (all periods for today)
@@ -105,11 +107,9 @@ Refreshes the existing daily, weekly, monthly, quarterly and yearly notes that c
 today. Periods without a note for today are silently left alone — this command creates
 nothing. Reports how many notes were refreshed and how old the snapshot is, e.g.
 `Super Productive Time: refreshed 5 periodic notes for today (snapshot just now).`
-If Calendar Plus is missing or no period is ready, the summary gives the same specific
-fix a single-note refresh would, e.g. `Super Productive Time: no periodic notes are ready
-in Calendar Plus. Enable the periods you use and set their Daily, Weekly, Monthly,
-Quarterly and Yearly folders in Calendar Plus settings, and check they are on in Super
-Productive Time settings; nothing was written.`
+If no period is set up, the summary says how to fix it, e.g. `Super Productive Time:
+no periodic notes are set up. Turn on the periods you use and set their folders and
+filename formats in Super Productive Time settings; nothing was written.`
 
 ### Refresh all periodic notes
 
@@ -147,7 +147,7 @@ command that creates notes and folders.
   hours, focus sessions or tasks done; a snapshot without activity data falls back to
   the tracked-day count), the backups directory in use and whether it was set manually
   or detected, and a **Periods** list naming each of the five periods as
-  configured or explaining the cause and the setting that fixes it.
+  set up or explaining the cause and the setting that fixes it.
 
 ### Display
 
@@ -162,8 +162,9 @@ command that creates notes and folders.
 
 ### Per period
 
-For each of the five periods there is a **Tracked hours block** master switch and the
-section toggles that period's shape can carry:
+For each of the five periods there is a **Tracked hours block** master switch, a
+**Folder** and a **Filename format** (see [First-run configuration](#first-run-configuration)),
+and the section toggles that period's shape can carry:
 
 | Period | Total | Tracked days | Average | Weekend share | Focus sessions | Tasks done | Tasks created | Change | By project | Share shift | By week | By month | By weekday |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -180,8 +181,8 @@ worked" in earlier versions; the stored preference is unchanged, so an existing 
 carries over.
 
 Sections a period cannot carry are not offered, and the renderer refuses them even if
-a hand-edited settings file asks for them. Switching a period off here does not change
-Calendar Plus; it only stops this plugin decorating that period.
+a hand-edited settings file asks for them. Switching a period off only stops this
+plugin decorating that period; it never deletes a block already written.
 
 ## Period shapes
 
@@ -209,8 +210,7 @@ Shares are whole percentages of the period total; project rows are ordered by ho
 descending.
 
 The week convention — which day a week starts on, and which week is number one — is the
-app's global moment convention, the same one Calendar Plus configures. This plugin does
-not introduce a second one.
+app's global moment convention. This plugin does not introduce a second one.
 
 ### Stat lines
 
@@ -238,11 +238,8 @@ on, a partial week reads:
 - **Average** — total hours divided by tracked days, so `Average × tracked days`
   matches the total. It is omitted when there are no tracked days.
 - **Weekend** — `Weekend: <hours> h (<share>%)`: tracked hours on weekend days and their
-  whole-percent share of the total, rounded like project shares. The weekend is whatever
-  Calendar Plus marks as weekend days (its `weekendDays` option, Saturday and Sunday
-  unless changed), read live on every render and never copied into this plugin's
-  settings; Calendar Plus's weekend shading does not affect it. The line is omitted when
-  the total is zero, or when Calendar Plus marks no days or all seven as weekend.
+  whole-percent share of the total, rounded like project shares. The weekend is
+  Saturday and Sunday. The line is omitted when the total is zero.
 - **Focus** — completed focus sessions in the period, `1 session` or `N sessions`.
 - **Tasks done** — completed task records in the period. Each record counts once on the
   local day it was completed, parents and sub-tasks alike; a task stored both in the
@@ -380,9 +377,8 @@ The backfill writes history. It never does so silently:
   weekly ones. Periods with nothing to show are not offered, and a note is never
   created for a key that has nothing to show by the time the backfill runs. A period
   that cannot be decorated appears disabled with the cause, its fix and the
-  consequence, e.g. `Daily: no Daily folder is set in
-  Calendar Plus. Set the Daily folder in Calendar Plus settings. Nothing will be
-  written.`
+  consequence, e.g. `Daily: no Daily folder is set. Set the Daily folder in Super
+  Productive Time settings. Nothing will be written.`
 - Notes it **creates** contain nothing but the hours block. No template is read or
   applied.
 - Existing notes **without** a block are modified by inserting the block at the
@@ -476,51 +472,41 @@ changes the note.
 
 ### A note is not recognized as a periodic note
 
-A note is a periodic note only when it sits in the folder Calendar Plus configured for
+A note is a periodic note only when it sits in the folder this plugin's settings give
 its period and its title parses as that period's filename format. When that check
-fails, the plugin matches the note's basename against every Calendar Plus period's
-configured format. Exactly one matching period kind lets it name the setting to fix;
-zero or several matching kinds fall back to the generic guidance rather than guessing.
-The settings status panel and backfill dialog use the same cause and fix; a period row
-reads e.g. `Daily: not configured — no Daily folder is set in Calendar Plus. Set the
-Daily folder in Calendar Plus settings.`
+fails, the plugin matches the note's basename against every period's configured
+format. Exactly one matching period kind lets it name the setting to fix; zero or
+several matching kinds fall back to the generic guidance rather than guessing. The
+settings status panel and backfill dialog use the same cause and fix; a period row
+reads e.g. `Daily: not set up — no Daily folder is set. Set the Daily folder in Super
+Productive Time settings.`
 
-- **Calendar Plus is missing or disabled.** At load the Notice reads `Super
-  Productive Time: Calendar Plus is not installed or enabled. Install and enable it,
-  then reload Obsidian; periodic notes won't be updated until then.` A refresh adds the
-  consequence: `Super Productive Time: this note isn't a periodic note: Calendar Plus
-  is not installed or enabled. Install and enable Calendar Plus, then reload Obsidian;
-  nothing was written.`
 - **The period's folder is missing.** The triggering case reads `Super Productive Time:
-  this note isn't a periodic note: no Daily folder is set in Calendar Plus. Set the
-  Daily folder in Calendar Plus settings; nothing was written.` The same wording names
+  this note isn't a periodic note: no Daily folder is set. Set the Daily folder in
+  Super Productive Time settings; nothing was written.` The same wording names
   Weekly, Monthly, Quarterly or Yearly when the filename identifies that period.
-- **The period is disabled in Calendar Plus.** `Super Productive Time: this note isn't
-  a periodic note: Daily is disabled in Calendar Plus. Enable Daily in Calendar Plus
-  settings; nothing was written.`
-- **The period is switched off in this plugin.** `Super Productive Time: this note
-  isn't a periodic note: Daily is switched off in Super Productive Time. Turn Daily
-  back on in Super Productive Time settings; nothing was written.`
+- **The period is switched off.** `Super Productive Time: this note isn't a periodic
+  note: Daily is switched off. Turn Daily on in Super Productive Time settings;
+  nothing was written.`
 - **The note is outside every configured folder.** A recognizable daily note elsewhere
   gets `Super Productive Time: this note isn't a periodic note: it isn't inside a
   configured Daily folder. Move it into the Daily folder or change the Daily folder in
-  Calendar Plus settings; nothing was written.` When the period kind is unknown, the
-  message says `it isn't inside a configured periodic-notes folder` and asks you to
-  move the note or set its folder in Calendar Plus settings.
+  Super Productive Time settings; nothing was written.` When the period kind is
+  unknown, the message says `it isn't inside a configured periodic-notes folder` and
+  asks you to move the note or set its folder in Super Productive Time settings.
 - **The title does not match the filename format.** Inside one period's folder the
   format is named: `Super Productive Time: this note isn't a periodic note: its title
   doesn't match the Daily filename format (YYYY-MM-DD). Rename the note to match that
-  format or change the format in Calendar Plus settings; nothing was written.` If
-  several periods share the folder, the message stays generic.
-- **No period is ready and the filename matches no period, or more than one.** The
+  format or change the format in Super Productive Time settings; nothing was written.`
+  If several periods share the folder, the message stays generic.
+- **No period is set up and the filename matches no period, or more than one.** The
   generic fallback reads `Super Productive Time: this note isn't a periodic note
-  because no periodic notes are ready in Calendar Plus. Enable the periods you use and
-  set their Daily, Weekly, Monthly, Quarterly and Yearly folders in Calendar Plus
-  settings, and check they are on in Super Productive Time settings; nothing was
+  because no periodic notes are set up. Turn on the periods you use and set their
+  folders and filename formats in Super Productive Time settings; nothing was
   written.`
-- **No filename format is set.** A backfill row names the missing format: `Monthly
-  notes: no Monthly filename format is set in Calendar Plus. Set a filename format for
-  Monthly in Calendar Plus settings. Nothing will be written.`
+- **No filename format is set.** A backfill row names the missing format: `Monthly:
+  no Monthly filename format is set. Set a filename format for Monthly in Super
+  Productive Time settings. Nothing will be written.`
 - **The note is not Markdown.** `Super Productive Time: this note isn't a periodic
   note because it isn't a Markdown (.md) file. Open a Markdown note and try again;
   nothing was written.`
@@ -583,12 +569,11 @@ waits for sync. A failure here is reported but never deletes a snapshot that alr
 
 ### Weeks look shifted
 
-Weeks follow the app's week start and week numbering, which Calendar Plus sets
-(`weekStart: locale` by default). The monthly breakdown labels weeks by date range
-instead of number, so the label and the week key can never disagree. Recognition reads
-a weekly filename format exactly as Calendar Plus does: when the format mixes week
-tokens with month or day tokens (`YYYY-MM-[W]ww`), the month/day tokens are stripped
-for the retry, and only the last `/` segment of a format is used.
+Weeks follow the app's week start and week numbering. The monthly breakdown labels
+weeks by date range instead of number, so the label and the week key can never
+disagree. When a weekly filename format mixes week tokens with month or day tokens
+(`YYYY-MM-[W]ww`), recognition strips the month/day tokens for the retry, so the week
+tokens decide the week, and only the last `/` segment of a format is used.
 
 ### An unexpected failure
 
@@ -627,9 +612,9 @@ XDG and snap paths have been exercised on a real machine.
 - The only file this plugin writes outside periodic notes is `snapshot.json` in its
   own plugin folder (usually `.obsidian/plugins/super-productive-time/snapshot.json`). It never
   writes a file among your notes for its own data.
-- It never modifies Calendar Plus' configuration, Super Productivity's data, or any
+- It never modifies another plugin's configuration, Super Productivity's data, or any
   note outside the configured periodic-note folders.
-- Every failure — missing dependency, unconfigured period, unreadable backup, stale
+- Every failure — a period not set up, unreadable backup, stale
   snapshot, malformed markers — is a non-destructive no-op with a Notice. Nothing
   throws out of a vault event handler.
 

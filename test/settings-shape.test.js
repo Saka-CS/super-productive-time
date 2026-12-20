@@ -57,7 +57,7 @@ const WEEKLY_BODY = `## Tracked hours
 function weeklyEnv(settings, content = '---\ntags: journal\n---\n# Week 51\n\nTemplate text.\n') {
   return createEnv({
     now: NOW,
-    cp: weeklyOnlyConfig(),
+    calendar: weeklyOnlyConfig(),
     backups: null,
     settings,
     snapshot: snapshot(),
@@ -156,14 +156,13 @@ test('after frontmatter remains the default insertion point', async () => {
 
 test('each period master switch off leaves its notes untouched and reports why', async () => {
   for (const [period, note] of Object.entries(PERIOD_NOTES)) {
-    const settings = createDefaultSettings();
-    settings.periods[period].enabled = false;
+    const calendar = fivePeriodConfig({ withQuarterly: true });
+    calendar[period].enabled = false;
 
     const { env, readFile, writes } = createEnv({
       now: NOW,
-      cp: fivePeriodConfig({ withQuarterly: true }),
+      calendar,
       backups: null,
-      settings,
       snapshot: snapshot(),
       files: { [note]: 'Existing text.\n' },
     });
@@ -181,7 +180,7 @@ test('each period master switch off leaves its notes untouched and reports why',
     assert.equal(readFile(note), 'Existing text.\n', period);
 
     const status = await engine.status();
-    const entry = status.periods.find((candidate) => candidate.series === period);
+    const entry = status.periods.find((candidate) => candidate.period === period);
     assert.equal(entry.configured, false, period);
     assert.equal(entry.reason, 'disabled-in-settings', period);
   }
@@ -206,7 +205,7 @@ test('every applicable section can be switched off independently', async () => {
 
   for (const [period, note] of Object.entries(PERIOD_NOTES)) {
     const applicable = createEngine(
-      createEnv({ now: NOW, cp: fivePeriodConfig({ withQuarterly: true }) }).env,
+      createEnv({ now: NOW, calendar: fivePeriodConfig({ withQuarterly: true }) }).env,
     ).applicableSections(period);
 
     for (const section of applicable) {
@@ -215,7 +214,7 @@ test('every applicable section can be switched off independently', async () => {
 
       const { env, readFile, writes } = createEnv({
         now: NOW,
-        cp: fivePeriodConfig({ withQuarterly: true }),
+        calendar: fivePeriodConfig({ withQuarterly: true }),
         backups: null,
         settings,
         snapshot: snapshot(),
@@ -239,7 +238,7 @@ test('daily notes never offer tracked days, even when a settings file asks for i
   settings.periods.daily.sections.daysWorked = true;
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig(),
+    calendar: fivePeriodConfig(),
     backups: null,
     settings,
     snapshot: snapshot(),
@@ -256,7 +255,7 @@ test('daily notes never offer tracked days, even when a settings file asks for i
 
 test('sections belonging to another period are never offered and never render', async () => {
   const engine = createEngine(
-    createEnv({ now: NOW, cp: fivePeriodConfig({ withQuarterly: true }) }).env,
+    createEnv({ now: NOW, calendar: fivePeriodConfig({ withQuarterly: true }) }).env,
   );
 
   assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
@@ -330,7 +329,7 @@ test('sections belonging to another period are never offered and never render', 
   };
   const { env, readFile } = createEnv({
     now: NOW,
-    cp: fivePeriodConfig({ withQuarterly: true }),
+    calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: null,
     settings,
     snapshot: snapshot(),
@@ -378,7 +377,7 @@ test('partial and legacy settings files merge over the defaults', () => {
     decimals: 1,
     periods: {
       weekly: { sections: { byProject: false } },
-      monthly: { enabled: false },
+      monthly: { enabled: true, folder: 'Months' },
     },
   });
 
@@ -403,7 +402,9 @@ test('partial and legacy settings files merge over the defaults', () => {
     byMonth: false,
     byWeekday: false,
   });
-  assert.equal(merged.periods.monthly.enabled, false);
+  assert.equal(merged.periods.monthly.enabled, true);
+  assert.equal(merged.periods.monthly.folder, 'Months');
+  assert.equal(merged.periods.monthly.format, 'YYYY-MM');
   assert.deepEqual(merged.periods.monthly.sections, defaults.periods.monthly.sections);
 });
 

@@ -6,9 +6,10 @@
 // with `.format('YYYY-MM-DD')`, a constant, or anything else, would produce
 // native digits under a locale like `ar` and silently break hours lookups.
 //
-// The one other permitted use is a strict parse of a stored key,
+// The other permitted uses are a strict parse of a stored key,
 // `moment(key, 'YYYY-MM-DD', true)`, which reads Western digits under any
-// locale.
+// locale, and the default filename formats in settings.js: those name period
+// keys, which deliberately follow the display language's digits (ADR-0009).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,6 +26,8 @@ const HELPER_CALL = /formatInEn\(\s*\w+\s*,\s*$/;
 // A strict parse: `moment(day, 'YYYY-MM-DD', true)`.
 const STRICT_PARSE_BEFORE = /,\s*$/;
 const STRICT_PARSE_AFTER = /^\s*,\s*true\s*\)/;
+// Inside the default filename formats: `const DEFAULT_FORMATS = { daily: 'YYYY-MM-DD', ...`.
+const DEFAULT_FORMATS_BLOCK = /const DEFAULT_FORMATS = \{[^}]*$/;
 
 /** Blanks comments so documentation of the key shape never counts as code. */
 function stripComments(source) {
@@ -47,6 +50,7 @@ function violations(source, { isHelperModule }) {
     const after = code.slice(match.index + match[0].length);
     if (isHelperModule && HELPER_CALL.test(before)) continue;
     if (STRICT_PARSE_BEFORE.test(before) && STRICT_PARSE_AFTER.test(after)) continue;
+    if (DEFAULT_FORMATS_BLOCK.test(before)) continue;
     const line = before.split('\n').length;
     found.push({ line, text: source.split('\n')[line - 1].trim() });
   }
@@ -85,6 +89,7 @@ test('the scan allows the helper, strict parses and comments', () => {
     "const first = moment(periodDays[0], 'YYYY-MM-DD', true);",
     '/** A local `YYYY-MM-DD` date. */',
     '// named `YYYY-MM-DD_HHmmss.json`',
+    "const DEFAULT_FORMATS = {\n  daily: 'YYYY-MM-DD',\n  monthly: 'YYYY-MM',\n};",
   ];
   for (const source of allowed) {
     assert.deepEqual(violations(source, { isHelperModule: true }), [], source);

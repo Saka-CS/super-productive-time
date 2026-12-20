@@ -2,11 +2,12 @@
 
 // Plugin settings and their defaults.
 //
-// Ticket 01 consumes only the display defaults below. The shape is the shape
-// ticket 03's settings tab will edit, so new keys should be added here and read
-// through `settings()` on the injected environment.
+// The settings tab edits this shape in place and the engine reads it live
+// through `settings()` on the injected environment, so a change applies on the
+// next operation. Each period's switch, folder and filename format live here
+// (ADR-0009): no other plugin is read.
 
-/** The five period kinds, in Calendar Plus order. */
+/** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
 /** The heading each period's settings group and backfill row uses. */
@@ -39,11 +40,25 @@ function sectionDefaults() {
   };
 }
 
-function periodDefaults(overrides = {}) {
+/** The filename format a fresh install fills in for each period. */
+const DEFAULT_FORMATS = {
+  daily: 'YYYY-MM-DD',
+  weekly: 'gggg-[W]ww',
+  monthly: 'YYYY-MM',
+  quarterly: 'YYYY-[Q]Q',
+  yearly: 'YYYY',
+};
+
+/**
+ * One period's defaults. Every folder starts empty, so nothing is written
+ * until the person chooses where that period's notes live.
+ */
+function periodDefaults(period, { enabled, sections }) {
   return {
-    ...overrides,
-    enabled: overrides.enabled !== false,
-    sections: { ...sectionDefaults(), ...(overrides.sections || {}) },
+    enabled,
+    folder: '',
+    format: DEFAULT_FORMATS[period],
+    sections: { ...sectionDefaults(), ...sections },
   };
 }
 
@@ -62,19 +77,24 @@ function createDefaultSettings() {
 
     // Per period
     periods: {
-      daily: periodDefaults({
+      daily: periodDefaults('daily', {
+        enabled: true,
         sections: { total: true, byProject: true },
       }),
-      weekly: periodDefaults({
+      weekly: periodDefaults('weekly', {
+        enabled: true,
         sections: { total: true, daysWorked: true, byProject: true },
       }),
-      monthly: periodDefaults({
+      monthly: periodDefaults('monthly', {
+        enabled: false,
         sections: { total: true, daysWorked: true, byProject: true, byWeek: true },
       }),
-      quarterly: periodDefaults({
+      quarterly: periodDefaults('quarterly', {
+        enabled: false,
         sections: { total: true, daysWorked: true, byProject: true, byMonth: true },
       }),
-      yearly: periodDefaults({
+      yearly: periodDefaults('yearly', {
+        enabled: false,
         sections: { total: true, daysWorked: true, byProject: true, byMonth: true },
       }),
     },
@@ -119,20 +139,10 @@ function mergeSettings(stored = {}) {
   return merged;
 }
 
-function periodSettings(settings, period) {
-  const periods = (settings && settings.periods) || {};
-  const value = periods[period] || periods.daily || {};
-  return {
-    enabled: value.enabled !== false,
-    sections: value.sections || {},
-  };
-}
-
 module.exports = {
   PERIODS,
   PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
-  periodSettings,
   sectionDefaults,
 };

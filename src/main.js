@@ -30,7 +30,6 @@ const {
 } = require('./engine.js');
 const {
   RETRY_REPORT,
-  STARTUP_MISSING_CALENDAR_PLUS,
   PERIOD_LABELS: PERIOD_KIND_LABELS,
   detectionFailureText,
   safeBackupCause,
@@ -109,7 +108,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       this.registerEvent(
         this.app.vault.on('create', (file) => this.handleCreate(file)),
       );
-      this.reportMissingDependency();
       // The snapshot is derived, not a note: refreshing it at load makes the
       // numbers current without creating or touching a single note.
       await this.rebuildSnapshotOnLoad();
@@ -151,20 +149,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
   async saveSettings() {
     await this.saveData(this.settings);
-  }
-
-  reportMissingDependency() {
-    if (this.calendarPlus()) return;
-
-    const plugins = this.app.plugins;
-    const installed = plugins && plugins.manifests && plugins.manifests['calendar-plus'];
-    const enabled = plugins && plugins.enabledPlugins && plugins.enabledPlugins.has('calendar-plus');
-
-    // Load order is not guaranteed: an enabled plugin may simply not have
-    // finished loading yet. Only report when it cannot be expected to appear.
-    if (installed && enabled) return;
-
-    new Notice(`Super Productive Time: ${STARTUP_MISSING_CALENDAR_PLUS}`);
   }
 
   async refreshActiveNote() {
@@ -233,13 +217,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
           '"Refresh tracked hours (this note)" to try again; if it keeps failing, report this message.',
       );
     }
-  }
-
-  calendarPlus() {
-    const plugin = this.app.plugins && this.app.plugins.plugins
-      ? this.app.plugins.plugins['calendar-plus']
-      : null;
-    return plugin && plugin.options ? plugin.options : null;
   }
 
   /**
@@ -380,7 +357,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
-      calendarPlus: () => this.calendarPlus(),
       settings: () => this.settings,
       now: () => moment(),
       moment,
@@ -549,11 +525,11 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     if (status) {
       for (const period of status.periods) {
-        const label = PERIOD_KIND_LABELS[period.series] || period.series;
+        const label = PERIOD_KIND_LABELS[period.period] || period.period;
         paragraph(
           period.configured
-            ? `${label}: configured`
-            : `${label}: not configured — ${period.reasonText || 'not configured'}`,
+            ? `${label}: set up`
+            : `${label}: not set up — ${period.reasonText || 'not set up'}`,
         );
       }
     }
@@ -655,9 +631,31 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         .setName('Tracked hours block')
         .setDesc(`Write the hours block into ${period} notes.`)
         .addToggle((toggle) =>
-          toggle.setValue(config.enabled !== false).onChange((value) =>
+          toggle.setValue(config.enabled === true).onChange((value) =>
             this.persist(() => {
               config.enabled = value;
+            }),
+          ),
+        );
+
+      new Setting(containerEl)
+        .setName('Folder')
+        .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
+        .addText((text) =>
+          text.setValue(config.folder).onChange((value) =>
+            this.persist(() => {
+              config.folder = value.trim();
+            }),
+          ),
+        );
+
+      new Setting(containerEl)
+        .setName('Filename format')
+        .setDesc(`The moment.js format of ${period} note titles.`)
+        .addText((text) =>
+          text.setValue(config.format).onChange((value) =>
+            this.persist(() => {
+              config.format = value;
             }),
           ),
         );

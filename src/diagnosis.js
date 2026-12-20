@@ -15,7 +15,7 @@
 // A missing mapping must never expose a raw reason code. Every lookup in this
 // module therefore falls back to understandable prose for unknown keys.
 
-/** The short label a period or series is named by in a sentence. */
+/** The short label a period is named by in a sentence. */
 const PERIOD_LABELS = {
   daily: 'Daily',
   weekly: 'Weekly',
@@ -27,18 +27,13 @@ const PERIOD_LABELS = {
 /** The standard closing sentence for an unexpected failure. */
 const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
 
-/** Why no note can be recognised when no period series is ready. */
-const NO_PERIODS_READY = 'no periodic notes are ready in Calendar Plus';
+/** Why no note can be recognised when no period is set up. */
+const NO_PERIODS_READY = 'no periodic notes are set up';
 
 /** The generic remediation for a note whose period kind cannot be inferred. */
 const CONFIGURE_PERIODS =
-  'Enable the periods you use and set their Daily, Weekly, Monthly, Quarterly and Yearly ' +
-  'folders in Calendar Plus settings, and check they are on in Super Productive Time settings.';
-
-/** The load-time Notice when Calendar Plus cannot be used at all. */
-const STARTUP_MISSING_CALENDAR_PLUS =
-  'Calendar Plus is not installed or enabled. Install and enable it, then reload Obsidian; ' +
-  "periodic notes won't be updated until then.";
+  'Turn on the periods you use and set their folders and filename formats in ' +
+  'Super Productive Time settings.';
 
 const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
@@ -237,35 +232,23 @@ function snapshotUnavailableText(reason) {
 }
 
 /**
- * Cause and hint per stable reason code. `label` is the series or kind label
+ * Cause and hint per stable reason code. `label` is the period label
  * already chosen by the caller (for example `Daily` or `Weekly`).
  *
  * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
  */
 const REASONS = {
-  'calendar-plus-missing': () => ({
-    cause: 'Calendar Plus is not installed or enabled',
-    hint: 'Install and enable Calendar Plus, then reload Obsidian.',
-  }),
-  'disabled-in-calendar-plus': ({ label }) => ({
-    cause: `${label} is disabled in Calendar Plus`,
-    hint: `Enable ${label} in Calendar Plus settings.`,
+  'disabled-in-settings': ({ label }) => ({
+    cause: `${label} is switched off`,
+    hint: `Turn ${label} on in Super Productive Time settings.`,
   }),
   'empty-folder': ({ label }) => ({
-    cause: `no ${label} folder is set in Calendar Plus`,
-    hint: `Set the ${label} folder in Calendar Plus settings.`,
-  }),
-  'disabled-in-settings': ({ label }) => ({
-    cause: `${label} is switched off in Super Productive Time`,
-    hint: `Turn ${label} back on in Super Productive Time settings.`,
+    cause: `no ${label} folder is set`,
+    hint: `Set the ${label} folder in Super Productive Time settings.`,
   }),
   'empty-format': ({ label }) => ({
-    cause: `no ${label} filename format is set in Calendar Plus`,
-    hint: `Set a filename format for ${label} in Calendar Plus settings.`,
-  }),
-  'not-configured': ({ label }) => ({
-    cause: `${label} is not configured`,
-    hint: `Choose a folder for ${label} in Calendar Plus settings.`,
+    cause: `no ${label} filename format is set`,
+    hint: `Set a filename format for ${label} in Super Productive Time settings.`,
   }),
 };
 
@@ -273,7 +256,7 @@ const REASONS = {
 function unknownReason({ label }) {
   return {
     cause: `${label} is not configured as expected`,
-    hint: 'Check the period in Calendar Plus settings and in Super Productive Time settings.',
+    hint: 'Check the period in Super Productive Time settings.',
   };
 }
 
@@ -281,13 +264,12 @@ function unknownReason({ label }) {
  * Cause and hint for a reason code. Unknown codes use the generic row.
  *
  * @param {string|null} reason
- * @param {{period?: string, series?: string, label?: string}} [context]
+ * @param {{period?: string, label?: string}} [context]
  * @returns {{cause: string, hint: string}}
  */
 function describeReason(reason, context = {}) {
   const label =
     context.label ||
-    PERIOD_LABELS[context.series] ||
     PERIOD_LABELS[context.period] ||
     'the period';
   const build = REASONS[reason] || unknownReason;
@@ -445,17 +427,10 @@ function backfillWarningText() {
  */
 function recognitionText(recognition) {
   const diagnostics = recognition.diagnostics || {};
-  const kindLabel = PERIOD_LABELS[diagnostics.period];
-  const seriesLabel = PERIOD_LABELS[diagnostics.series];
+  const label = PERIOD_LABELS[diagnostics.period];
   const written = 'nothing was written';
 
   switch (recognition.reason) {
-    case 'calendar-plus-missing':
-      return `this note isn't a periodic note: ${withConsequence(
-        describeReason('calendar-plus-missing'),
-        written,
-      )}`;
-
     case 'not-a-markdown-note':
       return (
         "this note isn't a periodic note because it isn't a Markdown (.md) file. " +
@@ -463,9 +438,9 @@ function recognitionText(recognition) {
       );
 
     case 'no-configured-period': {
-      if (seriesLabel && diagnostics.reason) {
+      if (label && diagnostics.reason) {
         return `this note isn't a periodic note: ${withConsequence(
-          describeReason(diagnostics.reason, { series: diagnostics.series }),
+          describeReason(diagnostics.reason, { period: diagnostics.period }),
           written,
         )}`;
       }
@@ -476,38 +451,35 @@ function recognitionText(recognition) {
     }
 
     case 'not-in-period-folder':
-      if (kindLabel) {
+      if (label) {
         return (
-          `this note isn't a periodic note: it isn't inside a configured ${kindLabel} folder. ` +
-          `Move it into the ${kindLabel} folder or change the ${kindLabel} folder in ` +
-          `Calendar Plus settings; ${written}.`
+          `this note isn't a periodic note: it isn't inside a configured ${label} folder. ` +
+          `Move it into the ${label} folder or change the ${label} folder in ` +
+          `Super Productive Time settings; ${written}.`
         );
       }
       return (
         "this note isn't a periodic note: it isn't inside a configured periodic-notes folder. " +
-        `Move it into a configured folder or set its folder in Calendar Plus settings; ${written}.`
+        `Move it into a configured folder or set its folder in Super Productive Time settings; ${written}.`
       );
 
     case 'title-does-not-match-format':
-      if (seriesLabel && diagnostics.format) {
+      if (label && diagnostics.format) {
         return (
-          `this note isn't a periodic note: its title doesn't match the ${seriesLabel} ` +
+          `this note isn't a periodic note: its title doesn't match the ${label} ` +
           `filename format (${diagnostics.format}). Rename the note to match that format or ` +
-          `change the format in Calendar Plus settings; ${written}.`
+          `change the format in Super Productive Time settings; ${written}.`
         );
       }
       return (
         "this note isn't a periodic note: its title doesn't match the configured filename " +
-        `format. Rename the note to match the format or change it in Calendar Plus settings; ` +
+        `format. Rename the note to match the format or change it in Super Productive Time settings; ` +
         `${written}.`
       );
 
     default:
       return `this note isn't a periodic note: ${withConsequence(
-        describeReason(recognition.reason, {
-          period: diagnostics.period,
-          series: diagnostics.series,
-        }),
+        describeReason(recognition.reason, { period: diagnostics.period }),
         written,
       )}`;
   }
@@ -516,7 +488,6 @@ function recognitionText(recognition) {
 module.exports = {
   PERIOD_LABELS,
   RETRY_REPORT,
-  STARTUP_MISSING_CALENDAR_PLUS,
   discoveryReasonText,
   candidateReasonText,
   backupsStatusReasonText,

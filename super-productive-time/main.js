@@ -136,7 +136,7 @@ function eligibleDays(period, days, snapshot, settings) {
 }
 
 /**
- * Groups eligible days by the period key Calendar Plus would put in the
+ * Groups eligible days by the period key the period's format puts in the
  * filename. Formatting through the same moment instance means the key can
  * never disagree with the note's name.
  */
@@ -197,19 +197,17 @@ async function computePlan(env, { write, calendar = null }) {
 
     // Execution passes the configuration it already built; a plan builds its own.
     const calendarConfig = calendar || readCalendarConfiguration(env);
-    const statusBySeries = new Map(
-      periods.periodStatus(env, calendarConfig).map((entry) => [entry.series, entry]),
+    const statusByPeriod = new Map(
+      periods.periodStatus(env, calendarConfig).map((entry) => [entry.period, entry]),
     );
 
     for (const period of PERIODS) {
       const days = eligibleByPeriod.get(period);
       if (days.length === 0) continue;
 
-      const status = statusBySeries.get(period);
-      const options = calendarConfig.series[period];
-      const configured = Boolean(
-        status && status.configured && options && options.format.trim().length > 0,
-      );
+      const status = statusByPeriod.get(period);
+      const options = calendarConfig.periods[period];
+      const configured = status.configured;
 
       const row = {
         period,
@@ -224,7 +222,7 @@ async function computePlan(env, { write, calendar = null }) {
       };
 
       if (!configured) {
-        row.reason = (status && status.reason) || 'not-configured';
+        row.reason = status.reason;
 
         // The same catalog prose the settings panel uses, so a disabled row
         // here and a status row there can never describe the cause differently.
@@ -386,9 +384,6 @@ async function executeBackfill(env, selection) {
 
     for (const row of plan.rows) {
       if (!row.configured || !selected.has(row.period)) continue;
-
-      const options = calendar.series[row.period];
-      if (!options || !options.format) continue;
 
       const periodResult = {
         period: row.period,
@@ -816,27 +811,27 @@ module.exports = {
 __define("calendar.js", function (module, exports, __require) {
 'use strict';
 
-// The calendar configuration: every period's switch, folder, format and
-// template, plus the weekend days.
+// The calendar configuration: every period's switch, folder and filename
+// format, plus the weekend days.
 //
-// `readCalendarConfiguration` is the only place that reads where this
-// configuration comes from. Every operation (recognition, status, refresh,
-// rendering, backfill) builds it once at its start and hands the same object
-// down; nothing caches it across operations, so a change takes effect on the
-// next one.
+// `readCalendarConfiguration` is the only place that turns the plugin's
+// settings into this configuration. Every operation (recognition, status,
+// refresh, rendering, backfill) builds it once at its start and hands the same
+// object down; nothing caches it across operations, so a change in the
+// settings tab takes effect on the next one.
 
 const { isPlainObject } = __require('./backups.js');
 const { PERIODS } = __require('./settings.js');
 
-// Calendar Plus's own default when `weekendDays` is missing or malformed.
+/** Saturday and Sunday: the weekend when the settings name none. */
 const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
 
 /**
  * The weekend as JS/moment weekday numbers (0 = Sunday … 6 = Saturday). A
- * missing or malformed value means the default.
+ * missing or malformed value means Saturday and Sunday.
  */
-function weekendDaysOf(source) {
-  const value = isPlainObject(source) ? source.weekendDays : undefined;
+function weekendDaysOf(settings) {
+  const value = isPlainObject(settings) ? settings.weekendDays : undefined;
   if (!Array.isArray(value)) return DEFAULT_WEEKEND_DAYS.slice();
   if (!value.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
     return DEFAULT_WEEKEND_DAYS.slice();
@@ -844,42 +839,35 @@ function weekendDaysOf(source) {
   return [...new Set(value)];
 }
 
-/** One series' configuration, or null when the source does not describe it. */
-function seriesOf(raw) {
-  if (!raw || typeof raw !== 'object') return null;
+/** One period's switch, folder and format; anything malformed reads as unset. */
+function periodOf(raw) {
+  const value = isPlainObject(raw) ? raw : {};
   return {
-    enabled: raw.enabled === true,
-    folder: typeof raw.folder === 'string' ? raw.folder : '',
-    format: typeof raw.format === 'string' ? raw.format : '',
-    template: typeof raw.template === 'string' ? raw.template : '',
+    enabled: value.enabled === true,
+    folder: typeof value.folder === 'string' ? value.folder : '',
+    format: typeof value.format === 'string' ? value.format : '',
   };
 }
 
 /**
  * @typedef {Object} CalendarConfiguration
- * @property {boolean} available  whether a configuration source exists at all
- * @property {Record<string, {enabled: boolean, folder: string, format: string,
- *   template: string}|null>} series  per period (one series each), null when
- *   not described
+ * @property {Record<string, {enabled: boolean, folder: string, format: string}>} periods
+ *   one entry per period kind
  * @property {number[]} weekendDays  0 = Sunday … 6 = Saturday
  */
 
 /**
- * Builds the calendar configuration for one operation from the environment.
- * Today the source is the live Calendar Plus options.
+ * Builds the calendar configuration for one operation from the plugin's
+ * settings.
  *
  * @returns {CalendarConfiguration}
  */
 function readCalendarConfiguration(env) {
-  const source = env.calendarPlus();
-  const available = Boolean(source && typeof source === 'object');
-  const series = {};
-  for (const name of PERIODS) series[name] = available ? seriesOf(source[name]) : null;
-  return {
-    available,
-    series,
-    weekendDays: weekendDaysOf(available ? source : null),
-  };
+  const settings = env.settings();
+  const stored = isPlainObject(settings) && isPlainObject(settings.periods) ? settings.periods : {};
+  const periods = {};
+  for (const name of PERIODS) periods[name] = periodOf(stored[name]);
+  return { periods, weekendDays: weekendDaysOf(settings) };
 }
 
 module.exports = {
@@ -1161,7 +1149,7 @@ __define("diagnosis.js", function (module, exports, __require) {
 // A missing mapping must never expose a raw reason code. Every lookup in this
 // module therefore falls back to understandable prose for unknown keys.
 
-/** The short label a period or series is named by in a sentence. */
+/** The short label a period is named by in a sentence. */
 const PERIOD_LABELS = {
   daily: 'Daily',
   weekly: 'Weekly',
@@ -1173,18 +1161,13 @@ const PERIOD_LABELS = {
 /** The standard closing sentence for an unexpected failure. */
 const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
 
-/** Why no note can be recognised when no period series is ready. */
-const NO_PERIODS_READY = 'no periodic notes are ready in Calendar Plus';
+/** Why no note can be recognised when no period is set up. */
+const NO_PERIODS_READY = 'no periodic notes are set up';
 
 /** The generic remediation for a note whose period kind cannot be inferred. */
 const CONFIGURE_PERIODS =
-  'Enable the periods you use and set their Daily, Weekly, Monthly, Quarterly and Yearly ' +
-  'folders in Calendar Plus settings, and check they are on in Super Productive Time settings.';
-
-/** The load-time Notice when Calendar Plus cannot be used at all. */
-const STARTUP_MISSING_CALENDAR_PLUS =
-  'Calendar Plus is not installed or enabled. Install and enable it, then reload Obsidian; ' +
-  "periodic notes won't be updated until then.";
+  'Turn on the periods you use and set their folders and filename formats in ' +
+  'Super Productive Time settings.';
 
 const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
@@ -1383,35 +1366,23 @@ function snapshotUnavailableText(reason) {
 }
 
 /**
- * Cause and hint per stable reason code. `label` is the series or kind label
+ * Cause and hint per stable reason code. `label` is the period label
  * already chosen by the caller (for example `Daily` or `Weekly`).
  *
  * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
  */
 const REASONS = {
-  'calendar-plus-missing': () => ({
-    cause: 'Calendar Plus is not installed or enabled',
-    hint: 'Install and enable Calendar Plus, then reload Obsidian.',
-  }),
-  'disabled-in-calendar-plus': ({ label }) => ({
-    cause: `${label} is disabled in Calendar Plus`,
-    hint: `Enable ${label} in Calendar Plus settings.`,
+  'disabled-in-settings': ({ label }) => ({
+    cause: `${label} is switched off`,
+    hint: `Turn ${label} on in Super Productive Time settings.`,
   }),
   'empty-folder': ({ label }) => ({
-    cause: `no ${label} folder is set in Calendar Plus`,
-    hint: `Set the ${label} folder in Calendar Plus settings.`,
-  }),
-  'disabled-in-settings': ({ label }) => ({
-    cause: `${label} is switched off in Super Productive Time`,
-    hint: `Turn ${label} back on in Super Productive Time settings.`,
+    cause: `no ${label} folder is set`,
+    hint: `Set the ${label} folder in Super Productive Time settings.`,
   }),
   'empty-format': ({ label }) => ({
-    cause: `no ${label} filename format is set in Calendar Plus`,
-    hint: `Set a filename format for ${label} in Calendar Plus settings.`,
-  }),
-  'not-configured': ({ label }) => ({
-    cause: `${label} is not configured`,
-    hint: `Choose a folder for ${label} in Calendar Plus settings.`,
+    cause: `no ${label} filename format is set`,
+    hint: `Set a filename format for ${label} in Super Productive Time settings.`,
   }),
 };
 
@@ -1419,7 +1390,7 @@ const REASONS = {
 function unknownReason({ label }) {
   return {
     cause: `${label} is not configured as expected`,
-    hint: 'Check the period in Calendar Plus settings and in Super Productive Time settings.',
+    hint: 'Check the period in Super Productive Time settings.',
   };
 }
 
@@ -1427,13 +1398,12 @@ function unknownReason({ label }) {
  * Cause and hint for a reason code. Unknown codes use the generic row.
  *
  * @param {string|null} reason
- * @param {{period?: string, series?: string, label?: string}} [context]
+ * @param {{period?: string, label?: string}} [context]
  * @returns {{cause: string, hint: string}}
  */
 function describeReason(reason, context = {}) {
   const label =
     context.label ||
-    PERIOD_LABELS[context.series] ||
     PERIOD_LABELS[context.period] ||
     'the period';
   const build = REASONS[reason] || unknownReason;
@@ -1591,17 +1561,10 @@ function backfillWarningText() {
  */
 function recognitionText(recognition) {
   const diagnostics = recognition.diagnostics || {};
-  const kindLabel = PERIOD_LABELS[diagnostics.period];
-  const seriesLabel = PERIOD_LABELS[diagnostics.series];
+  const label = PERIOD_LABELS[diagnostics.period];
   const written = 'nothing was written';
 
   switch (recognition.reason) {
-    case 'calendar-plus-missing':
-      return `this note isn't a periodic note: ${withConsequence(
-        describeReason('calendar-plus-missing'),
-        written,
-      )}`;
-
     case 'not-a-markdown-note':
       return (
         "this note isn't a periodic note because it isn't a Markdown (.md) file. " +
@@ -1609,9 +1572,9 @@ function recognitionText(recognition) {
       );
 
     case 'no-configured-period': {
-      if (seriesLabel && diagnostics.reason) {
+      if (label && diagnostics.reason) {
         return `this note isn't a periodic note: ${withConsequence(
-          describeReason(diagnostics.reason, { series: diagnostics.series }),
+          describeReason(diagnostics.reason, { period: diagnostics.period }),
           written,
         )}`;
       }
@@ -1622,38 +1585,35 @@ function recognitionText(recognition) {
     }
 
     case 'not-in-period-folder':
-      if (kindLabel) {
+      if (label) {
         return (
-          `this note isn't a periodic note: it isn't inside a configured ${kindLabel} folder. ` +
-          `Move it into the ${kindLabel} folder or change the ${kindLabel} folder in ` +
-          `Calendar Plus settings; ${written}.`
+          `this note isn't a periodic note: it isn't inside a configured ${label} folder. ` +
+          `Move it into the ${label} folder or change the ${label} folder in ` +
+          `Super Productive Time settings; ${written}.`
         );
       }
       return (
         "this note isn't a periodic note: it isn't inside a configured periodic-notes folder. " +
-        `Move it into a configured folder or set its folder in Calendar Plus settings; ${written}.`
+        `Move it into a configured folder or set its folder in Super Productive Time settings; ${written}.`
       );
 
     case 'title-does-not-match-format':
-      if (seriesLabel && diagnostics.format) {
+      if (label && diagnostics.format) {
         return (
-          `this note isn't a periodic note: its title doesn't match the ${seriesLabel} ` +
+          `this note isn't a periodic note: its title doesn't match the ${label} ` +
           `filename format (${diagnostics.format}). Rename the note to match that format or ` +
-          `change the format in Calendar Plus settings; ${written}.`
+          `change the format in Super Productive Time settings; ${written}.`
         );
       }
       return (
         "this note isn't a periodic note: its title doesn't match the configured filename " +
-        `format. Rename the note to match the format or change it in Calendar Plus settings; ` +
+        `format. Rename the note to match the format or change it in Super Productive Time settings; ` +
         `${written}.`
       );
 
     default:
       return `this note isn't a periodic note: ${withConsequence(
-        describeReason(recognition.reason, {
-          period: diagnostics.period,
-          series: diagnostics.series,
-        }),
+        describeReason(recognition.reason, { period: diagnostics.period }),
         written,
       )}`;
   }
@@ -1662,7 +1622,6 @@ function recognitionText(recognition) {
 module.exports = {
   PERIOD_LABELS,
   RETRY_REPORT,
-  STARTUP_MISSING_CALENDAR_PLUS,
   discoveryReasonText,
   candidateReasonText,
   backupsStatusReasonText,
@@ -2046,9 +2005,8 @@ __define("engine.js", function (module, exports, __require) {
  * ===========================================================================
  *
  * `createEngine(env)` receives one object. Tests build the same object by hand.
- * Getters are functions because the values are live: Calendar Plus replaces
- * its options object on every settings write, and the settings tab mutates the
- * plugin settings object in place.
+ * Getters are functions because the values are live: the settings tab mutates
+ * the plugin settings object in place, and the engine reads no other plugin.
  *
  * @typedef {Object} EngineEnv
  * @property {VaultAdapter} vault
@@ -2113,23 +2071,18 @@ __define("engine.js", function (module, exports, __require) {
  *   into a filesystem capability at all. Optional for older environments: when
  *   absent, `backups()` remains the signal.
  *
- * @property {() => object|null} calendarPlus
- *   Live `app.plugins.plugins['calendar-plus'].options`, or null when the
- *   plugin is absent/disabled. Period objects are
- *   `{ enabled, format, folder, template }` for `daily`, `weekly`, `monthly`,
- *   `quarterly` and `yearly`. Only `readCalendarConfiguration` (calendar.js)
- *   calls this, once per operation.
- *
  * @property {() => object} settings
- *   The plugin's own settings (see settings.js). Read live on every operation.
+ *   The plugin's own settings (see settings.js), including each period's
+ *   `{ enabled, folder, format }`. Read live on every operation; only
+ *   `readCalendarConfiguration` (calendar.js) turns the period fields into the
+ *   operation's calendar configuration.
  *
  * @property {() => moment.Moment} now
  *   The clock, as the app's moment instance.
  *
  * @property {moment} moment
  *   The app's moment instance (the one Obsidian exposes). Week start and
- *   week-numbering come from its locale, which Calendar Plus configures; the
- *   engine never invents a second week convention.
+ *   week-numbering come from its locale.
  *
  * ===========================================================================
  * Public operations
@@ -2155,10 +2108,9 @@ __define("engine.js", function (module, exports, __require) {
  *
  * `recognizeNote(path)`  the period a note belongs to, or why it is not one.
  *                        A refusal may carry an internal `diagnostics` object
- *                        with the inferred period kind/series and, for a wrong
+ *                        with the inferred period and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period series as
- *                        {series, period, configured, reason, reasonText}.
+ * `periodStatus()`       every period as {period, configured, reason, reasonText}.
  *                        `reasonText` is the shared catalog cause followed by
  *                        its fix; configured rows have a null reason.
  * `applicableSections(period)`
@@ -2168,8 +2120,8 @@ __define("engine.js", function (module, exports, __require) {
  *                        existing snapshot file only: it never builds one and
  *                        never asks the backups capability, so it is safe on
  *                        mobile and with no backups directory. Nothing is
- *                        cached; every call re-reads Calendar Plus, the
- *                        plugin settings and the snapshot. Resolves to
+ *                        cached; every call re-reads the plugin
+ *                        settings and the snapshot. Resolves to
  *                        {snapshotPath, available, generatedAt, sourceBackup,
  *                         ageMs, age, trackedDays, activityDays, reason,
  *                         periods}. `activityDays` counts distinct days with
@@ -2217,7 +2169,7 @@ __define("engine.js", function (module, exports, __require) {
  *   `results`    one `{path,status,reason,changed,failed,notice}` per note
  *
  * Both rebuild the snapshot once on desktop before rendering, never throw, and
- * explain a missing or unconfigured Calendar Plus without writing anything.
+ * explain a period that is not set up without writing anything.
  *
  * ---------------------------------------------------------------------------
  * Backfill operations
@@ -2370,23 +2322,19 @@ __define("periods.js", function (module, exports, __require) {
 // Period recognition.
 //
 // Every function here receives the calendar configuration (calendar.js) the
-// current operation built; nothing reads its source directly or caches it.
-// `env.settings()` supplies the plugin's own per-period switches.
+// current operation built; nothing reads the settings directly or caches them.
 //
 // A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
 
-const { PERIODS, periodSettings } = __require('./settings.js');
+const { PERIODS } = __require('./settings.js');
 const { causeHint, describeReason } = __require('./diagnosis.js');
 const { formatDayKey } = __require('./backups.js');
 const { readCalendarConfiguration } = __require('./calendar.js');
 
-/** One series per period (ADR-0009): series and period name the same thing. */
-const SERIES = PERIODS;
-
-const UNIT_BY_SERIES = {
+const UNIT_BY_PERIOD = {
   daily: 'day',
   weekly: 'week',
   monthly: 'month',
@@ -2428,9 +2376,9 @@ function removeEscapedCharacters(format) {
 }
 
 /**
- * Calendar Plus parses the last `/` segment of a format, because a filename
- * cannot contain one. Recognition must read the same segment or a format with
- * a slash would name a note the plugin cannot recognise.
+ * Only the last `/` segment of a format names the file, because a filename
+ * cannot contain a slash. Recognition reads that segment, as the tools that
+ * create periodic notes do.
  */
 function effectiveFormat(format) {
   const value = String(format || '');
@@ -2439,12 +2387,11 @@ function effectiveFormat(format) {
 
 /**
  * A weekly format that names both a week and a month/day is ambiguous to
- * moment: it silently ignores the week tokens. Calendar Plus re-parses with
- * the month/day tokens stripped, and recognition must do exactly the same or
- * the plugin and Calendar Plus would disagree about which week a note is.
+ * moment: it silently ignores the week tokens. Recognition re-parses with the
+ * month/day tokens stripped, so the week tokens decide which week a note is.
  */
-function isAmbiguousWeeklyFormat(format, series) {
-  if (series !== 'weekly') return false;
+function isAmbiguousWeeklyFormat(format, period) {
+  if (period !== 'weekly') return false;
   const clean = removeEscapedCharacters(format);
   return (
     /w{1,2}/i.test(clean) &&
@@ -2453,17 +2400,16 @@ function isAmbiguousWeeklyFormat(format, series) {
 }
 
 /**
- * The date a period key names, mirroring Calendar Plus' `getDateFromFilename`.
- * Returns null when the key does not parse.
+ * The date a period key names. Returns null when the key does not parse.
  */
-function parsePeriodKey(moment, key, series, format) {
+function parsePeriodKey(moment, key, period, format) {
   const pattern = effectiveFormat(format);
   if (!pattern) return null;
 
   const parsed = moment(key, pattern, true);
   if (!parsed.isValid()) return null;
 
-  if (isAmbiguousWeeklyFormat(pattern, series)) {
+  if (isAmbiguousWeeklyFormat(pattern, period)) {
     const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
     return moment(key, stripped, false);
   }
@@ -2472,169 +2418,95 @@ function parsePeriodKey(moment, key, series, format) {
 }
 
 /**
- * Resolves the calendar configuration into the periods this plugin may
- * decorate. Returns both the usable periods and why the others are not.
+ * Applies the usable-period rule to every period: a period is usable when it
+ * is on, its folder is set and its format is set. An empty folder never means
+ * the whole vault. Returns one entry per period, in period order, with
+ * `configured` and the stable `reason` it is not usable (null when it is).
+ * Type inference needs the unusable entries too: a note may match the Daily
+ * format while the Daily folder is missing.
  */
-function resolvePeriods(calendar, settings) {
-  const configured = [];
-  const unconfigured = [];
-  if (!calendar.available) return { configured, unconfigured };
-
-  for (const series of SERIES) {
-    const raw = calendar.series[series];
-    const period = series;
-    const format = raw ? raw.format : '';
-    const folder = raw ? normalizeFolder(raw.folder) : '';
-    const entry = { series, period, format, folder, enabled: Boolean(raw && raw.enabled) };
+function periodEntries(calendar) {
+  return PERIODS.map((period) => {
+    const raw = calendar.periods[period];
+    const format = raw.format;
+    const folder = normalizeFolder(raw.folder);
 
     let reason = null;
-    if (!raw || !raw.enabled) reason = 'disabled-in-calendar-plus';
+    if (!raw.enabled) reason = 'disabled-in-settings';
     else if (!folder) reason = 'empty-folder';
-    else if (!periodSettings(settings, period).enabled) {
-      reason = 'disabled-in-settings';
-    } else if (!format.trim()) {
-      reason = 'empty-format';
-    }
+    else if (!format.trim()) reason = 'empty-format';
 
-    if (reason) unconfigured.push({ ...entry, reason });
-    else configured.push(entry);
-  }
-
-  return { configured, unconfigured };
+    return { period, format, folder, configured: reason === null, reason };
+  });
 }
 
-/**
- * Every configured series, in series order, with its configured state. Type
- * inference needs the series that are *not* usable too: a note may match the
- * Daily format while the Daily folder is missing.
- */
-function seriesEntries(calendar, settings) {
-  if (!calendar.available) return [];
-  const { configured, unconfigured } = resolvePeriods(calendar, settings);
-  const bySeries = new Map();
-  for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
-  for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
-  return SERIES.map((series) => bySeries.get(series)).filter(Boolean);
+/** The periods this plugin may decorate. */
+function usablePeriods(calendar) {
+  return periodEntries(calendar).filter((entry) => entry.configured);
 }
 
-/** Whether a basename round-trips through one series' configured format. */
+/** Whether a basename round-trips through one period's configured format. */
 function matchesFormat(moment, entry, key) {
   if (!entry.format) return false;
-  const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+  const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
   return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
 }
 
 /**
- * Matches a note's basename against every series' filename format, using
- * the same effective-format and weekly-format rules recognition uses.
- *
- * @returns {{key: string, matches: object[], kinds: string[]}}
+ * The one period whose filename format a note's basename matches, usable or
+ * not. Zero or several matching periods are ambiguous and return null.
  */
-function inferFromFormat(env, calendar, path) {
+function singleInferredPeriod(env, calendar, path) {
   const key = basenameOf(path).replace(/\.md$/i, '');
-  const matches = seriesEntries(calendar, env.settings()).filter((entry) =>
+  const matches = periodEntries(calendar).filter((entry) =>
     matchesFormat(env.moment, entry, key),
   );
-  const kinds = [];
-  for (const entry of matches) {
-    if (!kinds.includes(entry.period)) kinds.push(entry.period);
-  }
-  return { key, matches, kinds };
+  return matches.length === 1 ? matches[0] : null;
 }
 
 /**
- * The one period kind a note's filename format identifies, with the series to
- * blame. Zero or several matching kinds are ambiguous and return null.
- */
-function singleInferredSeries(env, calendar, path) {
-  const inferred = inferFromFormat(env, calendar, path);
-  if (inferred.kinds.length !== 1) return null;
-
-  const kind = inferred.kinds[0];
-  const chosen = inferred.matches.find((entry) => entry.period === kind);
-  return { kind, chosen };
-}
-
-/**
- * Diagnosis for a note whose period is not ready. Exactly one matching kind is
- * specific enough to name; zero or several fall back to the generic message.
+ * Diagnosis for a note whose period is not ready. Exactly one matching period
+ * is specific enough to name; zero or several fall back to the generic message.
  */
 function noConfiguredPeriodDiagnostics(env, calendar, path) {
-  const match = singleInferredSeries(env, calendar, path);
+  const match = singleInferredPeriod(env, calendar, path);
   if (!match) return null;
-
-  const { kind, chosen } = match;
   return {
-    period: kind,
-    series: chosen.series,
-    format: chosen.format || null,
-    reason: chosen.reason || 'not-configured',
+    period: match.period,
+    format: match.format || null,
+    reason: match.reason,
   };
 }
 
 /** Diagnosis for a note outside every configured folder, when unambiguous. */
 function outsideFolderDiagnostics(env, calendar, path) {
-  const match = singleInferredSeries(env, calendar, path);
-  if (!match) return null;
-  return { period: match.kind, series: match.chosen.series };
+  const match = singleInferredPeriod(env, calendar, path);
+  return match ? { period: match.period } : null;
 }
 
-/** Diagnosis for a note inside exactly one series' folder but with a wrong title. */
+/** Diagnosis for a note inside exactly one period's folder but with a wrong title. */
 function titleFormatDiagnostics(candidates) {
   if (candidates.length !== 1) return null;
   const [entry] = candidates;
   if (!entry.format) return null;
-  return { period: entry.period, series: entry.series, format: entry.format };
+  return { period: entry.period, format: entry.format };
 }
 
 /**
- * Adds the status row text to one period series. The reason prose comes from
- * the shared diagnosis catalog, so a status row and a Notice can never describe
- * the same cause differently. The text is the cause followed by its fix; the
- * settings panel prefixes the period label.
+ * One period's public status row: {period, configured, reason, reasonText}.
+ * The reason prose comes from the shared diagnosis catalog, so a status row
+ * and a Notice can never describe the same cause differently. The text is the
+ * cause followed by its fix; the settings panel prefixes the period label.
  */
-function withReasonText(entry) {
-  // `enabled` is an internal inference input; the public status row shape is
-  // {series, period, configured, reason, reasonText}. Typing inference reads
-  // the private entries before they reach here.
-  const row = { ...entry };
-  delete row.enabled;
+function statusRow(entry) {
+  const row = { period: entry.period, configured: entry.configured, reason: entry.reason };
   if (!entry.reason) return { ...row, reasonText: null };
-  const { cause, hint } = describeReason(entry.reason, {
-    series: entry.series,
-    period: entry.period,
-  });
-  return { ...row, reasonText: causeHint({ cause, hint }) };
+  return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
 }
 
 /** `calendar` is the operation's configuration; a lone status read builds its own. */
 function periodStatus(env, calendar = readCalendarConfiguration(env)) {
-  if (!calendar.available) {
-    return SERIES.map((series) =>
-      withReasonText({
-        series,
-        period: series,
-        configured: false,
-        reason: 'calendar-plus-missing',
-      }),
-    );
-  }
-
-  const { configured, unconfigured } = resolvePeriods(calendar, env.settings());
-  const bySeries = new Map();
-  for (const entry of configured) bySeries.set(entry.series, { ...entry, configured: true, reason: null });
-  for (const entry of unconfigured) bySeries.set(entry.series, { ...entry, configured: false });
-
-  return SERIES.map((series) =>
-    withReasonText(
-      bySeries.get(series) || {
-        series,
-        period: series,
-        configured: false,
-        reason: 'not-configured',
-      },
-    ),
-  );
+  return periodEntries(calendar).map(statusRow);
 }
 
 function rangeDays(parsed, unit) {
@@ -2656,15 +2528,12 @@ function rangeDays(parsed, unit) {
  */
 function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
   const normalized = normalizePath(path);
-  if (!calendar.available) {
-    return { recognized: false, reason: 'calendar-plus-missing' };
-  }
 
   if (!/\.md$/i.test(normalized)) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  const { configured } = resolvePeriods(calendar, env.settings());
+  const configured = usablePeriods(calendar);
   if (configured.length === 0) {
     const diagnostics = noConfiguredPeriodDiagnostics(env, calendar, normalized);
     return {
@@ -2677,7 +2546,7 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
   const key = basenameOf(normalized).replace(/\.md$/i, '');
   const candidates = configured
     .filter((entry) => isInsideFolder(normalized, entry.folder))
-    .sort((a, b) => b.folder.length - a.folder.length || SERIES.indexOf(a.series) - SERIES.indexOf(b.series));
+    .sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
 
   if (candidates.length === 0) {
     const diagnostics = outsideFolderDiagnostics(env, calendar, normalized);
@@ -2690,16 +2559,14 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
 
   const moment = env.moment;
   for (const entry of candidates) {
-    if (!entry.format) continue;
-    const parsed = parsePeriodKey(moment, key, entry.series, entry.format);
+    const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
     if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
 
-    const unit = UNIT_BY_SERIES[entry.series];
+    const unit = UNIT_BY_PERIOD[entry.period];
     const start = parsed.clone().startOf(unit);
     const end = parsed.clone().endOf(unit);
     return {
       recognized: true,
-      series: entry.series,
       period: entry.period,
       key,
       format: entry.format,
@@ -2719,17 +2586,13 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
 }
 
 module.exports = {
-  SERIES,
-  UNIT_BY_SERIES,
+  UNIT_BY_PERIOD,
   normalizePath,
   normalizeFolder,
   basenameOf,
   parentOf,
   effectiveFormat,
-  parsePeriodKey,
-  resolvePeriods,
-  seriesEntries,
-  inferFromFormat,
+  usablePeriods,
   periodStatus,
   recognizeNote,
 };
@@ -2772,7 +2635,7 @@ __define("refresh.js", function (module, exports, __require) {
 // handling, rendering and insertion keep living in one place.
 
 const {
-  resolvePeriods,
+  usablePeriods,
   recognizeNote,
   normalizePath,
   basenameOf,
@@ -2781,25 +2644,17 @@ const { readCalendarConfiguration } = __require('./calendar.js');
 const { prepareSnapshot, formatAge, snapshotInfo } = __require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = __require('./decorate.js');
 const {
-  describeReason,
   noPeriodsReady,
   withConsequence,
   noRenderableActivitySkippedClause,
 } = __require('./diagnosis.js');
 
-/** The five period series "all periods for today" covers. */
-const TODAY_SERIES = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
-
 function plural(count, singular, many) {
   return count === 1 ? singular : many;
 }
 
-function noPeriodOutcome(reason) {
-  const parts =
-    reason === 'calendar-plus-missing'
-      ? describeReason('calendar-plus-missing')
-      : noPeriodsReady();
-
+/** The outcome when no period is usable: nothing can be refreshed. */
+function noPeriodOutcome() {
   return {
     action: 'refresh',
     status: 'skipped',
@@ -2809,37 +2664,24 @@ function noPeriodOutcome(reason) {
     failed: 0,
     changed: false,
     snapshot: null,
-    reason,
-    notice: `${NOTICE_PREFIX}${withConsequence(parts, 'nothing was written')}`,
+    reason: 'no-configured-period',
+    notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), 'nothing was written')}`,
     results: [],
   };
 }
 
-function configuredPeriods(env, calendar) {
-  if (!calendar.available) return { reason: 'calendar-plus-missing', configured: [] };
-
-  const { configured } = resolvePeriods(calendar, env.settings());
-  if (configured.length === 0) return { reason: 'no-configured-period', configured: [] };
-  return { reason: null, configured };
-}
-
-/** The exact path Calendar Plus would use for this period entry and date. */
+/** The exact path of this period's note for a date. */
 function periodNotePath(entry, date) {
   return normalizePath(`${entry.folder}/${date.format(entry.format)}.md`);
 }
 
-/** Existing notes among the five periods containing today. Missing ones are not reported. */
+/** Existing notes of the usable periods containing today. Missing ones are not reported. */
 async function todayPaths(env, configured) {
-  const wanted = configured.filter(
-    (entry) => TODAY_SERIES.includes(entry.series) && entry.format,
-  );
-  if (wanted.length === 0) return null;
-
   const today = env.now();
   const paths = [];
   const seen = new Set();
 
-  for (const entry of wanted) {
+  for (const entry of configured) {
     const path = periodNotePath(entry, today);
     if (seen.has(path)) continue;
     seen.add(path);
@@ -2989,8 +2831,8 @@ async function refreshPaths(env, calendar, paths, scope) {
 /** Refreshes the existing notes of the five periods that contain today. */
 async function refreshToday(env) {
   const calendar = readCalendarConfiguration(env);
-  const { reason, configured } = configuredPeriods(env, calendar);
-  if (reason) return noPeriodOutcome(reason);
+  const configured = usablePeriods(calendar);
+  if (configured.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
@@ -2998,7 +2840,6 @@ async function refreshToday(env) {
   } catch {
     paths = [];
   }
-  if (paths === null) return noPeriodOutcome('no-configured-period');
 
   return refreshPaths(env, calendar, paths, ' for today');
 }
@@ -3006,8 +2847,8 @@ async function refreshToday(env) {
 /** Refreshes every recognized periodic note that already exists. */
 async function refreshAll(env) {
   const calendar = readCalendarConfiguration(env);
-  const { reason, configured } = configuredPeriods(env, calendar);
-  if (reason) return noPeriodOutcome(reason);
+  const configured = usablePeriods(calendar);
+  if (configured.length === 0) return noPeriodOutcome();
 
   let paths;
   try {
@@ -3020,7 +2861,6 @@ async function refreshAll(env) {
 }
 
 module.exports = {
-  TODAY_SERIES,
   refreshToday,
   refreshAll,
 };
@@ -4042,11 +3882,12 @@ __define("settings.js", function (module, exports, __require) {
 
 // Plugin settings and their defaults.
 //
-// Ticket 01 consumes only the display defaults below. The shape is the shape
-// ticket 03's settings tab will edit, so new keys should be added here and read
-// through `settings()` on the injected environment.
+// The settings tab edits this shape in place and the engine reads it live
+// through `settings()` on the injected environment, so a change applies on the
+// next operation. Each period's switch, folder and filename format live here
+// (ADR-0009): no other plugin is read.
 
-/** The five period kinds, in Calendar Plus order. */
+/** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
 
 /** The heading each period's settings group and backfill row uses. */
@@ -4079,11 +3920,25 @@ function sectionDefaults() {
   };
 }
 
-function periodDefaults(overrides = {}) {
+/** The filename format a fresh install fills in for each period. */
+const DEFAULT_FORMATS = {
+  daily: 'YYYY-MM-DD',
+  weekly: 'gggg-[W]ww',
+  monthly: 'YYYY-MM',
+  quarterly: 'YYYY-[Q]Q',
+  yearly: 'YYYY',
+};
+
+/**
+ * One period's defaults. Every folder starts empty, so nothing is written
+ * until the person chooses where that period's notes live.
+ */
+function periodDefaults(period, { enabled, sections }) {
   return {
-    ...overrides,
-    enabled: overrides.enabled !== false,
-    sections: { ...sectionDefaults(), ...(overrides.sections || {}) },
+    enabled,
+    folder: '',
+    format: DEFAULT_FORMATS[period],
+    sections: { ...sectionDefaults(), ...sections },
   };
 }
 
@@ -4102,19 +3957,24 @@ function createDefaultSettings() {
 
     // Per period
     periods: {
-      daily: periodDefaults({
+      daily: periodDefaults('daily', {
+        enabled: true,
         sections: { total: true, byProject: true },
       }),
-      weekly: periodDefaults({
+      weekly: periodDefaults('weekly', {
+        enabled: true,
         sections: { total: true, daysWorked: true, byProject: true },
       }),
-      monthly: periodDefaults({
+      monthly: periodDefaults('monthly', {
+        enabled: false,
         sections: { total: true, daysWorked: true, byProject: true, byWeek: true },
       }),
-      quarterly: periodDefaults({
+      quarterly: periodDefaults('quarterly', {
+        enabled: false,
         sections: { total: true, daysWorked: true, byProject: true, byMonth: true },
       }),
-      yearly: periodDefaults({
+      yearly: periodDefaults('yearly', {
+        enabled: false,
         sections: { total: true, daysWorked: true, byProject: true, byMonth: true },
       }),
     },
@@ -4159,21 +4019,11 @@ function mergeSettings(stored = {}) {
   return merged;
 }
 
-function periodSettings(settings, period) {
-  const periods = (settings && settings.periods) || {};
-  const value = periods[period] || periods.daily || {};
-  return {
-    enabled: value.enabled !== false,
-    sections: value.sections || {},
-  };
-}
-
 module.exports = {
   PERIODS,
   PERIOD_LABELS,
   createDefaultSettings,
   mergeSettings,
-  periodSettings,
   sectionDefaults,
 };
 });
@@ -4507,7 +4357,6 @@ const {
 } = __require('./engine.js');
 const {
   RETRY_REPORT,
-  STARTUP_MISSING_CALENDAR_PLUS,
   PERIOD_LABELS: PERIOD_KIND_LABELS,
   detectionFailureText,
   safeBackupCause,
@@ -4586,7 +4435,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       this.registerEvent(
         this.app.vault.on('create', (file) => this.handleCreate(file)),
       );
-      this.reportMissingDependency();
       // The snapshot is derived, not a note: refreshing it at load makes the
       // numbers current without creating or touching a single note.
       await this.rebuildSnapshotOnLoad();
@@ -4628,20 +4476,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
   async saveSettings() {
     await this.saveData(this.settings);
-  }
-
-  reportMissingDependency() {
-    if (this.calendarPlus()) return;
-
-    const plugins = this.app.plugins;
-    const installed = plugins && plugins.manifests && plugins.manifests['calendar-plus'];
-    const enabled = plugins && plugins.enabledPlugins && plugins.enabledPlugins.has('calendar-plus');
-
-    // Load order is not guaranteed: an enabled plugin may simply not have
-    // finished loading yet. Only report when it cannot be expected to appear.
-    if (installed && enabled) return;
-
-    new Notice(`Super Productive Time: ${STARTUP_MISSING_CALENDAR_PLUS}`);
   }
 
   async refreshActiveNote() {
@@ -4710,13 +4544,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
           '"Refresh tracked hours (this note)" to try again; if it keeps failing, report this message.',
       );
     }
-  }
-
-  calendarPlus() {
-    const plugin = this.app.plugins && this.app.plugins.plugins
-      ? this.app.plugins.plugins['calendar-plus']
-      : null;
-    return plugin && plugin.options ? plugin.options : null;
   }
 
   /**
@@ -4857,7 +4684,6 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
-      calendarPlus: () => this.calendarPlus(),
       settings: () => this.settings,
       now: () => moment(),
       moment,
@@ -5026,11 +4852,11 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
     if (status) {
       for (const period of status.periods) {
-        const label = PERIOD_KIND_LABELS[period.series] || period.series;
+        const label = PERIOD_KIND_LABELS[period.period] || period.period;
         paragraph(
           period.configured
-            ? `${label}: configured`
-            : `${label}: not configured — ${period.reasonText || 'not configured'}`,
+            ? `${label}: set up`
+            : `${label}: not set up — ${period.reasonText || 'not set up'}`,
         );
       }
     }
@@ -5132,9 +4958,31 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
         .setName('Tracked hours block')
         .setDesc(`Write the hours block into ${period} notes.`)
         .addToggle((toggle) =>
-          toggle.setValue(config.enabled !== false).onChange((value) =>
+          toggle.setValue(config.enabled === true).onChange((value) =>
             this.persist(() => {
               config.enabled = value;
+            }),
+          ),
+        );
+
+      new Setting(containerEl)
+        .setName('Folder')
+        .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
+        .addText((text) =>
+          text.setValue(config.folder).onChange((value) =>
+            this.persist(() => {
+              config.folder = value.trim();
+            }),
+          ),
+        );
+
+      new Setting(containerEl)
+        .setName('Filename format')
+        .setDesc(`The moment.js format of ${period} note titles.`)
+        .addText((text) =>
+          text.setValue(config.format).onChange((value) =>
+            this.persist(() => {
+              config.format = value;
             }),
           ),
         );
