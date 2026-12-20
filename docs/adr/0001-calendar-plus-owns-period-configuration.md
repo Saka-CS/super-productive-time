@@ -1,6 +1,6 @@
 # 0001 — Calendar Plus owns period configuration
 
-Status: accepted
+Status: superseded by ADR-0009
 Date: 2026-12-14
 
 ## Context

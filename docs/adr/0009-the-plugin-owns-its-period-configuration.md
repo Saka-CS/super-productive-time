@@ -1,0 +1,53 @@
+# 0009 — The plugin owns its period configuration
+
+Status: accepted
+Date: 2026-12-19
+Supersedes: ADR-0001
+
+## Context
+
+ADR-0001 made Calendar Plus the single source of truth for period folders, filename formats,
+templates and enabled flags, and let its changes to Obsidian's shared moment locale decide the
+week convention, the weekend and the digits of period keys. That avoided a second copy of the
+configuration, but made the plugin unusable without another plugin that has no public API: its
+settings object and its side effects on the shared moment were a standing integration risk.
+
+## Decision
+
+The plugin depends on no other plugin. Everything it needs to recognise and write periodic notes
+lives in its own settings.
+
+- Each of the five periods has an on/off switch, a folder and a filename format. A period is
+  usable only when it is on and its folder is set; an empty folder never means the whole vault.
+  A fresh install has the standard formats filled in, every folder empty, and only daily and
+  weekly switched on, so nothing is written until a folder is chosen.
+- There is one series per period. Calendar Plus's second daily series is not carried over.
+- The first day of the week is a setting with the seven weekdays as choices, Monday by default.
+  Week 1 of a year is the week containing 1 January. A weekly format that uses ISO week tokens
+  (`GGGG`, `WW`, `W`, `E`) ignores that convention, so it counts as not set up and the status
+  panel points to `gggg`/`ww`. The plugin applies this to its own moment locale and never reads
+  or changes Obsidian's shared one, so another plugin changing the shared locale cannot shift it.
+- The weekend is a setting, Saturday and Sunday by default.
+- Period keys use the digits of Obsidian's display language. Day keys and month keys stay in
+  Western digits (ADR-0006).
+- Templates are dropped. A note created by backfill contains only the hours block.
+
+## Consequences
+
+- The plugin works on its own, and needs no startup dependency check.
+- Someone who also creates notes with Calendar Plus, Periodic Notes or the core Daily notes
+  plugin keeps the folders, formats and week start in two places, and a change in one is not seen
+  by the other. A one-time import button (#48) is planned to soften this. It copies values once
+  and never makes another plugin a requirement.
+- Notes created by backfill do not match notes created from a template elsewhere.
+
+## Alternatives considered
+
+- **Keep reading Calendar Plus (ADR-0001).** Rejected: an undocumented dependency on another
+  plugin's private settings and its global side effects.
+- **Read Obsidian's core Daily notes settings.** Rejected: it only covers daily notes and is
+  still another plugin's configuration.
+- **Live import from whichever periodic-notes plugin is installed.** Rejected: that is the same
+  dependency again, spread over several plugins.
+- **Keep per-period templates.** Rejected: backfill would fill the vault with copies of empty
+  template boilerplate.

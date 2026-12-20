@@ -50,22 +50,21 @@ lives in that period's configured folder *and* its title parses as that period's
 
 **Period key** — The name that identifies a period: `2026-12-13`, `2026-W51`, `2026-12`,
 `2026-Q4`, `2026`. A key is unambiguous only together with its period. It is written in the
-calendar's own digits, so in an Arabic calendar the weekly key is `٢٠٢٦-W٥١`.
+digits of the app's display language, so in Arabic the weekly key is `٢٠٢٦-W٥١`.
 
 **Day key** — The name that identifies one calendar day, `2026-12-13`, always written in Western
-digits whatever the calendar's language. Unlike a period key, it is never shown as a note title.
+digits whatever the app's display language. Unlike a period key, it is never shown as a note title.
 
 **Month key** — The name that groups a yearly note's days by month, `2026-12`, written in Western
 digits by the same rule and the same helper as a day key. It looks like a monthly period key but is
-never a note title; in an Arabic calendar the monthly note is still `٢٠٢٦-١٢`.
+never a note title; in Arabic the monthly note is still `٢٠٢٦-١٢`.
 
-**Work week** — The seven-day span a weekly period covers. Which day starts it, and which week
-is numbered first in a year, come from the calendar's convention; both are read from that one
-convention rather than chosen per note.
+**Work week** — The seven-day span a weekly period covers. It starts on the person's chosen first
+day of the week, and week 1 of a year is the week containing 1 January. Both come from that one
+convention rather than being chosen per note.
 
-**Weekend** — The weekdays Calendar Plus marks as weekend days, whichever they are. When Calendar
-Plus has no usable weekend setting, Calendar Plus's own default (Saturday and Sunday) applies; this
-plugin never chooses a weekend of its own.
+**Weekend** — The weekdays the person marks as weekend days, whichever they are; Saturday and
+Sunday unless they choose otherwise.
 
 ## Rendered output
 
