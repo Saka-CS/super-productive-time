@@ -106,8 +106,10 @@ Vault state before the plan: marker-less notes for daily `2026-12-13`, monthly `
 - Confirming after unchecking weekly, quarterly and yearly: **created 6, modified 2, skipped 0**
   (daily 5 created + 1 modified, monthly 1 created + 1 modified) — exactly the promised subset.
   Notice: `backfill created 6 notes, modified 2 notes, skipped 0 notes (snapshot just now).`
-- The template-created daily `2026-12-14` had its tokens resolved (`date: 2026-12-14`, no `{{`
-  remaining); the block-only monthly `2027-01` contained nothing but the block.
+- The modal opened with `Backfill creates and changes periodic notes in bulk. Back up your vault
+  before you run it.` and offered no template choice on any row.
+- The created daily `2026-12-14` contained nothing but the block, although the vault holds a daily
+  template; the created monthly `2027-01` likewise contained nothing but the block.
 - Running the same selection again: **created 0, modified 0, skipped 8**, and the periodic-note tree
   hash was unchanged.
 - Filling in the remaining periods: **created 5, modified 1, skipped 9**. A plan afterwards stated

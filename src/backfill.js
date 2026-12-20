@@ -6,11 +6,8 @@
 // Plus configuration. It counts what would happen to every period key that
 // carries tracked hours and writes nothing but the refreshed derived snapshot
 // on desktop. Execution writes exactly the rows a person selected, never
-// rewriting a note that already has a complete hours block.
-//
-// Template expansion mirrors Calendar Plus (`applyTemplateTokens`, main.js).
-// It is deliberately a small copy of the three pure pieces that Calendar Plus
-// does not export: the note path, the template text and its tokens.
+// rewriting a note that already has a complete hours block. A note backfill
+// creates holds only the hours block: no template is ever read or applied.
 
 const { PERIODS } = require('./settings.js');
 const periods = require('./periods.js');
@@ -34,17 +31,8 @@ const {
   nothingSelectedText,
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
+  backfillWarningText,
 } = require('./diagnosis.js');
-
-const DAYS_OF_WEEK = [
-  'sunday',
-  'monday',
-  'tuesday',
-  'wednesday',
-  'thursday',
-  'friday',
-  'saturday',
-];
 
 /** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
 function noteCount(count) {
@@ -154,6 +142,7 @@ async function computePlan(env, { write }) {
     snapshot: null,
     trackedDays: 0,
     notice: null,
+    warning: backfillWarningText(),
   };
 
   try {
@@ -206,8 +195,6 @@ async function computePlan(env, { write }) {
         create: 0,
         modify: 0,
         skip: 0,
-        createMode: 'block-only',
-        templateConfigured: false,
         notes: [],
       };
 
@@ -220,10 +207,6 @@ async function computePlan(env, { write }) {
         plan.rows.push(row);
         continue;
       }
-
-      const template = typeof options.template === 'string' ? options.template : '';
-      row.templateConfigured = template.trim() !== '';
-      row.createMode = row.templateConfigured ? 'template' : 'block-only';
 
       const groups = groupByKey(env.moment, days, options.format);
       for (const key of groups.keys()) {
@@ -297,95 +280,19 @@ async function computePlan(env, { write }) {
  *
  * One row per period that has tracked hours. Rows carry
  * `{period, label, configured, reason, reasonText, create, modify, skip,
- * createMode, templateConfigured, notes}`; `notes` is the per-key detail used
+ * notes}`; `notes` is the per-key detail used
  * by execution. Unconfigured periods appear with zero counts and a
  * human-readable reason; they can never be selected.
  *
+ * `warning` is the sentence the modal shows before anything is written,
+ * advising a vault backup.
+ *
  * @returns {Promise<{rows: object[], totals: object, summary: string,
- *   snapshot: object|null, trackedDays: number, notice: string|null}>}
+ *   snapshot: object|null, trackedDays: number, notice: string|null,
+ *   warning: string}>}
  */
 function planBackfill(env) {
   return computePlan(env, { write: false });
-}
-
-function daysOfWeek(moment) {
-  const dow = moment.localeData().firstDayOfWeek();
-  return [...DAYS_OF_WEEK.slice(dow), ...DAYS_OF_WEEK.slice(0, dow)];
-}
-
-function dayOfWeekValue(moment, name) {
-  return daysOfWeek(moment).indexOf(String(name).toLowerCase());
-}
-
-/**
- * Calendar Plus' template tokens, for the period being created. The same
- * token set: {{date}}, {{title}}, {{time}}, {{date±N unit}},
- * {{date±N unit:FORMAT}}, {{yesterday}}, {{tomorrow}} (daily), and
- * {{monday:FORMAT}}…{{sunday:FORMAT}} (weekly).
- */
-function applyTemplateTokens(contents, period, date, format, moment, now) {
-  const filename = date.format(format);
-  let result = String(contents);
-
-  result = result.replace(
-    /{{\s*(date|time)\s*(([+-]\d+)([yqmwdhs]))?\s*(:.+?)?}}/gi,
-    (_match, which, calc, timeDelta, unit, momentFormat) => {
-      // A bare {{time}} is the clock, not the period date; leave it for the
-      // plain replacement below. Calendar Plus documents this token as
-      // moment().format("HH:mm").
-      if (String(which).toLowerCase() === 'time' && !calc && !momentFormat) {
-        return _match;
-      }
-      const currentDate = date.clone().set({
-        hour: now.hour(),
-        minute: now.minute(),
-        second: now.second(),
-      });
-      if (calc && timeDelta && unit) {
-        currentDate.add(parseInt(timeDelta, 10), unit);
-      }
-      if (momentFormat) {
-        return currentDate.format(momentFormat.substring(1).trim());
-      }
-      return currentDate.format(format);
-    },
-  );
-
-  result = result.replace(/{{\s*date\s*}}/gi, filename);
-  result = result.replace(/{{\s*time\s*}}/gi, now.format('HH:mm'));
-  result = result.replace(/{{\s*title\s*}}/gi, filename);
-
-  if (period === 'daily') {
-    result = result.replace(
-      /{{\s*yesterday\s*}}/gi,
-      date.clone().subtract(1, 'day').format(format),
-    );
-    result = result.replace(
-      /{{\s*tomorrow\s*}}/gi,
-      date.clone().add(1, 'day').format(format),
-    );
-  }
-
-  if (period === 'weekly') {
-    result = result.replace(
-      /{{\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s*:(.*?)}}/gi,
-      (_match, dayOfWeek, momentFormat) =>
-        date.clone().weekday(dayOfWeekValue(moment, dayOfWeek)).format(momentFormat.trim()),
-    );
-  }
-
-  return result;
-}
-
-async function readTemplate(env, template) {
-  const path = periods.normalizePath(String(template || ''));
-  if (!path) return '';
-  try {
-    const contents = await env.vault.read(path);
-    return typeof contents === 'string' ? contents : '';
-  } catch {
-    return '';
-  }
 }
 
 /** Creates every missing ancestor folder, root first. Idempotent. */
@@ -400,51 +307,15 @@ async function ensureParentFolders(env, path) {
   }
 }
 
-function parseNoteDate(moment, key, series, format, recognition) {
-  const parsed = periods.parsePeriodKey(moment, key, series, format);
-  if (parsed) return parsed;
-  return moment(recognition.startDate, 'YYYY-MM-DD', true);
-}
-
-function contentForCreate({
-  recognition,
-  snapshot,
-  settings,
-  mode,
-  templateContents,
-  insertion,
-  period,
-  date,
-  format,
-  context,
-}) {
-  if (mode !== 'template') {
-    const block = renderBlock(recognition, snapshot, settings, { ...context, eol: '\n' });
-    return `${block}\n`;
-  }
-
-  const resolved = applyTemplateTokens(
-    templateContents,
-    period,
-    date,
-    format,
-    context.moment,
-    context.now,
-  );
-  if (resolved.trim() === '') {
-    const block = renderBlock(recognition, snapshot, settings, { ...context, eol: '\n' });
-    return `${block}\n`;
-  }
-
-  const eol = detectEol(templateContents);
-  const block = renderBlock(recognition, snapshot, settings, { ...context, eol });
-  return applyBlock(resolved, block, insertion).content;
+/** A created note: the hours block alone, with LF line endings. */
+function contentForCreate(recognition, snapshot, settings, context) {
+  return `${renderBlock(recognition, snapshot, settings, { ...context, eol: '\n' })}\n`;
 }
 
 /**
  * Writes the selected rows.
  *
- * @param {Array<{period: string, createMode?: 'template'|'block-only'}>} selection
+ * @param {string[]} selection the period names to write
  * @returns {Promise<{created: number, modified: number, skipped: number,
  *   failed: number, periods: object[], errors: object[], snapshot: object|null,
  *   notice: string}>}
@@ -461,20 +332,9 @@ async function executeBackfill(env, selection) {
     notice: '',
   };
 
-  const selected = new Map();
-  const requested = Array.isArray(selection)
-    ? selection
-    : selection && Array.isArray(selection.periods)
-      ? selection.periods
-      : [];
-  for (const item of requested) {
-    if (!item || !PERIODS.includes(item.period)) continue;
-    const mode =
-      item.createMode === 'template' || item.createMode === 'block-only'
-        ? item.createMode
-        : null;
-    selected.set(item.period, mode);
-  }
+  const selected = new Set(
+    (Array.isArray(selection) ? selection : []).filter((period) => PERIODS.includes(period)),
+  );
 
   if (selected.size === 0) {
     result.notice = `${NOTICE_PREFIX}${nothingSelectedText()}`;
@@ -505,7 +365,6 @@ async function executeBackfill(env, selection) {
       const options = cpOptions && cpOptions[row.period];
       if (!options || typeof options.format !== 'string' || !options.format) continue;
 
-      const mode = selected.get(row.period) || row.createMode;
       const periodResult = {
         period: row.period,
         created: 0,
@@ -513,8 +372,6 @@ async function executeBackfill(env, selection) {
         skipped: 0,
         failed: 0,
       };
-      const templateContents =
-        mode === 'template' ? await readTemplate(env, options.template) : '';
 
       for (const note of row.notes) {
         if (note.state === 'skip') {
@@ -533,24 +390,9 @@ async function executeBackfill(env, selection) {
           }
 
           if (note.state === 'create') {
-            const date = parseNoteDate(
-              env.moment,
-              note.key,
-              row.period,
-              options.format,
-              recognition,
-            );
-            const content = contentForCreate({
-              recognition,
-              snapshot,
-              settings,
-              mode,
-              templateContents,
-              insertion,
-              period: row.period,
-              date,
-              format: options.format,
-              context: { ...renderContext, now },
+            const content = contentForCreate(recognition, snapshot, settings, {
+              ...renderContext,
+              now,
             });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {

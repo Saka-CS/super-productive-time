@@ -125,7 +125,7 @@ test('mobile never writes the snapshot file in create, refresh, bulk refresh or 
   await engine.refreshAll();
   const plan = await engine.planBackfill();
   await engine.executeBackfill(
-    plan.rows.map((row) => ({ period: row.period, createMode: 'block-only' })),
+    plan.rows.map((row) => row.period),
   );
 
   assert.ok(fixture.writes.length > 0, 'mobile still renders notes');

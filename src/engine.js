@@ -192,12 +192,12 @@
  * `planBackfill()`      read-only plan for the backfill command. On desktop it
  *                        refreshes the snapshot first, like a render; it never
  *                        writes a periodic note or creates a folder. Resolves to
- *                        {rows, totals, summary, snapshot, trackedDays, notice}.
- *                        Each row is
+ *                        {rows, totals, summary, snapshot, trackedDays, notice,
+ *                         warning}. `warning` is the sentence shown before
+ *                         confirming, advising a vault backup. Each row is
  *                        {period, label, configured, reason, reasonText,
- *                         create, modify, skip, createMode, templateConfigured,
- *                         notes} and is present only when that period has an
- *                         eligible day: tracked hours, or a positive focus or
+ *                         create, modify, skip, notes} and is present only
+ *                         when that period has an eligible day: tracked hours, or a positive focus or
  *                         tasks-done count whose section is enabled for that
  *                         period. Notes exist only for keys with an eligible
  *                         day; `trackedDays` still counts tracked-hour days
@@ -217,9 +217,9 @@
  *                        when it opens (every configured row).
  * `executeBackfill(selection)`
  *                        writes exactly the selected rows. `selection` is an
- *                        array of {period, createMode} where createMode is
- *                        'template'|'block-only'. Creates missing notes (and
- *                        their parent folders), inserts into existing notes
+ *                        array of period names. Creates missing notes holding
+ *                        only the hours block (and their parent folders) and
+ *                        never reads a template; inserts into existing notes
  *                        without markers, and skips notes that already have a
  *                        complete block. Resolves to
  *                        {created, modified, skipped, failed, periods, errors,
