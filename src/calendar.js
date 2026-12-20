@@ -10,9 +10,7 @@
 // next one.
 
 const { isPlainObject } = require('./backups.js');
-
-/** Every note series, in the order recognition and status list them. */
-const SERIES = ['daily', 'secondDaily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+const { PERIODS } = require('./settings.js');
 
 // Calendar Plus's own default when `weekendDays` is missing or malformed.
 const DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
@@ -45,7 +43,8 @@ function seriesOf(raw) {
  * @typedef {Object} CalendarConfiguration
  * @property {boolean} available  whether a configuration source exists at all
  * @property {Record<string, {enabled: boolean, folder: string, format: string,
- *   template: string}|null>} series  per series, null when not described
+ *   template: string}|null>} series  per period (one series each), null when
+ *   not described
  * @property {number[]} weekendDays  0 = Sunday … 6 = Saturday
  */
 
@@ -59,7 +58,7 @@ function readCalendarConfiguration(env) {
   const source = env.calendarPlus();
   const available = Boolean(source && typeof source === 'object');
   const series = {};
-  for (const name of SERIES) series[name] = available ? seriesOf(source[name]) : null;
+  for (const name of PERIODS) series[name] = available ? seriesOf(source[name]) : null;
   return {
     available,
     series,
@@ -68,6 +67,5 @@ function readCalendarConfiguration(env) {
 }
 
 module.exports = {
-  SERIES,
   readCalendarConfiguration,
 };

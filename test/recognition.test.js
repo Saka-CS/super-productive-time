@@ -182,8 +182,25 @@ test('a period switched off in the plugin settings is skipped', () => {
   );
 });
 
-test('a second daily series sharing the daily folder is ambiguous and skipped', () => {
+test('a note in a second daily folder is not a periodic note', () => {
   const cp = fivePeriodConfig();
+  cp.secondDaily = {
+    enabled: true,
+    format: 'YYYY-MM-DD',
+    folder: 'Journal/Daily',
+    template: '',
+  };
+  const { env } = createEnv({ cp });
+  const engine = createEngine(env);
+
+  const result = engine.recognizeNote('Journal/Daily/2026-12-14.md');
+
+  assert.equal(result.recognized, false);
+  assert.equal(result.reason, 'not-in-period-folder');
+});
+
+test('the period status lists exactly the five periods', () => {
+  const cp = fivePeriodConfig({ withQuarterly: true });
   cp.secondDaily = {
     enabled: true,
     format: 'YYYY-MM-DD',
@@ -191,13 +208,14 @@ test('a second daily series sharing the daily folder is ambiguous and skipped', 
     template: '',
   };
   const { env } = createEnv({ cp });
-  const engine = createEngine(env);
 
-  const secondDaily = engine
-    .periodStatus()
-    .find((entry) => entry.series === 'secondDaily');
-  assert.equal(secondDaily.configured, false);
-  assert.equal(secondDaily.reason, 'same-folder-as-daily');
+  const status = createEngine(env).periodStatus();
+
+  assert.deepEqual(
+    status.map((entry) => entry.period),
+    ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'],
+  );
+  assert.equal(status.every((entry) => entry.configured), true);
 });
 
 test('all five configured periods are recognised with their own keys and spans', () => {
@@ -245,22 +263,6 @@ test('titles must round-trip through the configured format, not merely look like
   }
 });
 
-test('a second daily series collapses into the daily kind when inferring a note type', () => {
-  const cp = weeklyOnlyConfig();
-  cp.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' };
-  cp.daily = { enabled: true, format: 'YYYY-MM-DD', folder: '', template: '' };
-  cp.secondDaily = { enabled: true, format: 'YYYY-MM-DD', folder: '', template: '' };
-  const { env } = createEnv({ cp });
-
-  const result = createEngine(env).recognizeNote('2026-12-15.md');
-
-  assert.equal(result.recognized, false);
-  assert.equal(result.reason, 'no-configured-period');
-  assert.equal(result.diagnostics.period, 'daily');
-  assert.equal(result.diagnostics.series, 'daily');
-  assert.equal(result.diagnostics.reason, 'empty-folder');
-});
-
 test('an ambiguous period kind leaves the recognition outcome without inference metadata', () => {
   const cp = weeklyOnlyConfig();
   cp.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' };
@@ -293,20 +295,4 @@ test('inference reads a weekly format the same way recognition does', () => {
   assert.equal(second.reason, 'no-configured-period');
   assert.equal(second.diagnostics.period, 'weekly');
   assert.equal(second.diagnostics.series, 'weekly');
-});
-
-test('a second daily folder conflict is the inferred blocking reason', () => {
-  const cp = weeklyOnlyConfig();
-  cp.weekly = { enabled: false, format: 'gggg-[W]ww', folder: '', template: '' };
-  cp.daily = { enabled: false, format: 'YYYY-MM-DD', folder: 'Daily', template: '' };
-  cp.secondDaily = { enabled: true, format: 'YYYY-MM-DD', folder: 'Daily', template: '' };
-  const { env } = createEnv({ cp });
-
-  const result = createEngine(env).recognizeNote('2026-12-15.md');
-
-  assert.equal(result.recognized, false);
-  assert.equal(result.reason, 'no-configured-period');
-  assert.equal(result.diagnostics.period, 'daily');
-  assert.equal(result.diagnostics.series, 'secondDaily');
-  assert.equal(result.diagnostics.reason, 'same-folder-as-daily');
 });
