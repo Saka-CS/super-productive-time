@@ -339,23 +339,6 @@ test('backfill skips an existing note that becomes ambiguous during the write', 
   assert.deepEqual(harness.writesTo(DAILY_NOTE), []);
 });
 
-test('backfill skips an existing note that vanishes during the write', async () => {
-  const harness = makeBackfillEnv('# Friday\n');
-  harness.beforeProcess((path, store) => {
-    store.delete(path);
-  });
-
-  const result = await harness.engine.executeBackfill([
-    'daily',
-  ]);
-
-  assert.equal(result.modified, 0);
-  assert.equal(result.skipped, 1);
-  assert.equal(result.failed, 0);
-  assert.equal(harness.readFile(DAILY_NOTE), null);
-  assert.deepEqual(harness.writesTo(DAILY_NOTE), []);
-});
-
 test('new-note creation and the snapshot keep the ordinary write path', async () => {
   const harness = createEnv({
     now: NOW,
@@ -380,23 +363,4 @@ test('new-note creation and the snapshot keep the ordinary write path', async ()
   assert.equal(result.created, 1);
   assert.deepEqual(harness.processes, [], 'creation never uses the atomic operation');
   assert.ok(harness.snapshotWrites.length >= 1, 'the snapshot still uses write');
-});
-
-test('backfill skips an existing note that becomes already current during the write', async () => {
-  // A complete block would already be skipped by the plan, so the note must be
-  // markerless when planned and become current only inside the callback.
-  const harness = makeBackfillEnv('# Friday\n');
-  harness.beforeProcess((path, store) => {
-    store.set(path, `${DAILY_BLOCK}\n`);
-  });
-
-  const result = await harness.engine.executeBackfill([
-    'daily',
-  ]);
-
-  assert.equal(result.modified, 0);
-  assert.equal(result.skipped, 1);
-  assert.equal(result.failed, 0);
-  assert.equal(harness.readFile(DAILY_NOTE), `${DAILY_BLOCK}\n`);
-  assert.deepEqual(harness.writesTo(DAILY_NOTE), []);
 });

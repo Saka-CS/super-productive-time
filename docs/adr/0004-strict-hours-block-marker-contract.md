@@ -36,12 +36,14 @@ looked current while the plugin had stopped updating it.
 
 ### One strict line grammar
 
-The renderer owns one parser and every operation uses it. A marker is accepted
-only when a line is exactly the marker token at column zero, after trimming
-trailing spaces and tabs. Leading whitespace, quote prefixes, list indentation,
-and any extra text disqualify the line. This one rule excludes indented code,
-blockquotes, callouts, and trailing-text false positives without proving Markdown
-block structure.
+The hours block module (`src/hours-block.js`) owns the one parser, and every
+operation finds and places the block through it. The renderer only produces the
+block, marker strings included. A marker is accepted only when a line is exactly
+the marker token at column zero, after trimming trailing spaces and tabs.
+Leading whitespace, quote prefixes, list indentation, and any extra text
+disqualify the line. This one rule excludes indented code, blockquotes,
+callouts, and trailing-text false positives without proving Markdown block
+structure.
 
 The parser skips:
 
@@ -102,13 +104,14 @@ convention, and block-only creations use LF.
 
 ### Replace or keep a complete block
 
-Refresh replaces a complete block. Backfill and create keep it, at every point up
-to the write: when a note is planned, when it is read, and in the latest text
-inside the atomic write. The block may have just synced in from another device,
-so it is never overwritten by an operation that only adds missing blocks.
-Backfill counts a kept note as skipped, never as modified. Create is silent about
-a kept block whenever it arrived: the note is already fine, so there is nothing to
-ask the person to do.
+Every write must state whether a complete block is replaced or kept; there is no
+default, and a write without a valid rule throws. Refresh replaces a complete
+block. Backfill and create keep it, at every point up to the write: when a note
+is planned, when it is read, and in the latest text inside the atomic write. The
+block may have just synced in from another device, so it is never overwritten by
+an operation that only adds missing blocks. Backfill counts a kept note as
+skipped, never as modified. Create is silent about a kept block whenever it
+arrived: the note is already fine, so there is nothing to ask the person to do.
 
 ### Atomic existing-note writes
 

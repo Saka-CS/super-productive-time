@@ -14,14 +14,8 @@ const periods = require('./periods.js');
 const { readCalendarConfiguration } = require('./calendar.js');
 const snapshotModule = require('./snapshot.js');
 const { DAY_KEY, isPlainObject } = require('./backups.js');
-const {
-  parseMarkers,
-  detectEol,
-  renderBlock,
-  applyBlock,
-  reconcileLatestBlock,
-  hasRenderableActivity,
-} = require('./render.js');
+const { renderBlock, hasRenderableActivity } = require('./render.js');
+const hoursBlock = require('./hours-block.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
 const { PERIOD_SHORT_LABELS } = require('./settings.js');
 const {
@@ -229,7 +223,7 @@ async function computePlan(env, { write, calendar = null }) {
           continue;
         }
 
-        const markers = parseMarkers(content);
+        const markers = hoursBlock.inspect(content);
         if (markers.state === 'complete') {
           note.state = 'skip';
           note.reason = 'already-has-markers';
@@ -396,58 +390,21 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          const content = await env.vault.read(note.path);
-          if (typeof content !== 'string') {
-            // The note vanished after planning; creating over it would lose
-            // writing we could not see, so it is skipped rather than failed.
-            periodResult.skipped += 1;
-            result.skipped += 1;
-            continue;
-          }
-
-          // A complete block that arrived after planning (most likely by sync)
-          // is kept, never replaced.
-          if (parseMarkers(content).state === 'complete') {
-            periodResult.skipped += 1;
-            result.skipped += 1;
-            continue;
-          }
-
-          const block = renderBlock(recognition, snapshot, settings, {
-            calendar,
-            now: calendar.now(),
-            eol: detectEol(content),
+          // The note may have changed since it was planned. A complete block
+          // that arrived (most likely by sync) is kept, and a note that
+          // vanished is not recreated: whatever was not written is skipped,
+          // never modified and never failed.
+          const written = await hoursBlock.write(env.vault, note.path, {
+            insertion,
+            existing: 'keep',
+            render: (eol) =>
+              renderBlock(recognition, snapshot, settings, {
+                calendar,
+                now: calendar.now(),
+                eol,
+              }),
           });
-          // The outer read decides whether this existing note needs a write.
-          // applyBlock leaves ambiguous/malformed content unchanged, so the
-          // changed check covers a refusal.
-          const applied = applyBlock(content, block, insertion);
-          if (!applied.changed) {
-            periodResult.skipped += 1;
-            result.skipped += 1;
-            continue;
-          }
-
-          // Re-check the note immediately before writing. A refusal, or a
-          // complete block that just arrived, counts as skipped, never as
-          // modified.
-          let decision = null;
-          const latest = await env.vault.process(note.path, (current) => {
-            const reconciled = reconcileLatestBlock(current, {
-              insertion,
-              keepComplete: true,
-              render: (latestContent) =>
-                renderBlock(recognition, snapshot, settings, {
-                  calendar,
-                  now: calendar.now(),
-                  eol: detectEol(latestContent),
-                }),
-            });
-            decision = reconciled.decision;
-            return reconciled.content;
-          });
-
-          if (latest === null || !decision || decision.kind !== 'written') {
+          if (written.status !== 'written') {
             periodResult.skipped += 1;
             result.skipped += 1;
             continue;

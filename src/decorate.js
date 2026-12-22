@@ -16,14 +16,8 @@ const {
   noRenderableActivityText,
 } = require('./diagnosis.js');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
-const {
-  renderBlock,
-  hasRenderableActivity,
-  applyBlock,
-  parseMarkers,
-  detectEol,
-  reconcileLatestBlock,
-} = require('./render.js');
+const { renderBlock, hasRenderableActivity } = require('./render.js');
+const hoursBlock = require('./hours-block.js');
 
 const NOTICE_PREFIX = 'Super Productive Time: ';
 
@@ -116,7 +110,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
       return outcome;
     }
 
-    const markers = parseMarkers(content);
+    const markers = hoursBlock.inspect(content);
 
     if (action === 'create') {
       // A note that already contains markers arrived from somewhere else
@@ -176,64 +170,39 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
       return outcome;
     }
 
-    const insertion = settings.insertion || 'after-frontmatter';
-    const block = renderBlock(recognition, read.snapshot, settings, {
-      calendar: calendarConfig,
-      now: calendarConfig.now(),
-      eol: detectEol(content),
-    });
-    // The outer read decides whether a write is needed at all; a current note
-    // is never handed to the atomic operation.
-    const applied = applyBlock(content, block, insertion);
-
-    if (!applied.changed) {
-      outcome.status = 'unchanged';
-      outcome.reason = 'up-to-date';
-      outcome.notice = unchangedNotice(recognition.key, read);
-      return outcome;
-    }
-
-    // The note may have changed since the outer read (sync, another command).
-    // Re-parse and re-render from the latest bytes inside the atomic callback,
-    // and return them unchanged whenever the block can no longer be written
-    // safely. `decision` records what really happened so the outcome can never
-    // claim a write the callback did not make.
-    let decision = null;
-    const latest = await env.vault.process(path, (current) => {
-      const reconciled = reconcileLatestBlock(current, {
-        insertion,
-        keepComplete: action === 'create',
-        render: (latestContent) =>
-          renderBlock(recognition, read.snapshot, settings, {
-            calendar: calendarConfig,
-            now: calendarConfig.now(),
-            eol: detectEol(latestContent),
-          }),
-      });
-      decision = reconciled.decision;
-      return reconciled.content;
+    // The note may have changed since it was read above (sync, another command),
+    // so the outcome reports only what the write says happened.
+    const result = await hoursBlock.write(env.vault, path, {
+      insertion: settings.insertion || 'after-frontmatter',
+      existing: action === 'create' ? 'keep' : 'replace',
+      render: (eol) =>
+        renderBlock(recognition, read.snapshot, settings, {
+          calendar: calendarConfig,
+          now: calendarConfig.now(),
+          eol,
+        }),
     });
 
-    if (latest === null) {
+    if (result.status === 'not-found') {
       outcome.reason = 'note-not-found';
       outcome.notice = notFoundNotice();
       return outcome;
     }
 
-    // The block arrived during the write: the same silence as a note that had
-    // markers from the start.
-    if (decision && decision.kind === 'kept') {
+    // The block arrived after the note was read: the same silence as a note
+    // that had markers from the start.
+    if (result.status === 'kept') {
       outcome.reason = 'already-has-markers';
       return outcome;
     }
 
-    if (!decision || decision.kind === 'refused') {
+    if (result.status === 'refused') {
       outcome.reason = 'changed-during-write';
       outcome.notice = changedDuringWriteNotice(recognition.key);
       return outcome;
     }
 
-    if (decision.kind === 'unchanged') {
+    if (result.status === 'unchanged') {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
       outcome.notice = unchangedNotice(recognition.key, read);
@@ -243,7 +212,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     outcome.status = 'written';
     outcome.changed = true;
     const verb = action === 'create' ? 'added hours block to' : 'refreshed hours block in';
-    const skipped = decision.markers === 'none' ? skippedText(decision.parse) : '';
+    const skipped = result.markers.state === 'none' ? skippedText(result.markers) : '';
     outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
     return outcome;
   } catch (error) {
