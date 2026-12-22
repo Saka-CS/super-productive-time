@@ -5213,6 +5213,9 @@ const PANEL_ID = 'spt-page-panel';
 // are undocumented. styles.css cancels their row look. On Obsidian without this
 // model, `tabindex="-1"` leaves the native Tab order as it was.
 
+/** The classes that make an element a keyboard block: see `navBlock`. */
+const BLOCK_CLASSES = ['setting-item', 'setting-item-heading'];
+
 /** A wrapper under `el` that the up and down arrows stop on. */
 function navRow(el) {
   return el.createDiv({ cls: ['setting-item', 'spt-nav'], attr: { tabindex: '-1' } });
@@ -5220,7 +5223,7 @@ function navRow(el) {
 
 /** A wrapper under `el` that Tab enters and Escape returns to, but the arrows pass by. */
 function navBlock(el) {
-  return el.createDiv({ cls: ['setting-item', 'setting-item-heading', 'spt-nav'], attr: { tabindex: '-1' } });
+  return el.createDiv({ cls: [...BLOCK_CLASSES, 'spt-nav'], attr: { tabindex: '-1' } });
 }
 
 /** The keyboard model of the page tabs: the page `key` moves to from `index`, or null. */
@@ -5240,7 +5243,7 @@ function pageForKey(index, key) {
 function addEscapeStep(body, currentTab) {
   body.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
-    if (!event.target.matches('.setting-item, .setting-group-search')) return;
+    if (!event.target.matches('.setting-item')) return;
     event.preventDefault();
     currentTab.focus({ preventScroll: true, focusVisible: true });
   });
@@ -5269,7 +5272,7 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
     const button = list.createEl('button', {
       // To the keyboard model (#74) each tab is its own block: Tab reaches it
       // from the first row, and Escape goes from it to the sidebar.
-      cls: ['spt-page-tab', 'setting-item', 'setting-item-heading', ...(active ? ['is-active'] : [])],
+      cls: ['spt-page-tab', ...BLOCK_CLASSES, ...(active ? ['is-active'] : [])],
       attr: {
         type: 'button',
         role: 'tab',

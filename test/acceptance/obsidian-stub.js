@@ -132,9 +132,12 @@ class El {
     El.activeElement = this;
   }
 
-  /** Only the comma-separated `.class` selectors the plugin asks about. */
+  /** Only one `.class` selector, or `:focus-visible`, which the stub never shows. */
   matches(selector) {
-    return selector.split(',').some((part) => this.hasClass(part.trim().slice(1)));
+    if (selector === ':focus-visible') return false;
+    const match = /^\.([\w-]+)$/.exec(selector);
+    if (!match) throw new Error(`the stub cannot match ${selector}`);
+    return this.hasClass(match[1]);
   }
 
   /** A click on a checkbox: it flips and says so, unless it is disabled. */

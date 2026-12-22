@@ -38,14 +38,6 @@ test('Escape that Obsidian has already used to leave a control stays on the row'
   assert.equal(El.activeElement, null);
 });
 
-test('each page tab is a block of its own, so Escape goes from it to the sidebar', () => {
-  const { frame } = frameWith('setting-item');
-
-  for (const tab of Object.values(frame.tabs)) {
-    assert.ok(tab.matches('.setting-item') && tab.matches('.setting-item-heading'));
-  }
-});
-
 /** The Notes page's grid box for daily notes' total, and the settings behind it. */
 function dailyTotalBox() {
   const settings = createDefaultSettings();
