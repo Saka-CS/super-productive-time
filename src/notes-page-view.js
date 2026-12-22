@@ -223,7 +223,11 @@ function drawSectionsGrid(
 
   const rows = table.createEl('tbody');
   for (const section of sections) {
-    const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
+    // A keyboard row (#74): see navRow in settings-frame-view.js.
+    const row = rows.createEl('tr', {
+      cls: SECTION_ADD_ONS[section] ? ['setting-item', 'spt-grid-add-on'] : ['setting-item'],
+      attr: { tabindex: '-1' },
+    });
     row.addEventListener('mouseenter', () => onSectionHover(section));
     row.addEventListener('mouseleave', () => onSectionHover(null));
     row.addEventListener('focusin', () => onSectionHover(section));

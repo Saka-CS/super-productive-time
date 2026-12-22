@@ -20,6 +20,23 @@ const FIRST_PAGE = SETTINGS_PAGES[0].id;
 
 const PANEL_ID = 'spt-page-panel';
 
+// Keyboard reach (#74). Obsidian 1.15's Settings walks `.setting-item` rows:
+// Tab visits them and the controls inside them, the up and down arrows move
+// between those not classed `.setting-item-heading`, and Escape climbs from a
+// control to its closest row or block, which must be focusable. These classes
+// are undocumented. styles.css cancels their row look. On Obsidian without this
+// model, `tabindex="-1"` leaves the native Tab order as it was.
+
+/** A wrapper under `el` that the up and down arrows stop on. */
+function navRow(el) {
+  return el.createDiv({ cls: ['setting-item', 'spt-nav'], attr: { tabindex: '-1' } });
+}
+
+/** A wrapper under `el` that Tab enters and Escape returns to, but the arrows pass by. */
+function navBlock(el) {
+  return el.createDiv({ cls: ['setting-item', 'setting-item-heading', 'spt-nav'], attr: { tabindex: '-1' } });
+}
+
 /** The keyboard model of the page tabs: the page `key` moves to from `index`, or null. */
 function pageForKey(index, key) {
   const last = SETTINGS_PAGES.length - 1;
@@ -42,7 +59,11 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
   const root = containerEl.createDiv({ cls: 'spt-settings' });
   // No aria-label on the list: Obsidian shows any aria-label as a hover
   // tooltip, and it would pop up over every tab. Each tab names itself.
-  const list = root.createDiv({ cls: 'spt-page-tabs', attr: { role: 'tablist' } });
+  // A block to the keyboard model (#74): one Tab stop above the first row.
+  const list = root.createDiv({
+    cls: ['spt-page-tabs', 'setting-item', 'setting-item-heading'],
+    attr: { role: 'tablist', tabindex: '-1' },
+  });
 
   const tabs = {};
   let badge = null;
@@ -120,22 +141,29 @@ function rememberFocus(containerEl) {
   const key = marked.getAttribute('data-spt-focus');
   // A row can be focusable itself (Obsidian gives rows a tabindex for its
   // keyboard model), so remember whether the row or a control in it had focus.
-  if (active === marked) return { key, index: -1 };
-  return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)) };
+  // Whether the focus ring showed, so putting focus back never adds one after a click.
+  const visible = typeof active.matches === 'function' ? active.matches(':focus-visible') : undefined;
+  if (active === marked) return { key, index: -1, visible };
+  return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)), visible };
 }
 
-/** Focuses the control `memory` names after a redraw, without scrolling. */
+/**
+ * Focuses the control `memory` names after a redraw, without scrolling.
+ * Returns whether something took focus.
+ */
 function restoreFocus(containerEl, memory) {
-  if (!memory || typeof containerEl.querySelector !== 'function') return;
+  if (!memory || typeof containerEl.querySelector !== 'function') return false;
   const marked = [...containerEl.querySelectorAll('[data-spt-focus]')].find(
     (el) => el.getAttribute('data-spt-focus') === memory.key,
   );
-  if (!marked) return;
+  if (!marked) return false;
   const target =
     memory.index < 0
       ? marked
       : marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
-  if (target) target.focus({ preventScroll: true });
+  if (!target) return false;
+  target.focus({ preventScroll: true, focusVisible: memory.visible });
+  return true;
 }
 
 /** How the Notes page marks each period's controls (#70). */
@@ -166,6 +194,8 @@ module.exports = {
   SETTINGS_PAGES,
   FIRST_PAGE,
   drawSettingsFrame,
+  navRow,
+  navBlock,
   card,
   rememberFocus,
   restoreFocus,

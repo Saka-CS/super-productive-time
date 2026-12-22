@@ -11,6 +11,7 @@
 // action does: every button hands its action to `run`.
 
 const { PERIOD_SHORT_LABELS } = require('./engine.js');
+const { navRow, rememberFocus, restoreFocus } = require('./settings-frame-view.js');
 
 const KIND_ICONS = {
   ok: 'circle-check',
@@ -29,6 +30,15 @@ function icon(el, name, setIcon, cls) {
   setIcon(span, name);
   return span;
 }
+/** The focus key of the headline's row, where focus goes when its button is gone. */
+const HEAD_KEY = 'health:head';
+
+/** A keyboard row (#74) under `el`, found again by `key` after a redraw. */
+function healthRow(el, key) {
+  const row = navRow(el);
+  row.setAttribute('data-spt-focus', key);
+  return row;
+}
 
 /** Where a period's chip takes you: its switch while off, its format box when that cannot name a note, else its folder box. */
 const CHIP_ACTIONS = { off: 'turn-on', 'bad-format': 'set-format' };
@@ -38,7 +48,8 @@ function chipAction(entry) {
 }
 
 /**
- * Draws `health` into `host`, replacing what was there.
+ * Draws `health` into `host`, replacing what was there. Focus stays on the
+ * control that had it, or moves to the headline's row when that is gone.
  *
  * @param {HTMLElement} host
  * @param {object} health  what `engine.setupHealth()` resolved to
@@ -47,10 +58,13 @@ function chipAction(entry) {
  * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
  */
 function drawSetupHealth(host, health, { run, setIcon }) {
+  const focus = rememberFocus(host);
   host.empty();
   const el = host.createDiv({ cls: ['spt-health', `is-${health.kind}`] });
 
-  const head = el.createDiv({ cls: 'spt-health-head' });
+  // A line with nothing to click is no keyboard row (#74).
+  const headHost = health.canRebuild ? healthRow(el, HEAD_KEY) : el;
+  const head = headHost.createDiv({ cls: 'spt-health-head' });
   icon(head, KIND_ICONS[health.kind], setIcon, 'spt-health-icon');
   const title = head.createDiv({ cls: 'spt-health-title' });
   title.createDiv({ cls: 'spt-health-headline', text: health.headline });
@@ -66,8 +80,8 @@ function drawSetupHealth(host, health, { run, setIcon }) {
   }
 
   const facts = el.createDiv({ cls: 'spt-health-facts' });
-  const fact = (glyph, label, kind) => {
-    const row = facts.createDiv({ cls: ['spt-health-fact', `is-${kind}`] });
+  const fact = (glyph, label, kind, under = facts) => {
+    const row = under.createDiv({ cls: ['spt-health-fact', `is-${kind}`] });
     icon(row, glyph, setIcon);
     row.createSpan({ cls: 'spt-health-fact-label', text: label });
     return row;
@@ -80,7 +94,8 @@ function drawSetupHealth(host, health, { run, setIcon }) {
     cls: 'spt-health-fact-value',
     text: `${health.snapshot.trackedDays} tracked days · ${health.snapshot.activityDays} activity days`,
   });
-  const chips = fact('notebook-pen', 'Notes', 'ok').createDiv({ cls: 'spt-health-chips' });
+  const notes = health.periods.length > 0 ? healthRow(facts, 'health:notes') : facts;
+  const chips = fact('notebook-pen', 'Notes', 'ok', notes).createDiv({ cls: 'spt-health-chips' });
   for (const entry of health.periods) {
     const chip = chips.createEl('button', {
       cls: ['spt-health-chip', `is-${entry.kind}`],
@@ -91,10 +106,18 @@ function drawSetupHealth(host, health, { run, setIcon }) {
     chip.addEventListener('click', () => run(chipAction(entry)));
   }
 
-  if (health.problems.length === 0) return;
+  drawProblems(el, health.problems, { run, setIcon });
+
+  if (focus && !restoreFocus(host, focus)) restoreFocus(host, { ...focus, key: HEAD_KEY, index: -1 });
+}
+
+function drawProblems(el, problems, { run, setIcon }) {
+  if (problems.length === 0) return;
   const list = el.createDiv({ cls: 'spt-health-problems' });
-  for (const problem of health.problems) {
-    const row = list.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
+  for (const problem of problems) {
+    const { action } = problem;
+    const under = action ? healthRow(list, `health:problem:${action.id}:${action.period || ''}`) : list;
+    const row = under.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
     icon(row, KIND_ICONS[problem.kind], setIcon);
     row.createSpan({ cls: 'spt-health-problem-text', text: problem.text });
     if (problem.action) {

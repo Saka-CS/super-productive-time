@@ -2524,7 +2524,7 @@ __define("note-preview-view.js", function (module, exports, __require) {
 // says why until the next change or view pick.
 
 const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = __require('./engine.js');
-const { card } = __require('./settings-frame-view.js');
+const { card, navBlock } = __require('./settings-frame-view.js');
 const { glow } = __require('./notes-page-view.js');
 
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
@@ -2586,7 +2586,10 @@ class NotePreviewView {
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
     group.addClass('spt-preview-card');
     this.periodBar = group.headerEl.createDiv({ cls: 'spt-preview-periods' });
-    const wrap = group.listEl.createDiv({ cls: 'spt-preview' });
+    // The card's header and body are keyboard blocks (#74), so Escape from a
+    // switch or the note lands on the card.
+    group.headerEl.setAttr('tabindex', '-1');
+    const wrap = navBlock(group.listEl).createDiv({ cls: 'spt-preview' });
     this.viewBar = wrap.createDiv({ cls: 'spt-preview-views' });
     this.whyEl = wrap.createDiv({ cls: 'spt-preview-why', attr: { role: 'status', 'aria-live': 'polite' } });
     this.pageBox = wrap.createDiv({ cls: 'spt-preview-pagebox' });
@@ -2801,6 +2804,8 @@ class NotePreviewView {
     // draw drops this one.
     const next = this.pageBox.ownerDocument.createElement('div');
     next.addClass('spt-preview-page');
+    // One Tab stop (#74), which the arrow keys scroll.
+    next.setAttr('tabindex', '0');
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
@@ -2810,6 +2815,10 @@ class NotePreviewView {
       await this.renderMarkdown(preview.markdown, block);
     }
     if (generation !== this.generation) return false;
+    // The note is one Tab stop, so nothing in it is another.
+    if (typeof block.querySelectorAll === 'function') {
+      for (const link of block.querySelectorAll('a')) link.setAttr('tabindex', '-1');
+    }
 
     const previous = this.shownPeriod;
     // The same note keeps its place; another note starts at its top.
@@ -3134,7 +3143,11 @@ function drawSectionsGrid(
 
   const rows = table.createEl('tbody');
   for (const section of sections) {
-    const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
+    // A keyboard row (#74): see navRow in settings-frame-view.js.
+    const row = rows.createEl('tr', {
+      cls: SECTION_ADD_ONS[section] ? ['setting-item', 'spt-grid-add-on'] : ['setting-item'],
+      attr: { tabindex: '-1' },
+    });
     row.addEventListener('mouseenter', () => onSectionHover(section));
     row.addEventListener('mouseleave', () => onSectionHover(null));
     row.addEventListener('focusin', () => onSectionHover(section));
@@ -5179,6 +5192,23 @@ const FIRST_PAGE = SETTINGS_PAGES[0].id;
 
 const PANEL_ID = 'spt-page-panel';
 
+// Keyboard reach (#74). Obsidian 1.15's Settings walks `.setting-item` rows:
+// Tab visits them and the controls inside them, the up and down arrows move
+// between those not classed `.setting-item-heading`, and Escape climbs from a
+// control to its closest row or block, which must be focusable. These classes
+// are undocumented. styles.css cancels their row look. On Obsidian without this
+// model, `tabindex="-1"` leaves the native Tab order as it was.
+
+/** A wrapper under `el` that the up and down arrows stop on. */
+function navRow(el) {
+  return el.createDiv({ cls: ['setting-item', 'spt-nav'], attr: { tabindex: '-1' } });
+}
+
+/** A wrapper under `el` that Tab enters and Escape returns to, but the arrows pass by. */
+function navBlock(el) {
+  return el.createDiv({ cls: ['setting-item', 'setting-item-heading', 'spt-nav'], attr: { tabindex: '-1' } });
+}
+
 /** The keyboard model of the page tabs: the page `key` moves to from `index`, or null. */
 function pageForKey(index, key) {
   const last = SETTINGS_PAGES.length - 1;
@@ -5201,7 +5231,11 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
   const root = containerEl.createDiv({ cls: 'spt-settings' });
   // No aria-label on the list: Obsidian shows any aria-label as a hover
   // tooltip, and it would pop up over every tab. Each tab names itself.
-  const list = root.createDiv({ cls: 'spt-page-tabs', attr: { role: 'tablist' } });
+  // A block to the keyboard model (#74): one Tab stop above the first row.
+  const list = root.createDiv({
+    cls: ['spt-page-tabs', 'setting-item', 'setting-item-heading'],
+    attr: { role: 'tablist', tabindex: '-1' },
+  });
 
   const tabs = {};
   let badge = null;
@@ -5279,22 +5313,29 @@ function rememberFocus(containerEl) {
   const key = marked.getAttribute('data-spt-focus');
   // A row can be focusable itself (Obsidian gives rows a tabindex for its
   // keyboard model), so remember whether the row or a control in it had focus.
-  if (active === marked) return { key, index: -1 };
-  return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)) };
+  // Whether the focus ring showed, so putting focus back never adds one after a click.
+  const visible = typeof active.matches === 'function' ? active.matches(':focus-visible') : undefined;
+  if (active === marked) return { key, index: -1, visible };
+  return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)), visible };
 }
 
-/** Focuses the control `memory` names after a redraw, without scrolling. */
+/**
+ * Focuses the control `memory` names after a redraw, without scrolling.
+ * Returns whether something took focus.
+ */
 function restoreFocus(containerEl, memory) {
-  if (!memory || typeof containerEl.querySelector !== 'function') return;
+  if (!memory || typeof containerEl.querySelector !== 'function') return false;
   const marked = [...containerEl.querySelectorAll('[data-spt-focus]')].find(
     (el) => el.getAttribute('data-spt-focus') === memory.key,
   );
-  if (!marked) return;
+  if (!marked) return false;
   const target =
     memory.index < 0
       ? marked
       : marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
-  if (target) target.focus({ preventScroll: true });
+  if (!target) return false;
+  target.focus({ preventScroll: true, focusVisible: memory.visible });
+  return true;
 }
 
 /** How the Notes page marks each period's controls (#70). */
@@ -5325,6 +5366,8 @@ module.exports = {
   SETTINGS_PAGES,
   FIRST_PAGE,
   drawSettingsFrame,
+  navRow,
+  navBlock,
   card,
   rememberFocus,
   restoreFocus,
@@ -5510,6 +5553,7 @@ __define("setup-health-view.js", function (module, exports, __require) {
 // action does: every button hands its action to `run`.
 
 const { PERIOD_SHORT_LABELS } = __require('./engine.js');
+const { navRow, rememberFocus, restoreFocus } = __require('./settings-frame-view.js');
 
 const KIND_ICONS = {
   ok: 'circle-check',
@@ -5528,6 +5572,15 @@ function icon(el, name, setIcon, cls) {
   setIcon(span, name);
   return span;
 }
+/** The focus key of the headline's row, where focus goes when its button is gone. */
+const HEAD_KEY = 'health:head';
+
+/** A keyboard row (#74) under `el`, found again by `key` after a redraw. */
+function healthRow(el, key) {
+  const row = navRow(el);
+  row.setAttribute('data-spt-focus', key);
+  return row;
+}
 
 /** Where a period's chip takes you: its switch while off, its format box when that cannot name a note, else its folder box. */
 const CHIP_ACTIONS = { off: 'turn-on', 'bad-format': 'set-format' };
@@ -5537,7 +5590,8 @@ function chipAction(entry) {
 }
 
 /**
- * Draws `health` into `host`, replacing what was there.
+ * Draws `health` into `host`, replacing what was there. Focus stays on the
+ * control that had it, or moves to the headline's row when that is gone.
  *
  * @param {HTMLElement} host
  * @param {object} health  what `engine.setupHealth()` resolved to
@@ -5546,10 +5600,13 @@ function chipAction(entry) {
  * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
  */
 function drawSetupHealth(host, health, { run, setIcon }) {
+  const focus = rememberFocus(host);
   host.empty();
   const el = host.createDiv({ cls: ['spt-health', `is-${health.kind}`] });
 
-  const head = el.createDiv({ cls: 'spt-health-head' });
+  // A line with nothing to click is no keyboard row (#74).
+  const headHost = health.canRebuild ? healthRow(el, HEAD_KEY) : el;
+  const head = headHost.createDiv({ cls: 'spt-health-head' });
   icon(head, KIND_ICONS[health.kind], setIcon, 'spt-health-icon');
   const title = head.createDiv({ cls: 'spt-health-title' });
   title.createDiv({ cls: 'spt-health-headline', text: health.headline });
@@ -5565,8 +5622,8 @@ function drawSetupHealth(host, health, { run, setIcon }) {
   }
 
   const facts = el.createDiv({ cls: 'spt-health-facts' });
-  const fact = (glyph, label, kind) => {
-    const row = facts.createDiv({ cls: ['spt-health-fact', `is-${kind}`] });
+  const fact = (glyph, label, kind, under = facts) => {
+    const row = under.createDiv({ cls: ['spt-health-fact', `is-${kind}`] });
     icon(row, glyph, setIcon);
     row.createSpan({ cls: 'spt-health-fact-label', text: label });
     return row;
@@ -5579,7 +5636,8 @@ function drawSetupHealth(host, health, { run, setIcon }) {
     cls: 'spt-health-fact-value',
     text: `${health.snapshot.trackedDays} tracked days · ${health.snapshot.activityDays} activity days`,
   });
-  const chips = fact('notebook-pen', 'Notes', 'ok').createDiv({ cls: 'spt-health-chips' });
+  const notes = health.periods.length > 0 ? healthRow(facts, 'health:notes') : facts;
+  const chips = fact('notebook-pen', 'Notes', 'ok', notes).createDiv({ cls: 'spt-health-chips' });
   for (const entry of health.periods) {
     const chip = chips.createEl('button', {
       cls: ['spt-health-chip', `is-${entry.kind}`],
@@ -5590,10 +5648,18 @@ function drawSetupHealth(host, health, { run, setIcon }) {
     chip.addEventListener('click', () => run(chipAction(entry)));
   }
 
-  if (health.problems.length === 0) return;
+  drawProblems(el, health.problems, { run, setIcon });
+
+  if (focus && !restoreFocus(host, focus)) restoreFocus(host, { ...focus, key: HEAD_KEY, index: -1 });
+}
+
+function drawProblems(el, problems, { run, setIcon }) {
+  if (problems.length === 0) return;
   const list = el.createDiv({ cls: 'spt-health-problems' });
-  for (const problem of health.problems) {
-    const row = list.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
+  for (const problem of problems) {
+    const { action } = problem;
+    const under = action ? healthRow(list, `health:problem:${action.id}:${action.period || ''}`) : list;
+    const row = under.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
     icon(row, KIND_ICONS[problem.kind], setIcon);
     row.createSpan({ cls: 'spt-health-problem-text', text: problem.text });
     if (problem.action) {

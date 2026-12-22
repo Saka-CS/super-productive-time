@@ -187,16 +187,27 @@
   --spt-glow-ring: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 45%, transparent);
 }
 
-.spt-settings .spt-page-tabs {
+.spt-settings .spt-page-tabs.setting-item {
   position: sticky;
   top: calc(-1 * var(--size-4-12));
   z-index: 3;
   display: flex;
+  flex-direction: row;
+  align-items: stretch;
   gap: var(--size-4-4);
-  margin-bottom: var(--size-4-6);
-  padding-top: var(--size-4-2);
+  margin: 0 0 var(--size-4-6);
+  padding: var(--size-4-2) 0 0;
   background-color: var(--background-primary);
+  border: none;
   border-bottom: var(--border-width) solid var(--background-modifier-border);
+  border-radius: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.spt-settings .spt-page-tabs.setting-item > button:first-child {
+  margin-inline-end: 0;
 }
 
 .spt-settings .spt-page-tabs button.spt-page-tab {
@@ -620,7 +631,7 @@
  * data switch above the note, then the note's path, title and hours block
  * (with an accent bar).
  */
-.spt-settings .spt-preview-card .setting-item-heading {
+.spt-settings .spt-preview-card > .setting-item-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -882,4 +893,76 @@
 .spt-settings .spt-preview-block .spt-preview-gone {
   background-color: color-mix(in srgb, var(--color-red) 30%, transparent);
   border-radius: 3px;
+}
+
+/*
+ * Keyboard reach (#74). Parts of the tab outside native rows carry Obsidian's
+ * row classes so that its Settings keyboard model reaches them (navRow and
+ * navBlock in settings-frame-view.js). Only the row's focus ring is wanted,
+ * never its look.
+ */
+.spt-settings div.setting-item.spt-nav {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.spt-settings tr.setting-item {
+  display: table-row;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+.spt-settings div.setting-item.spt-nav:not(.setting-item-heading)::before,
+.spt-settings tr.setting-item::before {
+  content: none;
+}
+
+.spt-settings div.setting-item.spt-nav > *:first-child {
+  margin-inline-end: 0;
+}
+
+/* A health line has no padding of its own: the ring sits just outside it. */
+.spt-settings .spt-health .setting-item:focus-visible::after {
+  top: -4px;
+  left: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 8px);
+}
+
+/* The preview's header and body share one ring, around the whole card. */
+.spt-settings .spt-preview-card {
+  position: relative;
+}
+
+.spt-settings .spt-preview-card .setting-item-heading:focus-visible::after {
+  content: none;
+}
+
+.spt-settings .spt-preview-card:has(.setting-item-heading:focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: var(--radius-m);
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+  pointer-events: none;
+}
+
+.spt-settings .spt-preview-page:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: -2px;
+}
+
+/* A row or control focused from below stays clear of the sticky page tabs. */
+.spt-settings .spt-page-body * {
+  scroll-margin-top: 56px;
 }

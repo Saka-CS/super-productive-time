@@ -27,7 +27,7 @@
 // says why until the next change or view pick.
 
 const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = require('./engine.js');
-const { card } = require('./settings-frame-view.js');
+const { card, navBlock } = require('./settings-frame-view.js');
 const { glow } = require('./notes-page-view.js');
 
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
@@ -89,7 +89,10 @@ class NotePreviewView {
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
     group.addClass('spt-preview-card');
     this.periodBar = group.headerEl.createDiv({ cls: 'spt-preview-periods' });
-    const wrap = group.listEl.createDiv({ cls: 'spt-preview' });
+    // The card's header and body are keyboard blocks (#74), so Escape from a
+    // switch or the note lands on the card.
+    group.headerEl.setAttr('tabindex', '-1');
+    const wrap = navBlock(group.listEl).createDiv({ cls: 'spt-preview' });
     this.viewBar = wrap.createDiv({ cls: 'spt-preview-views' });
     this.whyEl = wrap.createDiv({ cls: 'spt-preview-why', attr: { role: 'status', 'aria-live': 'polite' } });
     this.pageBox = wrap.createDiv({ cls: 'spt-preview-pagebox' });
@@ -304,6 +307,8 @@ class NotePreviewView {
     // draw drops this one.
     const next = this.pageBox.ownerDocument.createElement('div');
     next.addClass('spt-preview-page');
+    // One Tab stop (#74), which the arrow keys scroll.
+    next.setAttr('tabindex', '0');
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
@@ -313,6 +318,10 @@ class NotePreviewView {
       await this.renderMarkdown(preview.markdown, block);
     }
     if (generation !== this.generation) return false;
+    // The note is one Tab stop, so nothing in it is another.
+    if (typeof block.querySelectorAll === 'function') {
+      for (const link of block.querySelectorAll('a')) link.setAttr('tabindex', '-1');
+    }
 
     const previous = this.shownPeriod;
     // The same note keeps its place; another note starts at its top.
