@@ -1,6 +1,6 @@
 'use strict';
 
-// The By weekday table on monthly, quarterly and yearly notes (#45).
+// The weekday table on monthly, quarterly and yearly notes (#45).
 //
 // Driven only through the engine's public operations; expected values are
 // hand-computed from the snapshot fixtures. Week convention: language `en`,
@@ -42,7 +42,7 @@ function snapshot(days, extra = {}) {
 }
 
 function withByWeekday(period, settings = createDefaultSettings()) {
-  settings.periods[period].sections.byWeekday = true;
+  settings.periods[period].sections.weekdayTable = true;
   return settings;
 }
 
@@ -59,7 +59,7 @@ async function render(note, { now = '2026-12-20T09:00:00+03:00', settings, days 
   return { outcome, content: readFile(note) };
 }
 
-test('a monthly note lists each weekday’s total hours and share after the by-week table', async () => {
+test('a monthly note lists each weekday’s total hours and share after the week table', async () => {
   const { content } = await render(NOTES.monthly, { settings: withByWeekday('monthly') });
 
   assert.equal(
@@ -89,27 +89,27 @@ test('a monthly note lists each weekday’s total hours and share after the by-w
   );
 });
 
-test('by weekday is off by default on every period', async () => {
+test('the weekday table is off by default on every period', async () => {
   for (const period of ['monthly', 'quarterly', 'yearly']) {
     const { content } = await render(NOTES[period]);
     assert.doesNotMatch(content, /\| Weekday \|/, period);
   }
   const settings = createDefaultSettings();
   for (const period of ['daily', 'weekly', 'monthly', 'quarterly', 'yearly']) {
-    assert.equal(settings.periods[period].sections.byWeekday, false, period);
+    assert.equal(settings.periods[period].sections.weekdayTable, false, period);
   }
 });
 
-test('by weekday opts in strictly: a stored value other than true never enables it', async () => {
+test('the weekday table opts in strictly: a stored value other than true never enables it', async () => {
   for (const value of ['true', 1, 'yes', null]) {
     const settings = createDefaultSettings();
-    settings.periods.monthly.sections.byWeekday = value;
+    settings.periods.monthly.sections.weekdayTable = value;
     const { content } = await render(NOTES.monthly, { settings });
     assert.doesNotMatch(content, /\| Weekday \|/, String(value));
   }
 });
 
-test('weekly and daily notes never get a by-weekday table, even when a settings file asks for it', async () => {
+test('weekly and daily notes never get a weekday table, even when a settings file asks for it', async () => {
   const settings = withByWeekday('weekly', withByWeekday('daily'));
   for (const period of ['daily', 'weekly']) {
     const { content } = await render(NOTES[period], { settings });
@@ -193,7 +193,7 @@ test('quarterly and yearly rows add up to the period total across months, weeken
   }
 });
 
-test('a period with no tracked hours, rendered for its activity, has no by-weekday table', async () => {
+test('a period with no tracked hours, rendered for its activity, has no weekday table', async () => {
   const settings = withByWeekday('monthly');
   settings.periods.monthly.sections.tasksDone = true;
   settings.showZeroRows = true;

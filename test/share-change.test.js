@@ -1,8 +1,8 @@
 'use strict';
 
-// Share shift: each project's share of the period total against its share of
+// Share change: each project's share of the period total against its share of
 // the previous period, over the matching windows `change` uses, as a Δ share
-// column in the by-project table.
+// column in the project table.
 //
 // Driven only through the engine's public operations with two-period
 // fixtures; expected values are hand-computed. Calendar convention: locale-en,
@@ -47,10 +47,10 @@ function snapshotJson(days, activity) {
   return JSON.stringify(doc);
 }
 
-function withShareShift(period, extra = {}, display = {}) {
+function withShareChange(period, extra = {}, display = {}) {
   const settings = createDefaultSettings();
   Object.assign(settings, display);
-  Object.assign(settings.periods[period].sections, { shareShift: true, ...extra });
+  Object.assign(settings.periods[period].sections, { shareChange: true, ...extra });
   return settings;
 }
 
@@ -86,7 +86,7 @@ test('a completed week gains a Δ share column against the full previous week', 
 
   const { content } = await render(note.weekly('2026-W51'), {
     now: '2026-12-20T09:00:00+03:00',
-    settings: withShareShift('weekly'),
+    settings: withShareChange('weekly'),
     days,
   });
 
@@ -112,7 +112,7 @@ test('a partial month capped by a short February subtracts February 1–28 from 
   // so K = 28 and the previous matching window is February 1 to 28.
   // February: Draw A Box 1 h, Inbox 1 h, Writing 2 h -> 25% / 25% / 50%.
   // Displayed March to date: Inbox 1 h + 4 h on the 29th, Draw A Box 3 h
-  // -> 63% / 38%. Each shift is the displayed share minus February's:
+  // -> 63% / 38%. Each share change is the displayed share minus February's:
   // Inbox 63 - 25 = +38 pp, Draw A Box 38 - 25 = +13 pp.
   const days = hours({
     '2026-02-01': { 'Draw A Box': 1 },
@@ -125,7 +125,7 @@ test('a partial month capped by a short February subtracts February 1–28 from 
 
   const { content } = await render(note.monthly('2026-03'), {
     now: '2026-03-30T09:00:00+03:00',
-    settings: withShareShift('monthly', { byWeek: false }),
+    settings: withShareChange('monthly', { weekTable: false }),
     days,
   });
 
@@ -149,7 +149,7 @@ test('a partial week compares the same weekday span of the previous week', async
 
   const { content } = await render(note.weekly('2026-W51'), {
     now: '2026-12-15T09:00:00+03:00',
-    settings: withShareShift('weekly'),
+    settings: withShareChange('weekly'),
     days,
   });
 
@@ -173,7 +173,7 @@ test('a completed quarter compares with the full previous quarter', async () => 
 
   const { content } = await render(note.quarterly('2026-Q4'), {
     now: '2027-01-02T09:00:00+03:00',
-    settings: withShareShift('quarterly', { byMonth: false }),
+    settings: withShareChange('quarterly', { monthTable: false }),
     days,
   });
 
@@ -198,7 +198,7 @@ test('a completed year compares with the full previous year, as the difference o
 
   const { content } = await render(note.yearly('2025'), {
     now: '2026-01-05T09:00:00+03:00',
-    settings: withShareShift('yearly', { byMonth: false }),
+    settings: withShareChange('yearly', { monthTable: false }),
     days,
   });
 
@@ -223,7 +223,7 @@ test('a partial year compares its first K days with the previous year\'s first K
 
   const { content } = await render(note.yearly('2026'), {
     now: '2026-03-01T09:00:00+03:00',
-    settings: withShareShift('yearly', { byMonth: false }),
+    settings: withShareChange('yearly', { monthTable: false }),
     days,
   });
 
@@ -242,7 +242,7 @@ const TWO_WEEKS = hours({
 });
 const AFTER_W51 = '2026-12-20T09:00:00+03:00';
 
-test('share shift is off by default', async () => {
+test('share change is off by default', async () => {
   const { content } = await render(note.weekly('2026-W51'), {
     now: AFTER_W51,
     settings: createDefaultSettings(),
@@ -254,7 +254,7 @@ test('share shift is off by default', async () => {
 test('with share hidden, the Δ share column is left out', async () => {
   const { content } = await render(note.weekly('2026-W51'), {
     now: AFTER_W51,
-    settings: withShareShift('weekly', {}, { showShare: false }),
+    settings: withShareChange('weekly', {}, { showShare: false }),
     days: TWO_WEEKS,
   });
   assert.deepEqual(tableLines(content), [
@@ -269,13 +269,13 @@ test('an empty previous window leaves the column out', async () => {
   const days = hours({ '2026-12-14': { 'Draw A Box': 1 } });
   const { content } = await render(note.weekly('2026-W51'), {
     now: AFTER_W51,
-    settings: withShareShift('weekly'),
+    settings: withShareChange('weekly'),
     days,
   });
   assert.equal(tableLines(content)[0], '| Project | Hours | Share |');
 });
 
-test('hours only after the capped matching window still get a shift against the previous window', async () => {
+test('hours only after the capped matching window still get a share change against the previous window', async () => {
   // 30 March: the previous matching window is 1-28 February (Draw A Box 1 h
   // -> 100%). March's only hours fall on the 29th, so the displayed share is
   // Draw A Box 100%: 100 - 100 = ±0 pp.
@@ -285,7 +285,7 @@ test('hours only after the capped matching window still get a shift against the 
   });
   const { content } = await render(note.monthly('2026-03'), {
     now: '2026-03-30T09:00:00+03:00',
-    settings: withShareShift('monthly', { byWeek: false }),
+    settings: withShareChange('monthly', { weekTable: false }),
     days,
   });
   assert.deepEqual(tableLines(content), [
@@ -303,7 +303,7 @@ test('a period with no elapsed days leaves the column out', async () => {
   });
   const { content } = await render(note.weekly('2026-W52'), {
     now: '2026-12-19T09:00:00+03:00',
-    settings: withShareShift('weekly'),
+    settings: withShareChange('weekly'),
     days,
   });
   assert.equal(tableLines(content)[0], '| Project | Hours | Share |');
@@ -314,7 +314,7 @@ test('a zero-hour period rendered for its activity shows no project table and no
   const activity = { '2026-12-14': { focusSessions: 0, tasksDone: 3 } };
   const { content } = await render(note.weekly('2026-W51'), {
     now: AFTER_W51,
-    settings: withShareShift('weekly', { tasksDone: true }),
+    settings: withShareChange('weekly', { tasksDone: true }),
     days,
     activity,
   });

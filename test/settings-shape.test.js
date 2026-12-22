@@ -189,18 +189,18 @@ test('each period master switch off leaves its notes untouched and reports why',
 test('every applicable section can be switched off independently', async () => {
   const absent = {
     total: /\*\*Total:/,
-    daysWorked: /Tracked days:/,
+    trackedDays: /Tracked days:/,
     average: /Average:/,
     weekendShare: /Weekend:/,
     focusSessions: /Focus:/,
     tasksDone: /Tasks done:/,
     tasksCreated: / created\)/,
     change: /\*\*vs /,
-    byProject: /\| Project \|/,
-    shareShift: /Δ share/,
-    byWeek: /\| Week \|/,
-    byMonth: /\| Month \|/,
-    byWeekday: /\| Weekday \|/,
+    projectTable: /\| Project \|/,
+    shareChange: /Δ share/,
+    weekTable: /\| Week \|/,
+    monthTable: /\| Month \|/,
+    weekdayTable: /\| Weekday \|/,
   };
 
   for (const [period, note] of Object.entries(PERIOD_NOTES)) {
@@ -235,7 +235,7 @@ test('every applicable section can be switched off independently', async () => {
 
 test('daily notes never offer tracked days, even when a settings file asks for it', async () => {
   const settings = createDefaultSettings();
-  settings.periods.daily.sections.daysWorked = true;
+  settings.periods.daily.sections.trackedDays = true;
   const { env, readFile } = createEnv({
     now: NOW,
     calendar: fivePeriodConfig(),
@@ -246,7 +246,7 @@ test('daily notes never offer tracked days, even when a settings file asks for i
   });
   const engine = createEngine(env);
 
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable']);
 
   await engine.refreshNote(PERIOD_NOTES.daily);
 
@@ -258,68 +258,68 @@ test('sections belonging to another period are never offered and never render', 
     createEnv({ now: NOW, calendar: fivePeriodConfig({ withQuarterly: true }) }).env,
   );
 
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable']);
   assert.deepEqual(engine.applicableSections('weekly'), [
     'total',
-    'daysWorked',
+    'trackedDays',
     'average',
     'weekendShare',
     'focusSessions',
     'tasksDone',
     'tasksCreated',
     'change',
-    'byProject',
-    'shareShift',
+    'projectTable',
+    'shareChange',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
     'total',
-    'daysWorked',
+    'trackedDays',
     'average',
     'weekendShare',
     'focusSessions',
     'tasksDone',
     'tasksCreated',
     'change',
-    'byProject',
-    'shareShift',
-    'byWeek',
-    'byWeekday',
+    'projectTable',
+    'shareChange',
+    'weekTable',
+    'weekdayTable',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
     'total',
-    'daysWorked',
+    'trackedDays',
     'average',
     'weekendShare',
     'focusSessions',
     'tasksDone',
     'tasksCreated',
     'change',
-    'byProject',
-    'shareShift',
-    'byMonth',
-    'byWeekday',
+    'projectTable',
+    'shareChange',
+    'monthTable',
+    'weekdayTable',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
     'total',
-    'daysWorked',
+    'trackedDays',
     'average',
     'weekendShare',
     'focusSessions',
     'tasksDone',
     'tasksCreated',
-    'byProject',
-    'shareShift',
-    'byMonth',
-    'byWeekday',
+    'projectTable',
+    'shareChange',
+    'monthTable',
+    'weekdayTable',
   ]);
   assert.deepEqual(engine.applicableSections('hourly'), []);
 
   const settings = createDefaultSettings();
-  settings.periods.daily.sections.byWeek = true;
-  settings.periods.daily.sections.byMonth = true;
-  settings.periods.monthly.sections.byMonth = true;
-  settings.periods.quarterly.sections.byWeek = true;
-  settings.periods.yearly.sections.byWeek = true;
+  settings.periods.daily.sections.weekTable = true;
+  settings.periods.daily.sections.monthTable = true;
+  settings.periods.monthly.sections.monthTable = true;
+  settings.periods.quarterly.sections.weekTable = true;
+  settings.periods.yearly.sections.weekTable = true;
 
   const files = {
     [PERIOD_NOTES.daily]: '',
@@ -365,8 +365,8 @@ test('a shaped settings file survives a reload byte for byte', () => {
   shaped.showZeroRows = true;
   shaped.insertion = 'end';
   shaped.periods.daily.enabled = false;
-  shaped.periods.monthly.sections.byWeek = false;
-  shaped.periods.yearly.sections.byMonth = false;
+  shaped.periods.monthly.sections.weekTable = false;
+  shaped.periods.yearly.sections.monthTable = false;
 
   assert.deepEqual(mergeSettings(JSON.parse(JSON.stringify(shaped))), shaped);
 });
@@ -376,7 +376,7 @@ test('partial and legacy settings files merge over the defaults', () => {
   const merged = mergeSettings({
     decimals: 1,
     periods: {
-      weekly: { sections: { byProject: false } },
+      weekly: { sections: { projectTable: false } },
       monthly: { enabled: true, folder: 'Months' },
     },
   });
@@ -389,18 +389,18 @@ test('partial and legacy settings files merge over the defaults', () => {
   assert.equal(merged.periods.weekly.enabled, true);
   assert.deepEqual(merged.periods.weekly.sections, {
     total: true,
-    daysWorked: true,
+    trackedDays: true,
     average: false,
     weekendShare: false,
     focusSessions: false,
     tasksDone: false,
     tasksCreated: false,
     change: false,
-    byProject: false,
-    shareShift: false,
-    byWeek: false,
-    byMonth: false,
-    byWeekday: false,
+    projectTable: false,
+    shareChange: false,
+    weekTable: false,
+    monthTable: false,
+    weekdayTable: false,
   });
   assert.equal(merged.periods.monthly.enabled, true);
   assert.equal(merged.periods.monthly.folder, 'Months');

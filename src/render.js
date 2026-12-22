@@ -361,28 +361,26 @@ function periodTotals(days, periodDays) {
   return { totalMs, trackedDays, projects, trackedByDay };
 }
 
-// `daysWorked` is the tracked-days section: the stored settings key is kept
-// for compatibility with saved settings and never shown (see GLOSSARY.md).
 // A section belongs to exactly one period shape. The settings tab hides
 // inapplicable switches, and this table makes the same promise even when a
-// settings file is edited by hand: a daily note never grows a by-week table.
+// settings file is edited by hand: a daily note never grows a week table.
 const APPLICABLE_SECTIONS = {
-  daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject'],
+  daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable'],
   weekly: [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'byProject', 'shareShift',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
+    'projectTable', 'shareChange',
   ],
   monthly: [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'byProject', 'shareShift', 'byWeek', 'byWeekday',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
+    'projectTable', 'shareChange', 'weekTable', 'weekdayTable',
   ],
   quarterly: [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'byProject', 'shareShift', 'byMonth', 'byWeekday',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
+    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
   ],
   yearly: [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated',
-    'byProject', 'shareShift', 'byMonth', 'byWeekday',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated',
+    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
   ],
 };
 
@@ -533,18 +531,18 @@ function periodChange({ period, days, windows, periodDays, moment, now }) {
 }
 
 /**
- * Each project's share shift against the previous period, keyed by title, or
+ * Each project's share change against the previous period, keyed by title, or
  * null when the column is left out: no honest matching windows (`windows`
  * null), or no tracked
  * hours in the displayed period or in the previous matching window. The
- * current share is the displayed one (the by-project table's Share, over the
+ * current share is the displayed one (the project table's Share, over the
  * period's `totals`); the previous share is taken over the previous matching
- * window. Both are rounded before subtracting, so a shift is always the
+ * window. Both are rounded before subtracting, so a share change is always the
  * difference of the share shown and the previous window's share. A project
  * absent from the previous window maps to null (`new`). Yearly periods are
  * included, unlike change.
  */
-function periodShareShift({ days, totals, windows }) {
+function periodShareChange({ days, totals, windows }) {
   if (!windows) return null;
   const previous = periodTotals(days, windows.previous);
   if (totals.totalMs <= 0 || previous.totalMs <= 0) return null;
@@ -552,7 +550,7 @@ function periodShareShift({ days, totals, windows }) {
   const previousMs = new Map(previous.projects.map((entry) => [entry.title, entry.ms]));
   const currentMs = new Map(totals.projects.map((entry) => [entry.title, entry.ms]));
   return {
-    shiftOf(title) {
+    changeOf(title) {
       if (!previousMs.has(title)) return null;
       return (
         sharePercent(currentMs.get(title) || 0, totals.totalMs) -
@@ -562,11 +560,11 @@ function periodShareShift({ days, totals, windows }) {
   };
 }
 
-/** A share shift cell: `+N pp`, `−N pp` (true minus sign), `±0 pp`, or `new`. */
-function formatShareShift(shift) {
-  if (shift === null) return 'new';
-  if (shift === 0) return '±0 pp';
-  return `${shift > 0 ? '+' : '\u2212'}${Math.abs(shift)} pp`;
+/** A share change cell: `+N pp`, `−N pp` (true minus sign), `±0 pp`, or `new`. */
+function formatShareChange(points) {
+  if (points === null) return 'new';
+  if (points === 0) return '±0 pp';
+  return `${points > 0 ? '+' : '\u2212'}${Math.abs(points)} pp`;
 }
 
 /** Rounds a magnitude half away from zero, so -12.5 and +12.5 both move outward. */
@@ -655,10 +653,10 @@ function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
 /** Short month names of the period, in order, omitting empty months unless zero rows are on. */
 function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   if (!moment || periodDays.length === 0) return [];
-  const byMonth = new Map();
+  const msByMonth = new Map();
   for (const [day, dayMs] of trackedByDay) {
     const month = day.slice(0, 7);
-    byMonth.set(month, (byMonth.get(month) || 0) + dayMs);
+    msByMonth.set(month, (msByMonth.get(month) || 0) + dayMs);
   }
 
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
@@ -667,7 +665,7 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   const rows = [];
 
   while (cursor.isSameOrBefore(last, 'month')) {
-    const monthMs = byMonth.get(formatMonthKey(cursor)) || 0;
+    const monthMs = msByMonth.get(formatMonthKey(cursor)) || 0;
     if (monthMs > 0 || showZeroRows) rows.push({ label: cursor.format('MMM'), ms: monthMs });
     cursor.add(1, 'month');
   }
@@ -682,23 +680,23 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
  */
 function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
   if (!moment || periodDays.length === 0) return [];
-  const byWeekday = new Map();
+  const msByWeekday = new Map();
   for (const [day, dayMs] of trackedByDay) {
     const weekday = weekdayOf(day);
-    byWeekday.set(weekday, (byWeekday.get(weekday) || 0) + dayMs);
+    msByWeekday.set(weekday, (msByWeekday.get(weekday) || 0) + dayMs);
   }
 
   const cursor = moment(periodDays[0], 'YYYY-MM-DD', true).startOf('week');
   const rows = [];
   for (let offset = 0; offset < 7; offset += 1) {
-    const weekdayMs = byWeekday.get(cursor.day()) || 0;
+    const weekdayMs = msByWeekday.get(cursor.day()) || 0;
     if (weekdayMs > 0 || showZeroRows) rows.push({ label: cursor.format('ddd'), ms: weekdayMs });
     cursor.add(1, 'day');
   }
   return rows;
 }
 
-/** A share of the period total, rounded to a whole percent, as in the by-project table. */
+/** A share of the period total, rounded to a whole percent, as in the project table. */
 function sharePercent(ms, totalMs) {
   return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
 }
@@ -730,11 +728,11 @@ function hoursTable(labelHeading, rows, settings, { totalMs = null, extra = [], 
   return lines.join(eol);
 }
 
-function projectTable(projects, totalMs, settings, shareShift, eol = '\n') {
+function projectTable(projects, totalMs, settings, shareChange, eol = '\n') {
   const rows = projects.map((entry) => ({ label: entry.title, ms: entry.ms }));
-  // A shift is never shown without the shares it compares.
-  const extra = shareShift
-    ? [{ heading: 'Δ share', cell: (row) => formatShareShift(shareShift.shiftOf(row.label)) }]
+  // A share change is never shown without the shares it compares.
+  const extra = shareChange
+    ? [{ heading: 'Δ share', cell: (row) => formatShareChange(shareChange.changeOf(row.label)) }]
     : [];
   return hoursTable('Project', rows, settings, { totalMs, extra, eol });
 }
@@ -745,7 +743,7 @@ function renderBody({
   totals,
   activity,
   change,
-  shareShift,
+  shareChange,
   weekendDays,
   periodDays,
   settings,
@@ -767,7 +765,7 @@ function renderBody({
   if (sectionEnabled(period, sections, 'total')) {
     primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
   }
-  if (sectionEnabled(period, sections, 'daysWorked')) {
+  if (sectionEnabled(period, sections, 'trackedDays')) {
     primary.push(`**Tracked days: ${totals.trackedDays} / ${elapsedDays(periodDays, now)}**`);
   }
   if (sectionEnabled(period, sections, 'average') && totals.trackedDays > 0) {
@@ -809,19 +807,19 @@ function renderBody({
   // Project, week and month tables describe tracked hours; a zero-hour period
   // rendered for its activity details has none to show.
   if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
-  if (sectionEnabled(period, sections, 'byProject') && totals.projects.length > 0) {
-    const shift = sectionEnabled(period, sections, 'shareShift') ? shareShift : null;
-    chunks.push(projectTable(totals.projects, totals.totalMs, settings, shift, eol));
+  if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
+    const projectShareChange = sectionEnabled(period, sections, 'shareChange') ? shareChange : null;
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
   }
-  if (sectionEnabled(period, sections, 'byWeek')) {
+  if (sectionEnabled(period, sections, 'weekTable')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(hoursTable('Week', rows, settings, { eol }));
   }
-  if (sectionEnabled(period, sections, 'byMonth')) {
+  if (sectionEnabled(period, sections, 'monthTable')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(hoursTable('Month', rows, settings, { eol }));
   }
-  if (sectionEnabled(period, sections, 'byWeekday')) {
+  if (sectionEnabled(period, sections, 'weekdayTable')) {
     const rows = weekdayRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) chunks.push(hoursTable('Weekday', rows, settings, { totalMs: totals.totalMs, eol }));
   }
@@ -889,7 +887,7 @@ function renderBlock(recognition, snapshot, settings, context) {
       moment,
       now,
     }),
-    shareShift: periodShareShift({ days, totals, windows }),
+    shareChange: periodShareChange({ days, totals, windows }),
     weekendDays,
     periodDays: recognition.days,
     settings,

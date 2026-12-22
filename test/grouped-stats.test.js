@@ -92,7 +92,7 @@ test('average is off by default and never offered on a daily note', async () => 
   assert.doesNotMatch(weekly.content, /Average:/);
 
   const settings = withAverage('daily');
-  settings.periods.daily.sections.daysWorked = true;
+  settings.periods.daily.sections.trackedDays = true;
   const daily = await render(NOTES.daily, { now: '2026-12-14T10:00:00+03:00', settings });
   assert.doesNotMatch(daily.content, /Average:|Tracked days:/);
   assert.match(daily.content, /^\*\*Total: 1\.00 h\*\*$/m);
@@ -141,16 +141,16 @@ test('average opts in strictly: a stored value other than true never enables it'
 test('legacy stored settings keep tracked days on and average off', async () => {
   const legacy = {
     periods: {
-      weekly: { enabled: true, sections: { total: true, daysWorked: true, byProject: true } },
-      monthly: { enabled: true, sections: { total: true, daysWorked: false, byProject: true } },
+      weekly: { enabled: true, sections: { total: true, trackedDays: true, projectTable: true } },
+      monthly: { enabled: true, sections: { total: true, trackedDays: false, projectTable: true } },
     },
   };
   const settings = mergeSettings(legacy);
   for (const period of ['daily', 'weekly', 'monthly', 'quarterly', 'yearly']) {
     assert.equal(settings.periods[period].sections.average, false, period);
   }
-  assert.equal(settings.periods.weekly.sections.daysWorked, true);
-  assert.equal(settings.periods.monthly.sections.daysWorked, false);
+  assert.equal(settings.periods.weekly.sections.trackedDays, true);
+  assert.equal(settings.periods.monthly.sections.trackedDays, false);
 
   const weekly = await render(NOTES.weekly, { now: '2026-12-14T10:00:00+03:00', settings });
   assert.match(weekly.content, /^\*\*Total: 3\.00 h\*\* - \*\*Tracked days: 2 \/ 2\*\*$/m);
@@ -161,7 +161,7 @@ test('legacy stored settings keep tracked days on and average off', async () => 
 test('defaults: tracked days on from weekly upwards, average off everywhere', () => {
   const settings = createDefaultSettings();
   for (const period of ['weekly', 'monthly', 'quarterly', 'yearly']) {
-    assert.equal(settings.periods[period].sections.daysWorked, true, period);
+    assert.equal(settings.periods[period].sections.trackedDays, true, period);
   }
   for (const period of ['daily', 'weekly', 'monthly', 'quarterly', 'yearly']) {
     assert.equal(settings.periods[period].sections.average, false, period);
@@ -170,9 +170,9 @@ test('defaults: tracked days on from weekly upwards, average off everywhere', ()
 
 test('average is offered from weekly upwards, after tracked days', () => {
   const engine = createEngine(createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) }).env);
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable']);
   for (const period of ['weekly', 'monthly', 'quarterly', 'yearly']) {
-    assert.deepEqual(engine.applicableSections(period).slice(0, 3), ['total', 'daysWorked', 'average'], period);
+    assert.deepEqual(engine.applicableSections(period).slice(0, 3), ['total', 'trackedDays', 'average'], period);
   }
 });
 

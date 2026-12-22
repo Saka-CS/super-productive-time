@@ -30,20 +30,18 @@ const PERIOD_LABELS = {
 function sectionDefaults() {
   return {
     total: true,
-    // Tracked days. `daysWorked` is a deliberate stored-key compatibility
-    // exception to the glossary: renaming it would orphan saved settings.
-    daysWorked: false,
+    trackedDays: false,
     average: false,
     weekendShare: false,
     focusSessions: false,
     tasksDone: false,
     tasksCreated: false,
     change: false,
-    byProject: true,
-    shareShift: false,
-    byWeek: false,
-    byMonth: false,
-    byWeekday: false,
+    projectTable: true,
+    shareChange: false,
+    weekTable: false,
+    monthTable: false,
+    weekdayTable: false,
   };
 }
 
@@ -93,23 +91,23 @@ function createDefaultSettings() {
     periods: {
       daily: periodDefaults('daily', {
         enabled: true,
-        sections: { total: true, byProject: true },
+        sections: { total: true, projectTable: true },
       }),
       weekly: periodDefaults('weekly', {
         enabled: true,
-        sections: { total: true, daysWorked: true, byProject: true },
+        sections: { total: true, trackedDays: true, projectTable: true },
       }),
       monthly: periodDefaults('monthly', {
         enabled: false,
-        sections: { total: true, daysWorked: true, byProject: true, byWeek: true },
+        sections: { total: true, trackedDays: true, projectTable: true, weekTable: true },
       }),
       quarterly: periodDefaults('quarterly', {
         enabled: false,
-        sections: { total: true, daysWorked: true, byProject: true, byMonth: true },
+        sections: { total: true, trackedDays: true, projectTable: true, monthTable: true },
       }),
       yearly: periodDefaults('yearly', {
         enabled: false,
-        sections: { total: true, daysWorked: true, byProject: true, byMonth: true },
+        sections: { total: true, trackedDays: true, projectTable: true, monthTable: true },
       }),
     },
   };
