@@ -220,7 +220,7 @@ async function computePlan(env, { write, calendar = null }) {
       if (!usable) {
         row.reason = status.reason;
 
-        // The same catalog prose the settings panel uses, so a disabled row
+        // The same catalog prose the settings tab uses, so a disabled row
         // here and a status row there can never describe the cause differently.
         row.reasonText = causeHint(describeReason(row.reason, { period }));
         plan.rows.push(row);
@@ -1216,7 +1216,7 @@ const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
 
 /**
- * The short cause names used by backup discovery and the settings panel. The
+ * The short cause names used by backup discovery and setup health. The
  * no-backups-found row is deliberately short because both surfaces wrap it in
  * their own sentence ("no Super Productivity backups were found (...)" and
  * "Backups: not found (...)").
@@ -1946,7 +1946,7 @@ function manualBackupsDir(env) {
 /**
  * The directory a build/render should read, honouring a manual setting before
  * detection. A manual directory is used even when detection would find
- * something else, but it is still validated here so the status panel can
+ * something else, but it is still validated here so setup health can
  * explain an unreadable or empty choice instead of silently replacing it.
  */
 async function backupsStatus(env) {
@@ -3382,7 +3382,7 @@ function titleFormatDiagnostics(candidates) {
  * One period's public status row: {period, usable, reason, reasonText}.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
- * cause followed by its fix; the settings panel prefixes the period label.
+ * cause followed by its fix; setup health prefixes the period label.
  */
 function statusRow(entry) {
   const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
@@ -5487,8 +5487,8 @@ module.exports = {
 __define("setup-health-view.js", function (module, exports, __require) {
 'use strict';
 
-// The setup health card (#69): the DOM half of `engine.setupHealth()`, drawn
-// first on the settings tab's General page as the lab's refined health card.
+// Setup health (#69): the DOM half of `engine.setupHealth()`, drawn first on
+// the settings tab's General page.
 // One headline with its icon, the snapshot's age and a Rebuild snapshot icon,
 // then the backups, snapshot and notes facts, then every problem with the
 // button that fixes it. Its look lives in styles.css (ADR-0003).
@@ -6554,7 +6554,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
   /**
    * The load-time rebuild. Having no backups is normal and stays quiet; only
-   * a failure the person can act on is reported, and the status panel always
+   * a failure the person can act on is reported, and setup health always
    * reflects whatever happened.
    */
   async rebuildSnapshotOnLoad() {
@@ -6866,7 +6866,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     await this.refreshSetupHealth();
   }
 
-  /** General: the setup health card, then the Backups and Weeks cards. */
+  /** General: setup health, then the Backups and Weeks cards. */
   renderGeneral(body) {
     this.healthEl = body.createDiv({ cls: 'spt-health-host' });
     this.renderBackups(body);
@@ -6990,7 +6990,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     });
   }
 
-  /** Display: the Hours block and Numbers cards, as in the lab. */
+  /** Display: the Hours block card (heading, level, insertion point) and the Numbers card (decimals, share column, zero rows). */
   renderDisplay(body) {
     const settings = this.plugin.settings;
 

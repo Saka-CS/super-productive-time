@@ -1,7 +1,7 @@
 'use strict';
 
-// The setup health card (#69): the DOM half of `engine.setupHealth()`, drawn
-// first on the settings tab's General page as the lab's refined health card.
+// Setup health (#69): the DOM half of `engine.setupHealth()`, drawn first on
+// the settings tab's General page.
 // One headline with its icon, the snapshot's age and a Rebuild snapshot icon,
 // then the backups, snapshot and notes facts, then every problem with the
 // button that fixes it. Its look lives in styles.css (ADR-0003).

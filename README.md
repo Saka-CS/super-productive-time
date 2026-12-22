@@ -46,7 +46,7 @@ for its settings tab.
 2. In Obsidian, open **Settings → Community plugins** (turn off Restricted mode if it
    is on) and enable **Super Productive Time**.
 
-3. Open the plugin's settings once to check the status panel, described below.
+3. Open the plugin's settings once to check setup health, described below.
 
 Installing the plugin changes no files. Nothing is written until you create a periodic
 note, refresh one, or run a backfill.
@@ -67,9 +67,10 @@ note, refresh one, or run a backfill.
    A change takes effect on the next operation, with no reload.
 2. On the **General** page, under **Weeks**, set **First day of the week** (Monday by default). Weekly note
    titles, the days a weekly note covers and the weekday table's order all follow it.
-3. Check the **Periods** list in the status panel on **General**: each period reads `set up`, or
-   names what is missing, e.g. `Daily: not set up — no Daily folder is set. Set the
-   Daily folder in Super Productive Time settings.`
+3. Check setup health at the top of **General**: its Notes line has a chip per period
+   reading Set up, No folder, Off or Check format, and each problem names what is missing
+   with a button that fixes it, e.g. `Daily notes are on but have no folder, so none is
+   written.` with **Set folder**.
 4. Optionally point this plugin at a specific Super Productivity backups directory in
    **Backups directory**, or press **Detect** and let it find one. Leaving the field
    empty means "detect automatically".
@@ -145,12 +146,17 @@ The settings tab has three pages, picked with the tabs at its top: **General**,
 
 ### General
 
-- **Status** — a read-only panel showing the snapshot path, its age (or why it is not
-  available), `Tracked days: <N>` followed by `Activity days: <N>` (days with tracked
-  hours, focus sessions or tasks done; a snapshot without activity data falls back to
-  the tracked-day count), the backups directory in use and whether it was set manually
-  or detected, and a **Periods** list naming each of the five periods as
-  set up or explaining the cause and the setting that fixes it.
+- **Setup health** — whether the plugin can do its job, read-only and drawn first. A
+  headline (`Everything is set up`, `1 thing needs attention`, `Nothing is being
+  written`) with the snapshot's age (`Snapshot built 12 minutes ago`) and a Rebuild
+  snapshot button on desktop; then the **Backups** line (the directory in use and
+  whether it was set manually or detected), the **Snapshot** line (`<N> tracked days ·
+  <M> activity days`, activity days being days with tracked hours, focus sessions or
+  tasks done; a snapshot without activity data falls back to the tracked-day count) and
+  the **Notes** line, one chip per period (Set up, No folder, Off, Check format) that
+  opens that period's control on Notes. Each problem follows with the button that fixes
+  it: **Detect**, **Rebuild**, **Set folder**, **Set format** or **Turn one on**. The
+  General tab shows the number of problems.
 
 **Backups**
 
@@ -375,7 +381,7 @@ skipped 2 notes with no tracked hours or enabled details.`
 The snapshot is a separate `snapshot.json` in the folder the running plugin was loaded
 from, so it follows each device's config folder: usually
 `.obsidian/plugins/super-productive-time/snapshot.json`, or `.obsidian-mobile/plugins/...` on a device
-that uses another config folder. The status panel shows the resolved path. It is never
+that uses another config folder. It is never
 stored in the plugin's `data.json`, so saving settings on a phone can never carry an old
 snapshot back to the desktop.
 
@@ -468,11 +474,10 @@ The plugin is enabled on mobile and behaves conservatively:
   notes as skipped, not failed.
 - A note that already contains markers is never rewritten when it is created — this is
   what stops a stale phone from overwriting fresher numbers that arrived by sync.
-- The settings status panel explains the recovery path: refresh a periodic note on
-  desktop to create or rebuild the snapshot, and on mobile turn on plugin-folder sync
-  for this device (see [Sync](#sync)) and wait for sync. Its backups row says `Backups:
-  not available on this device; rendering uses the snapshot that sync delivers to the
-  plugin's folder.`
+- Setup health explains the recovery path: without a snapshot it says `There is no
+  snapshot yet, so no note gets an hours block. It arrives through plugin-folder sync.`
+  (see [Sync](#sync)), and its Backups line reads `Not used on this device · The snapshot
+  arrives through plugin-folder sync`.
 - **Detect** is hidden, since detection needs a filesystem.
 
 ## Sync
@@ -521,10 +526,10 @@ A note is a periodic note only when it sits in the folder this plugin's settings
 its period and its title parses as that period's filename format. When that check
 fails, the plugin matches the note's basename against every period's configured
 format. Exactly one matching period kind lets it name the setting to fix; zero or
-several matching kinds fall back to the generic guidance rather than guessing. The
-settings status panel and backfill dialog use the same cause and fix; a period row
-reads e.g. `Daily: not set up — no Daily folder is set. Set the Daily folder in Super
-Productive Time settings.`
+several matching kinds fall back to the generic guidance rather than guessing. Setup
+health, the Notes page's period rows and the backfill dialog use the same cause and
+fix: e.g. a Notes row reads `Set a folder, or no note is written.` and setup health
+`Daily notes are on but have no folder, so none is written.`
 
 - **The period's folder is missing.** The triggering case reads `Super Productive Time:
   this note isn't a periodic note: no Daily folder is set. Set the Daily folder in
@@ -596,14 +601,16 @@ waits for sync. A failure here is reported but never deletes a snapshot that alr
 - **A refresh has no snapshot.** `Super Productive Time: no hours snapshot is
   available; the note was left unchanged. Refresh on desktop after choosing your Super
   Productivity backup folder, or wait for sync on mobile.`
-- **The backups directory is invalid or unreadable.** The status panel keeps the cause
-  and says `Use Detect or correct the backup folder in Super Productive Time settings.`
-  When no backups are found at all it says `Use Detect or enter the backup folder in
-  Super Productive Time settings.`
-- **The snapshot is missing or unreadable.** The status panel says `Refresh a periodic
-  note on desktop to create a snapshot; on mobile, turn on plugin-folder sync for this
-  device.` or `Refresh a periodic note on desktop to rebuild it; on mobile, turn on
-  plugin-folder sync for this device and wait for sync.` The next desktop render
+- **The backups directory is invalid or unreadable.** Setup health keeps the cause, e.g.
+  `The backups folder /srv/sp-backups could not be used (the configured backups
+  directory does not exist), so the snapshot (12 minutes old) is not refreshed.`, with
+  **Detect**. When no backups are found at all it says `No Super Productivity backups
+  were found in the known locations, so no snapshot can be built.`
+- **The snapshot is missing or unreadable.** On desktop with backups, setup health says
+  `There is no snapshot yet. Rebuild it now, or it is built when a note is refreshed.`
+  (or `The snapshot file could not be read. …`) with **Rebuild**; on mobile, `There is no
+  snapshot yet, so no note gets an hours block. It arrives through plugin-folder sync.`
+  The next desktop render
   rebuilds from the newest readable backup; a corrupt newest backup falls back to the
   one before it. A phone that never has a snapshot is almost always a sync setting;
   see [Sync](#sync).

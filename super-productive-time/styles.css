@@ -247,7 +247,7 @@
   color: var(--interactive-accent);
 }
 
-/* Cards on a page keep the space the lab gave them. */
+/* Cards on a page keep a gap between them. */
 .spt-settings .spt-page-body > * + .setting-group {
   margin-top: var(--size-4-6);
 }
@@ -277,9 +277,9 @@
 }
 
 /*
- * The setup health card (#69), the lab's refined health card: a headline with
- * its icon and the snapshot's age, the backups, snapshot and notes facts, then
- * each problem with the button that fixes it.
+ * Setup health (#69): a headline with its icon and the snapshot's age, the
+ * backups, snapshot and notes facts, then each problem with the button that
+ * fixes it.
  */
 .spt-settings .spt-health {
   padding: var(--size-4-4);
@@ -618,7 +618,7 @@
 /*
  * The note preview card (#71): the period switch in the card's header, the
  * data switch above the note, then the note's path, title and hours block
- * (with an accent bar), as the lab's "card under the grid".
+ * (with an accent bar).
  */
 .spt-settings .spt-preview-card .setting-item-heading {
   display: flex;

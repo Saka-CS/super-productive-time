@@ -130,7 +130,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
   /**
    * The load-time rebuild. Having no backups is normal and stays quiet; only
-   * a failure the person can act on is reported, and the status panel always
+   * a failure the person can act on is reported, and setup health always
    * reflects whatever happened.
    */
   async rebuildSnapshotOnLoad() {
@@ -442,7 +442,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     await this.refreshSetupHealth();
   }
 
-  /** General: the setup health card, then the Backups and Weeks cards. */
+  /** General: setup health, then the Backups and Weeks cards. */
   renderGeneral(body) {
     this.healthEl = body.createDiv({ cls: 'spt-health-host' });
     this.renderBackups(body);
@@ -566,7 +566,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     });
   }
 
-  /** Display: the Hours block and Numbers cards, as in the lab. */
+  /** Display: the Hours block card (heading, level, insertion point) and the Numbers card (decimals, share column, zero rows). */
   renderDisplay(body) {
     const settings = this.plugin.settings;
 

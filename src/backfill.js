@@ -192,7 +192,7 @@ async function computePlan(env, { write, calendar = null }) {
       if (!usable) {
         row.reason = status.reason;
 
-        // The same catalog prose the settings panel uses, so a disabled row
+        // The same catalog prose the settings tab uses, so a disabled row
         // here and a status row there can never describe the cause differently.
         row.reasonText = causeHint(describeReason(row.reason, { period }));
         plan.rows.push(row);

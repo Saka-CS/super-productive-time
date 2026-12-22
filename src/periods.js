@@ -204,7 +204,7 @@ function titleFormatDiagnostics(candidates) {
  * One period's public status row: {period, usable, reason, reasonText}.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
- * cause followed by its fix; the settings panel prefixes the period label.
+ * cause followed by its fix; setup health prefixes the period label.
  */
 function statusRow(entry) {
   const row = { period: entry.period, usable: entry.usable, reason: entry.reason };

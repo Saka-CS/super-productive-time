@@ -33,7 +33,7 @@ const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
 
 /**
- * The short cause names used by backup discovery and the settings panel. The
+ * The short cause names used by backup discovery and setup health. The
  * no-backups-found row is deliberately short because both surfaces wrap it in
  * their own sentence ("no Super Productivity backups were found (...)" and
  * "Backups: not found (...)").

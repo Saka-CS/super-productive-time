@@ -109,7 +109,7 @@ a real subset.
 The settings tab is three pages, **General**, **Notes** and **Display**, picked with page tabs:
 each tab is a `type="button"` with `role="tab"`, an icon and its label, inside one `role="tablist"`.
 Opening Settings always shows General (only its tab is selected and in the Tab order). General
-holds the setup health card, then a **Backups** card (Backups directory, with Detect on desktop) and a
+holds setup health, then a **Backups** card (Backups directory, with Detect on desktop) and a
 **Weeks** card (First day of the week, Weekend). Notes holds a **Where notes live** card with one
 row per period, `Daily notes` … `Yearly notes`, then the sections grid (scenario R). Display holds an **Hours block** card (Heading text, Heading level,
 Insertion point) and a **Numbers** card (Decimal places, Show share column, Show zero-value rows)
@@ -125,7 +125,7 @@ Each period row in **Where notes live** has its switch and, only while the perio
 box and a filename format box. Its line says `Off`, `Set a folder, or no note is written.` (the
 line and the folder box warn), or `Today's note: <folder>/<name>.md`. Typing in a folder or format
 box saves at once and updates only that row's line and warnings: the row is the same object
-before and after, focus stays in the box, and the General page's status then reflects the new
+before and after, focus stays in the box, and setup health on General then reflects the new
 folder. Turning a period off removes its boxes and its grid column; turning it on adds both back
 and keeps the folder; with every period off there is no grid. The **What each note shows** grid
 has sections as rows and the periods that are on as columns, with no checkbox where a period
@@ -235,7 +235,7 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   and say how to repair them; unclosed frontmatter says to close it with `---`; the desktop
   no-readable-backup and no-snapshot cases name the backup folder, Detect, desktop refresh and mobile
   sync.
-- **Setup health (J)** — the card on General shows one headline (`2 things need attention`,
+- **Setup health (J)** — setup health on General shows one headline (`2 things need attention`,
   `1 thing needs attention`, `Everything is set up`, `Nothing is being written`), the backups line
   (`<folder> · Detected automatically`), the snapshot line (`2 tracked days · 3 activity days`) and
   one chip per period (Set up, No folder, Off, Check format), a Check format chip opening Notes on
@@ -243,10 +243,10 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   Each problem carries its action: **Set folder** opens Notes with that period's folder box
   focused, **Set format** names the cause, **Rebuild** writes the snapshot and says so,
   **Detect** fills the Backups field, **Turn one on** opens Notes on the Daily switch. A saved
-  setting refreshes the card; setting a folder in the tab updates it and the next refresh writes
+  setting refreshes setup health; setting a folder in the tab updates it and the next refresh writes
   the block, with no reload. Missing and unreadable snapshots, invalid and unreadable backups
   directories and no backups found each get their own line; an unavailable setup health uses the
-  standard retry sentence; the card never exposes a raw reason code. On mobile the backups line
+  standard retry sentence; setup health never exposes a raw reason code. On mobile the backups line
   says the snapshot arrives through plugin-folder sync and neither Rebuild nor Detect is shown.
   The headline, kinds, problems and action ids are unit-tested through `createEngine`
   (`test/setup-health.test.js`).
@@ -463,8 +463,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 14. **Settings pages (#68).** Open Settings on the plugin's tab: it shows **General**, with the
     page tabs General, Notes and Display (icon + label, accent underline on the current page).
     Click each tab and confirm its page: General has setup health, a Backups card and a Weeks card;
-    Notes has one card per period; Display has the Hours block and Numbers cards, matching the lab
-    (`~/sdl-restore/lab-without-fake-state`). Scroll a long page: the tab bar stays at the top.
+    Notes has one card per period; Display has the Hours block card (Heading text,
+    Heading level, Insertion point) and the Numbers card (Decimal places, Show share column, Show
+    zero-value rows). Scroll a long page: the tab bar stays at the top.
     Click a tab and use ArrowRight, ArrowLeft, Home and End: the page follows and focus stays on
     the selected tab. Type into a folder box, redraw the tab (`app.setting.activeTab.display()`)
     and keep typing: the text lands in the same box; the same for a toggle and Space. Switch to
@@ -492,15 +493,14 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     ticking Weekly Tasks done revealed its Tasks created box, and the grid scrolled inside a
     420 px card (476 px of table in 396 px).*
 16. **Setup health (#69).** Open Settings on the plugin's tab: General starts with the setup
-    health card (matching the lab's refined health card): a headline with its icon, the snapshot's
-    age, a Rebuild snapshot icon, the Backups, Snapshot and Notes lines, then each problem with its
+    health: a headline with its icon, the snapshot's age, a Rebuild snapshot icon, the Backups, Snapshot and Notes lines, then each problem with its
     button; General's tab shows the problem count. Walk through: healthy (`Everything is set up`,
     no problems, no count); a period on without a folder (`1 thing needs attention`; **Set folder**
     opens Notes with that period's folder box focused and scrolled into view; typing a folder clears
     the count while focus stays in the box); a bogus Backups directory with no snapshot (`Nothing is
     being written`, two red problems, only the backups one with a button (**Detect**), since a
     rebuild needs backups; **Detect** fills the Backups field and leaves `There is no
-    snapshot yet…` with **Rebuild**; **Rebuild** writes the snapshot and the card turns to
+    snapshot yet…` with **Rebuild**; **Rebuild** writes the snapshot and setup health turns to
     `Everything is set up`); the header Rebuild icon rewrites the snapshot; every period off
     (`No period is turned on…`; **Turn one on** opens Notes with Daily's switch focused, and Space
     turns it on). Repeat in a light and a dark theme. On mobile Rebuild and Detect are not shown. —
@@ -509,8 +509,8 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     (`/tmp/opencode/review-vault`, Obsidian 1.15.1, Hyprland) with real mouse clicks and uinput
     keys, in Moonstone (light) and Obsidian (dark): all of the above passed except mobile, which
     was not run on hardware.*
-17. **Note preview card (#71).** On the **Notes** page, under the grid, the Preview card matches
-    the lab's card under the grid: the period switch in the card header (only periods that are on),
+17. **Note preview card (#71).** On the **Notes** page, under the grid, the Preview card shows
+    the period switch in the card header (only periods that are on),
     the data switch with Example pressed, the note's path and title, and its block rendered as
     Markdown with an accent bar; the grid column of the shown period is tinted. Click another
     period: the switch's highlight slides to it and the new note slides in from that side. Click
