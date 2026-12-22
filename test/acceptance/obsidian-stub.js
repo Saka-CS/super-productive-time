@@ -138,6 +138,28 @@ class El {
     this.parent = null;
   }
 
+  scrollIntoView() {}
+
+  /** Only the `[name="value"]` attribute selectors the plugin asks for. */
+  querySelector(selector) {
+    const match = /^\[([\w-]+)="([^"]*)"\]$/.exec(selector);
+    if (!match) throw new Error(`the stub cannot query ${selector}`);
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (child.getAttribute(match[1]) === match[2]) return child;
+        const found = walk(child);
+        if (found) return found;
+      }
+      // A setting row hangs off its container's settings, not its children.
+      for (const setting of node.settings || []) {
+        const found = walk(setting.settingEl);
+        if (found) return found;
+      }
+      return null;
+    };
+    return walk(this);
+  }
+
   /** Test-only: every descendant (depth first) matching `predicate`. */
   findAll(predicate) {
     const found = [];

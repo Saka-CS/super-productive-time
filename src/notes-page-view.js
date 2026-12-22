@@ -96,6 +96,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
             });
           if (text.inputEl) {
             text.inputEl.addClass('spt-period-format');
+            text.inputEl.setAttr('data-spt-format', period);
             text.inputEl.setAttr('aria-label', `${PERIOD_SHORT[period]} filename format`);
           }
         });
