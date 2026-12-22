@@ -3353,11 +3353,6 @@ function singleInferredPeriod(env, calendar, path) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-/** Diagnosis for a note whose period is not ready, from its inferred entry. */
-function noUsablePeriodDiagnostics(match) {
-  return { period: match.period, format: match.format || null, reason: match.reason };
-}
-
 /** Diagnosis for a note inside exactly one period's folder but with a wrong title. */
 function titleFormatDiagnostics(candidates) {
   if (candidates.length !== 1) return null;
@@ -3436,16 +3431,24 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  // A title that names one unready period is reported as that period's problem,
-  // wherever the note sits and whatever else is working.
+  // A title that names one period that is not usable is reported as that
+  // period's problem, wherever the note sits and whatever else is usable.
   const inferred = singleInferredPeriod(env, calendar, normalized);
-  const unready = inferred && !inferred.usable ? inferred : null;
+  const notUsable = inferred && !inferred.usable ? inferred : null;
   const usable = usablePeriods(calendar);
-  if (unready || usable.length === 0) {
+  if (notUsable || usable.length === 0) {
     return {
       recognized: false,
       reason: 'no-usable-period',
-      ...(unready ? { diagnostics: noUsablePeriodDiagnostics(unready) } : {}),
+      ...(notUsable
+        ? {
+            diagnostics: {
+              period: notUsable.period,
+              format: notUsable.format || null,
+              reason: notUsable.reason,
+            },
+          }
+        : {}),
     };
   }
 

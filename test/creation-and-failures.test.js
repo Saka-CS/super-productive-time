@@ -360,10 +360,10 @@ test('a basename matching several period kinds falls back to the generic message
   );
 });
 
-test('a switched-off period is named even while other periods are working', async () => {
+test('a switched-off period is named even while other periods are usable', async () => {
   const calendar = fivePeriodConfig();
   calendar.daily.enabled = false;
-  // Outside every working folder, and inside one shared with a working period.
+  // Outside every usable folder, and inside a usable period's folder.
   for (const path of [DAILY_NOTE, `${WEEKLY_NOTE.slice(0, WEEKLY_NOTE.lastIndexOf('/'))}/2026-12-14.md`]) {
     const { env, writes } = createEnv({ now: NOW, calendar, files: { [path]: 'A day.\n' } });
 
@@ -380,7 +380,7 @@ test('a switched-off period is named even while other periods are working', asyn
   }
 });
 
-test('a missing folder is named even while other periods are working', async () => {
+test('a missing folder is named even while other periods are usable', async () => {
   const calendar = fivePeriodConfig();
   calendar.daily.folder = '';
   const { env, writes } = createEnv({ now: NOW, calendar, files: { [DAILY_NOTE]: 'A day.\n' } });

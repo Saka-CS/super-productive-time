@@ -77,6 +77,17 @@ test('notes outside every period folder or with unparseable titles are not perio
   }
 });
 
+test('another usable period\'s title inside a period folder is a title mismatch', () => {
+  const { env } = createEnv({ calendar: fivePeriodConfig() });
+
+  const result = createEngine(env).recognizeNote(
+    '99 - Meta/01 - Periodic Notes/Weekly/2026-12-13.md',
+  );
+
+  assert.equal(result.reason, 'title-does-not-match-format');
+  assert.equal(result.diagnostics.period, 'weekly');
+});
+
 test('a weekly format mixing week and month tokens is read by its week tokens', () => {
   const calendar = weeklyOnlyConfig();
   calendar.weekly.format = 'YYYY-MM-[W]ww';
