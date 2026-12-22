@@ -1638,6 +1638,19 @@ async function scenarioJ(runRoot) {
     assert.equal(El.activeElement.getAttribute('data-spt-folder'), 'weekly');
   });
 
+  await check('a Check format chip lands on Notes with that period\'s format box focused', async () => {
+    await openSettings(tab, 'general');
+    await panelText(tab);
+    El.activeElement = null;
+    const chip = tab.containerEl.findAll(
+      (el) => el.hasClass('spt-health-chip') && el.getAttribute('aria-label') === 'Yearly notes: Check format. Edit.',
+    )[0];
+    await chip.dispatch('click');
+    assert.equal(currentPage(tab), 'notes');
+    assert.ok(El.activeElement, 'a control has focus');
+    assert.equal(El.activeElement.getAttribute('data-spt-format'), 'yearly');
+  });
+
   await check('setting a folder in the tab applies to the next operation without reload', async () => {
     const weeklyPath = `${FOLDER.weekly}/2026-W51.md`;
     ctx.write(weeklyPath, '# Week 51\n');

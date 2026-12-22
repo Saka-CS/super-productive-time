@@ -30,11 +30,11 @@ function icon(el, name, setIcon, cls) {
   return span;
 }
 
-/** Where a period's chip takes you: its folder box, or its switch while it is off. */
+/** Where a period's chip takes you: its switch while off, its format box when that cannot name a note, else its folder box. */
+const CHIP_ACTIONS = { off: 'turn-on', 'bad-format': 'set-format' };
+
 function chipAction(entry) {
-  return entry.state === 'off'
-    ? { id: 'turn-on', period: entry.period }
-    : { id: 'set-folder', period: entry.period };
+  return { id: CHIP_ACTIONS[entry.state] || 'set-folder', period: entry.period };
 }
 
 /**

@@ -237,7 +237,8 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
 - **Setup health (J)** — the card on General shows one headline (`2 things need attention`,
   `1 thing needs attention`, `Everything is set up`, `Nothing is being written`), the backups line
   (`<folder> · Detected automatically`), the snapshot line (`2 tracked days · 3 activity days`) and
-  one chip per period (Set up, No folder, Off, Check format); General's tab shows the problem count.
+  one chip per period (Set up, No folder, Off, Check format), a Check format chip opening Notes on
+  that period's format box; General's tab shows the problem count.
   Each problem carries its action: **Set folder** opens Notes with that period's folder box
   focused, **Set format** names the cause, **Rebuild** writes the snapshot and says so,
   **Detect** fills the Backups field, **Turn one on** opens Notes on the Daily switch. A saved
