@@ -228,7 +228,7 @@ async function computePlan(env, { write, calendar = null }) {
           note.state = 'skip';
           note.reason = 'already-has-markers';
           row.skip += 1;
-        } else if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+        } else if (markers.refused) {
           note.state = 'skip';
           note.reason = markers.reason;
           row.skip += 1;
@@ -394,7 +394,7 @@ async function executeBackfill(env, selection) {
           // that arrived (most likely by sync) is kept, and a note that
           // vanished is not recreated: whatever was not written is skipped,
           // never modified and never failed.
-          const written = await hoursBlock.write(env.vault, note.path, {
+          const writeResult = await hoursBlock.write(env.vault, note.path, {
             insertion,
             existing: 'keep',
             render: (eol) =>
@@ -404,7 +404,7 @@ async function executeBackfill(env, selection) {
                 eol,
               }),
           });
-          if (written.status !== 'written') {
+          if (writeResult.status !== 'written') {
             periodResult.skipped += 1;
             result.skipped += 1;
             continue;

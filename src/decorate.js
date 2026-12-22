@@ -123,7 +123,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
 
     // Ambiguity and malformed markers are fail-closed for every single-note
     // operation: no pair is guessed at, no duplicate is deleted.
-    if (markers.state === 'ambiguous' || markers.state === 'malformed') {
+    if (markers.refused) {
       outcome.reason = markers.reason;
       outcome.notice = markerNotice(markers);
       return outcome;

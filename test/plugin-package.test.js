@@ -181,8 +181,8 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
   assert.doesNotMatch(discoverySource, /process\.(platform|env)|os\.homedir\s*\(/);
 });
 
-test('render, decorate and snapshot never reference a filesystem module', () => {
-  for (const name of ['render.js', 'decorate.js', 'snapshot.js']) {
+test('render, hours-block, decorate and snapshot never reference a filesystem module', () => {
+  for (const name of ['render.js', 'hours-block.js', 'decorate.js', 'snapshot.js']) {
     const source = read(name);
     assert.doesNotMatch(source, /['"](?:node:)?(?:fs|path|os|child_process)['"]/, name);
     assert.doesNotMatch(source, /window\.require/, name);

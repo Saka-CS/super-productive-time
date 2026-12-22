@@ -181,6 +181,29 @@ test('a note that becomes already current during the write is reported unchanged
   assert.deepEqual(harness.writesTo(WEEKLY_NOTE), []);
 });
 
+test('a current note that goes stale while the snapshot is prepared is refreshed', async () => {
+  const harness = makeEnv(`${BLOCK}\n`);
+  const { snapshotFile } = harness.env;
+  const readSnapshot = snapshotFile.read;
+  let arrivals = 0;
+  snapshotFile.read = async () => {
+    if (arrivals === 0) harness.store.set(WEEKLY_NOTE, SYNCED);
+    arrivals += 1;
+    return readSnapshot();
+  };
+
+  const outcome = await harness.engine.refreshNote(WEEKLY_NOTE);
+
+  assert.ok(arrivals > 0, 'the note changed while the snapshot was prepared');
+  assert.equal(outcome.status, 'written');
+  assert.equal(outcome.changed, true);
+  assert.equal(
+    harness.readFile(WEEKLY_NOTE),
+    ['# Synced', '', BLOCK_CRLF, 'Tail.', ''].join('\r\n'),
+  );
+  assert.equal(harness.writesTo(WEEKLY_NOTE).length, 1);
+});
+
 test('a note that vanishes during the write is skipped as not found', async () => {
   const harness = makeEnv('# Week 51\n');
   harness.beforeProcess((path, store) => {

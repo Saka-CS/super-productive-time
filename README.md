@@ -463,7 +463,8 @@ The backfill writes history. It never does so silently:
   applied.
 - Existing notes **without** a block are modified by inserting the block at the
   configured insertion point; their bytes outside the block are untouched.
-- Notes **with** a block are skipped, so running the backfill twice is harmless.
+- Notes **with** a block are skipped, so running the backfill twice is harmless. That
+  includes a block that arrives, for example by sync, while the backfill runs.
 - Notes with **ambiguous or malformed** markers are also skipped and counted, so
   the summary never claims a note it could not safely change.
 - A note that exists but cannot be read is skipped rather than recreated, and a
@@ -694,9 +695,11 @@ XDG and snap paths have been exercised on a real machine.
   Notice names the first ignored line when it matters.
 - Duplicate or incomplete markers are refused: nothing is written, no pair is chosen
   and no duplicate is deleted. The Notice names the conflicting line.
-- Existing-note writes go through Obsidian's atomic process operation. A note that
-  changes during a refresh is not overwritten; the refresh is skipped and reported as
-  changed during the write.
+- Existing-note writes go through Obsidian's atomic process operation. If a note
+  changes during a refresh, the block is placed into its latest text, so edits outside
+  the block are kept. The refresh is refused, and reported as changed during the write,
+  only when the change left the markers ambiguous or malformed. Creating and backfilling
+  keep a complete block that arrives in the meantime instead of replacing it.
 - The only file this plugin writes outside periodic notes is `snapshot.json` in its
   own plugin folder (usually `.obsidian/plugins/super-productive-time/snapshot.json`). It never
   writes a file among your notes for its own data.

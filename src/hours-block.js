@@ -150,9 +150,10 @@ function frontmatterBounds(lines, bom) {
  * States are `none`, `complete`, `ambiguous` and `malformed`. Ambiguous means
  * more than one start or end marker; malformed means one side only, reversed
  * order, or unclosed frontmatter. `skipped` records marker-shaped lines that
- * were not accepted, with their 1-based line number and region.
+ * were not accepted, with their 1-based line number and region. `refused` is
+ * the one place that decides which states are never written to.
  *
- * @returns {{state: string, reason: string|null, line: number|null,
+ * @returns {{state: string, refused: boolean, reason: string|null, line: number|null,
  *   starts: number[], ends: number[], spanStart: number|null,
  *   spanEnd: number|null, ambiguity: string|null,
  *   skipped: {line: number, region: string}[]}}
@@ -174,6 +175,8 @@ function parseMarkers(content) {
 
   const done = (state, extra = {}) => ({
     state,
+    // Fail closed: no pair is guessed at and no duplicate is deleted.
+    refused: state === 'ambiguous' || state === 'malformed',
     reason: null,
     line: null,
     starts: starts.map((entry) => entry.line),
@@ -326,8 +329,7 @@ function insertBlock(content, block, insertion, eol) {
 function place(current, { insertion, existing, render }) {
   const parsed = parseMarkers(current);
 
-  // Fail closed: no pair is guessed at and no duplicate is deleted.
-  if (parsed.state === 'ambiguous' || parsed.state === 'malformed') {
+  if (parsed.refused) {
     return { content: current, result: { status: 'refused' } };
   }
   if (parsed.state === 'complete' && existing === 'keep') {
@@ -346,20 +348,22 @@ function place(current, { insertion, existing, render }) {
 }
 
 /** The parse without its byte offsets, which mean nothing outside this module. */
-function markerDetail({ state, reason, line, starts, ambiguity, skipped }) {
-  return { state, reason, line, starts, ambiguity, skipped };
+function markerDetail({ state, refused, reason, line, starts, ambiguity, skipped }) {
+  return { state, refused, reason, line, starts, ambiguity, skipped };
 }
 
 /**
  * The marker state of a note's text. Reads and writes nothing.
  *
- * `state` is `none`, `complete`, `ambiguous` or `malformed`; `reason`, `line`,
- * `starts` and `ambiguity` say what is wrong and where. `skipped` lists the
- * marker-shaped lines that are not markers, with their line number and region.
+ * `state` is `none`, `complete`, `ambiguous` or `malformed`. `refused` says
+ * whether `write` would refuse this text because of its markers; `reason`,
+ * `line`, `starts` and `ambiguity` say what is wrong and where. `skipped` lists
+ * the marker-shaped lines that are not markers, with their line number and
+ * region.
  *
  * @param {string} content
- * @returns {{state: string, reason: string|null, line: number|null,
- *   starts: number[], ambiguity: string|null,
+ * @returns {{state: string, refused: boolean, reason: string|null,
+ *   line: number|null, starts: number[], ambiguity: string|null,
  *   skipped: {line: number, region: string}[]}}
  */
 function inspect(content) {
