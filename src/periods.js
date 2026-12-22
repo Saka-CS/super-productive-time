@@ -232,8 +232,7 @@ function periodRow(env, period) {
     return { line: 'Set a folder, or no note is written.', warn: true, folderWarn: true };
   }
   if (entry.reason) {
-    const { cause } = describeReason(entry.reason, { period });
-    return { line: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`, warn: true, folderWarn: false };
+    return { line: describeReason(entry.reason, { period }).causeSentence, warn: true, folderWarn: false };
   }
   const path = periodNotePath(entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };

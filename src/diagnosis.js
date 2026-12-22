@@ -225,28 +225,33 @@ function snapshotUnavailableText(reason) {
   return SNAPSHOT_UNAVAILABLE[reason] || SNAPSHOT_UNAVAILABLE_FALLBACK;
 }
 
+/** Where every fix below is made, when said outside the settings tab. */
+const IN_SETTINGS = 'in Super Productive Time settings';
+
 /**
- * Cause and hint per stable reason code. `label` is the period label
- * already chosen by the caller (for example `Daily` or `Weekly`).
+ * Cause and fix per stable reason code. `label` is the period label already
+ * chosen by the caller (for example `Daily` or `Weekly`). The fix is said
+ * without where it is made; `describeReason` adds that for every surface but
+ * the settings tab itself.
  *
- * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
+ * @type {Record<string, (context: {label: string}) => {cause: string, fix: string}>}
  */
 const REASONS = {
   'disabled-in-settings': ({ label }) => ({
     cause: `${label} is switched off`,
-    hint: `Turn ${label} on in Super Productive Time settings.`,
+    fix: `Turn ${label} on`,
   }),
   'empty-folder': ({ label }) => ({
     cause: `no ${label} folder is set`,
-    hint: `Set the ${label} folder in Super Productive Time settings.`,
+    fix: `Set the ${label} folder`,
   }),
   'empty-format': ({ label }) => ({
     cause: `no ${label} filename format is set`,
-    hint: `Set a filename format for ${label} in Super Productive Time settings.`,
+    fix: `Set a filename format for ${label}`,
   }),
   'iso-weekly-format': ({ label }) => ({
     cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
-    hint: `Use gggg for the year and ww for the week in Super Productive Time settings.`,
+    fix: 'Use gggg for the year and ww for the week',
   }),
 };
 
@@ -254,16 +259,19 @@ const REASONS = {
 function unknownReason({ label }) {
   return {
     cause: `${label} is not configured as expected`,
-    hint: 'Check the period in Super Productive Time settings.',
+    fix: 'Check the period',
   };
 }
 
 /**
  * Cause and hint for a reason code. Unknown codes use the generic row.
+ * `cause` runs on inside a sentence and `causeSentence` stands alone; `hint`
+ * says where the fix is made and `hintHere` is the same fix said on the
+ * settings tab, where that goes without saying.
  *
  * @param {string|null} reason
  * @param {{period?: string, label?: string}} [context]
- * @returns {{cause: string, hint: string}}
+ * @returns {{cause: string, causeSentence: string, hint: string, hintHere: string}}
  */
 function describeReason(reason, context = {}) {
   const label =
@@ -271,7 +279,13 @@ function describeReason(reason, context = {}) {
     PERIOD_LABELS[context.period] ||
     'the period';
   const build = REASONS[reason] || unknownReason;
-  return build({ label });
+  const { cause, fix } = build({ label });
+  return {
+    cause,
+    causeSentence: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`,
+    hint: `${fix} ${IN_SETTINGS}.`,
+    hintHere: `${fix}.`,
+  };
 }
 
 /** The generic cause and hint for a note whose period kind cannot be inferred. */

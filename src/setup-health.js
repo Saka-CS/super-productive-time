@@ -84,13 +84,10 @@ function periodProblem(entry) {
       action: action('set-folder', { period: entry.period }),
     };
   }
-  const { cause, hint } = describeReason(entry.reason, { period: entry.period });
+  const { cause, hintHere } = describeReason(entry.reason, { period: entry.period });
   // Set format already says what to do about a missing format; any other
-  // cause keeps its hint, without sending the person to the page they are on.
-  const advice =
-    entry.reason === 'empty-format'
-      ? ''
-      : ` ${hint.replace(/ in Super Productive Time settings\./, '.')}`;
+  // cause keeps its fix, said as on the settings tab it is shown on.
+  const advice = entry.reason === 'empty-format' ? '' : ` ${hintHere}`;
   return {
     kind: 'warn',
     text: `${entry.label} are on but none is written: ${cause}.${advice}`,
