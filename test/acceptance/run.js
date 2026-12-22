@@ -3068,7 +3068,12 @@ async function scenarioT(runRoot) {
   const rows = (box) => box.suggest.suggestEl.children;
   const rowText = (row) => row.children.map((part) => part.text).join('');
   const listed = (box) => (box.suggest.isOpen ? rows(box).map(rowText) : []);
+  const focusOn = async (box) => {
+    box.focus();
+    await box.trigger('focus');
+  };
   const typeIn = async (box, value) => {
+    box.focus();
     box.value = value;
     await box.trigger('input');
   };
@@ -3076,7 +3081,7 @@ async function scenarioT(runRoot) {
   await check('focusing an empty box lists every folder, not the vault root or the config folder', async () => {
     const box = await folderBox('daily');
     box.value = '';
-    await box.trigger('focus');
+    await focusOn(box);
     const all = listed(box);
     assert.deepEqual(
       [...all].sort(),
@@ -3090,6 +3095,8 @@ async function scenarioT(runRoot) {
         path.posix.dirname(fixture.UNRELATED_NOTE),
       ].sort(),
     );
+    const loadOrder = ctx.harness.vault.getAllFolders(false).map((folder) => folder.path);
+    assert.deepEqual(all, loadOrder, "in the vault's own order");
   });
 
   await check('typing narrows the list to matching folders, best first, with the match highlighted', async () => {
@@ -3114,6 +3121,15 @@ async function scenarioT(runRoot) {
       const saved = JSON.parse(ctx.gfs.readFileSync(path.join(ctx.pluginDir, 'data.json'), 'utf8'));
       return saved.periods.weekly.folder === 'Archive/Old days';
     }, 'data.json');
+  });
+
+  await check('at most 100 folders are listed', async () => {
+    for (let n = 0; n < 101; n += 1) {
+      ctx.gfs.mkdirSync(path.join(ctx.vaultRoot, 'Many', String(n)), { recursive: true });
+    }
+    const box = await folderBox('daily');
+    await typeIn(box, 'many');
+    assert.equal(listed(box).length, 100);
   });
 
   await check('only the folder boxes suggest folders', async () => {

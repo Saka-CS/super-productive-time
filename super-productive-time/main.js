@@ -6503,7 +6503,8 @@ const MAX_FOLDER_SUGGESTIONS = 100;
  * The folder list under a period's folder box, behaving as the one in
  * Obsidian's own settings does (its class is not public, the parts are): every
  * folder but the vault root on focus, then fuzzy matches on the whole path, best
- * first. Picking one types it into the box.
+ * first. Picking one types it into the box. As in Obsidian, only the first 100
+ * matches in the vault's own order are kept, and those are what get sorted.
  */
 class FolderSuggest extends AbstractInputSuggest {
   getSuggestions(query) {

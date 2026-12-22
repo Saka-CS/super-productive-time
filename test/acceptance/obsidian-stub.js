@@ -455,6 +455,8 @@ class AbstractInputSuggest {
   }
 
   showSuggestions() {
+    // Like Obsidian, nothing is listed under a box that does not have focus.
+    if (El.activeElement !== this.textInputEl) return;
     let values = this.getSuggestions(this.getValue());
     if (this.limit > 0) values = values.slice(0, this.limit);
     this.suggestEl.empty();
