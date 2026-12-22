@@ -2981,6 +2981,8 @@ function glow(el, { ring = false } = {}) {
  * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
+ * @param {(inputEl: HTMLInputElement) => void} options.suggestFolders  lists the
+ *   vault's folders under a folder box
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
@@ -2994,7 +2996,7 @@ function drawNotesPage(body, options) {
   return drawSectionsGrid(body, options);
 }
 
-function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw }) {
+function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw, suggestFolders }) {
   const rows = card(SettingGroup, body, 'Where notes live', 'periods');
   for (const period of PERIODS) {
     const config = settings.periods[period];
@@ -3027,6 +3029,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
             folderEl.addClass('spt-period-folder');
             folderEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} folder`);
             folderEl.setAttr('data-spt-folder', period);
+            suggestFolders(folderEl);
           }
         });
         setting.addText((text) => {
@@ -6446,6 +6449,10 @@ const {
   normalizePath,
   moment,
   getLanguage,
+  AbstractInputSuggest,
+  prepareFuzzySearch,
+  sortSearchResults,
+  renderResults,
 } = require('obsidian');
 
 const {
@@ -6489,6 +6496,40 @@ const BACKFILL_COMMAND_ID = 'backfill';
 // (ADR-0007). Only this adapter resolves the path; the engine reaches the file
 // through the environment's `snapshotFile`.
 const SNAPSHOT_FILE_NAME = 'snapshot.json';
+
+const MAX_FOLDER_SUGGESTIONS = 100;
+
+/**
+ * The folder list under a period's folder box, behaving as the one in
+ * Obsidian's own settings does (its class is not public, the parts are): every
+ * folder but the vault root on focus, then fuzzy matches on the whole path, best
+ * first. Picking one types it into the box.
+ */
+class FolderSuggest extends AbstractInputSuggest {
+  getSuggestions(query) {
+    const search = prepareFuzzySearch(query);
+    const results = [];
+    // The root is left out: an empty folder never means the whole vault.
+    for (const folder of this.app.vault.getAllFolders(false)) {
+      if (results.length >= MAX_FOLDER_SUGGESTIONS) break;
+      const match = search(folder.path);
+      if (match) results.push({ folder, match });
+    }
+    sortSearchResults(results);
+    return results;
+  }
+
+  renderSuggestion({ folder, match }, el) {
+    renderResults(el, folder.path, match);
+  }
+
+  selectSuggestion({ folder }) {
+    this.setValue(folder.path);
+    // The box saves on `input`, which also reopens the list: close it after.
+    this.textInputEl.trigger('input');
+    this.close();
+  }
+}
 
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
@@ -7093,6 +7134,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       settings: this.plugin.settings,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
+      suggestFolders: (inputEl) => new FolderSuggest(this.app, inputEl),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
       onSectionHover: (section) => preview && preview.light(section),
     });

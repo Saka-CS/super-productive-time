@@ -87,6 +87,8 @@ function glow(el, { ring = false } = {}) {
  * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
+ * @param {(inputEl: HTMLInputElement) => void} options.suggestFolders  lists the
+ *   vault's folders under a folder box
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
@@ -100,7 +102,7 @@ function drawNotesPage(body, options) {
   return drawSectionsGrid(body, options);
 }
 
-function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw }) {
+function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw, suggestFolders }) {
   const rows = card(SettingGroup, body, 'Where notes live', 'periods');
   for (const period of PERIODS) {
     const config = settings.periods[period];
@@ -133,6 +135,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
             folderEl.addClass('spt-period-folder');
             folderEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} folder`);
             folderEl.setAttr('data-spt-folder', period);
+            suggestFolders(folderEl);
           }
         });
         setting.addText((text) => {

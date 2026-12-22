@@ -3053,6 +3053,82 @@ async function press(cell, key) {
   return cell.dispatch('keydown', { key });
 }
 
+async function scenarioT(runRoot) {
+  group('Scenario T — folder suggestions in the period folder boxes');
+
+  const ctx = await setup({ runRoot, label: 't-folder-suggestions' });
+  for (const folder of ['Archive/Old days', 'Attachments']) {
+    ctx.gfs.mkdirSync(path.join(ctx.vaultRoot, folder), { recursive: true });
+  }
+  const tab = ctx.plugin.settingTabs[0];
+  const folderBox = async (period) => {
+    await openSettings(tab, 'notes');
+    return textsOf(periodRow(tab, period))[0].inputEl;
+  };
+  const rows = (box) => box.suggest.suggestEl.children;
+  const rowText = (row) => row.children.map((part) => part.text).join('');
+  const listed = (box) => (box.suggest.isOpen ? rows(box).map(rowText) : []);
+  const typeIn = async (box, value) => {
+    box.value = value;
+    await box.trigger('input');
+  };
+
+  await check('focusing an empty box lists every folder, not the vault root or the config folder', async () => {
+    const box = await folderBox('daily');
+    box.value = '';
+    await box.trigger('focus');
+    const all = listed(box);
+    assert.deepEqual(
+      [...all].sort(),
+      [
+        '99 - Meta',
+        '99 - Meta/01 - Periodic Notes',
+        ...Object.values(FOLDER),
+        'Archive',
+        'Archive/Old days',
+        'Attachments',
+        path.posix.dirname(fixture.UNRELATED_NOTE),
+      ].sort(),
+    );
+  });
+
+  await check('typing narrows the list to matching folders, best first, with the match highlighted', async () => {
+    const box = await folderBox('daily');
+    await typeIn(box, 'da');
+    const all = listed(box);
+    assert.deepEqual(all.slice(0, 2).sort(), [FOLDER.daily, 'Archive/Old days'].sort(), 'whole matches lead');
+    assert.ok(!all.includes('Attachments'), 'a folder without the letters is gone');
+    const lit = rows(box)[0].children.filter((part) => part.hasClass('suggestion-highlight'));
+    assert.deepEqual(lit.map((part) => part.text.toLowerCase()), ['da']);
+  });
+
+  await check('picking a folder fills the box, saves it, updates the row and closes the list', async () => {
+    const box = await folderBox('weekly');
+    await typeIn(box, 'old');
+    await rows(box)[0].dispatch('click');
+    assert.equal(box.value, 'Archive/Old days');
+    assert.equal(ctx.periodSettings().weekly.folder, 'Archive/Old days');
+    assert.equal(box.suggest.isOpen, false);
+    await waitFor(() => periodRow(tab, 'weekly').desc.includes('Archive/Old days/'), 'the row line');
+    await waitFor(() => {
+      const saved = JSON.parse(ctx.gfs.readFileSync(path.join(ctx.pluginDir, 'data.json'), 'utf8'));
+      return saved.periods.weekly.folder === 'Archive/Old days';
+    }, 'data.json');
+  });
+
+  await check('only the folder boxes suggest folders', async () => {
+    await openSettings(tab, 'notes');
+    for (const period of Object.keys(fixture.periodSettings())) {
+      const [folder, format] = textsOf(periodRow(tab, period));
+      assert.ok(folder.inputEl.suggest, `${period} folder`);
+      assert.equal(format.inputEl.suggest, undefined, `${period} format`);
+    }
+    await pageTab(tab, 'general').dispatch('click');
+    const backups = cardSettings(tab.containerEl, 'Backups')[0].components[0];
+    assert.equal(backups.inputEl.suggest, undefined);
+  });
+}
+
 async function scenarioP(runRoot) {
   group('Scenario P — the weekend from the plugin\'s settings, chosen with the week strip');
 
@@ -3223,6 +3299,7 @@ async function main() {
     await scenarioQ(runRoot);
     await scenarioR(runRoot);
     await scenarioS(runRoot);
+    await scenarioT(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);

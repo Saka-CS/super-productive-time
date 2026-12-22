@@ -132,6 +132,15 @@ class El {
     El.activeElement = this;
   }
 
+  /**
+   * Obsidian's `trigger`: every listener hears the event at once, before any of
+   * them finishes what it started.
+   */
+  trigger(type) {
+    const event = { type, target: this, preventDefault() {} };
+    return Promise.all((this.listeners[type] || []).map((handler) => handler(event)));
+  }
+
   /** The document that makes elements: one shared fake for every element. */
   get ownerDocument() {
     return FAKE_DOCUMENT;
@@ -205,6 +214,7 @@ class Component {
 
   setValue(value) {
     this.value = value === undefined ? '' : value;
+    if (this.inputEl) this.inputEl.value = this.value;
     return this;
   }
 
@@ -262,6 +272,7 @@ class Component {
   /** Test-only: trigger the registered change handler as a person would. */
   async change(value) {
     this.value = value;
+    if (this.inputEl) this.inputEl.value = value;
     if (this.changeHandler) await this.changeHandler(value);
     return this;
   }
@@ -320,7 +331,13 @@ class Setting {
   component(kind) {
     const component = new Component(kind);
     // The elements Obsidian's components expose, children of the control area.
-    if (kind === 'text') component.inputEl = this.controlEl.createEl('input', { attr: { type: 'text' } });
+    if (kind === 'text') {
+      const inputEl = this.controlEl.createEl('input', { attr: { type: 'text' } });
+      inputEl.value = '';
+      // As Obsidian's text component does: an `input` event is a change.
+      inputEl.addEventListener('input', () => component.change(inputEl.value));
+      component.inputEl = inputEl;
+    }
     if (kind === 'toggle') component.toggleEl = this.controlEl.createDiv({ cls: 'checkbox-container' });
     this.components.push(component);
     return component;
@@ -409,6 +426,89 @@ const MarkdownRenderer = {
 /** Obsidian's `setIcon`: the stub records the icon's name. */
 function setIcon(el, name) {
   el.setAttribute('data-icon', name);
+}
+
+/**
+ * Obsidian's `AbstractInputSuggest`: a popup list under a text box, filled on
+ * focus and on every keystroke. `textInputEl.suggest` lets a test reach it;
+ * `suggestEl` holds one `.suggestion-item` per row, clicked to pick it.
+ */
+class AbstractInputSuggest {
+  constructor(app, textInputEl) {
+    this.app = app;
+    this.textInputEl = textInputEl;
+    this.limit = 100;
+    this.isOpen = false;
+    this.suggestEl = new El('div');
+    textInputEl.suggest = this;
+    textInputEl.addEventListener('focus', () => this.showSuggestions());
+    textInputEl.addEventListener('input', () => this.showSuggestions());
+    textInputEl.addEventListener('blur', () => this.close());
+  }
+
+  getValue() {
+    return this.textInputEl.value;
+  }
+
+  setValue(value) {
+    this.textInputEl.value = value;
+  }
+
+  showSuggestions() {
+    let values = this.getSuggestions(this.getValue());
+    if (this.limit > 0) values = values.slice(0, this.limit);
+    this.suggestEl.empty();
+    for (const value of values) {
+      const item = this.suggestEl.createDiv({ cls: 'suggestion-item' });
+      this.renderSuggestion(value, item);
+      item.addEventListener('click', (event) => this.selectSuggestion(value, event));
+    }
+    this.isOpen = values.length > 0;
+  }
+
+  selectSuggestion() {}
+
+  close() {
+    this.isOpen = false;
+  }
+}
+
+/**
+ * Obsidian's fuzzy search, simplified: a whole substring beats scattered
+ * letters, and an empty query matches everything alike.
+ */
+function prepareFuzzySearch(query) {
+  const wanted = query.toLowerCase();
+  return (text) => {
+    if (!wanted) return { score: 0, matches: [] };
+    const lower = text.toLowerCase();
+    const at = lower.indexOf(wanted);
+    if (at >= 0) return { score: -at / 1000, matches: [[at, at + wanted.length]] };
+    const matches = [];
+    let from = 0;
+    for (const letter of wanted) {
+      const found = lower.indexOf(letter, from);
+      if (found < 0) return null;
+      matches.push([found, found + 1]);
+      from = found + 1;
+    }
+    return { score: -1, matches };
+  };
+}
+
+function sortSearchResults(results) {
+  results.sort((a, b) => b.match.score - a.match.score);
+}
+
+/** Obsidian's `renderResults`: the text, with each matched run in its own highlight span. */
+function renderResults(el, text, result) {
+  let done = 0;
+  for (const [from, to] of result.matches) {
+    if (from > done) el.createSpan({ text: text.slice(done, from) });
+    el.createSpan({ cls: 'suggestion-highlight', text: text.slice(from, to) });
+    done = to;
+  }
+  if (done < text.length) el.createSpan({ text: text.slice(done) });
 }
 
 class PluginSettingTab {
@@ -606,6 +706,23 @@ function createVault({ root, fs, configDir = '.obsidian', excludedPrefix = confi
         .sort()
         .map((vaultPath) => fileFor(vaultPath))
         .filter(Boolean);
+    },
+
+    // Like Obsidian, dot folders (the config folder among them) are not indexed.
+    getAllFolders(includeRoot = false) {
+      const out = includeRoot ? [new TFolder('/')] : [];
+      const visit = (directory) => {
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+          if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+          const absolutePath = path.join(directory, entry.name);
+          const relative = path.relative(rootAbs, absolutePath).split(path.sep).join('/');
+          if (isExcluded(relative)) continue;
+          out.push(folderFor(relative));
+          visit(absolutePath);
+        }
+      };
+      visit(rootAbs);
+      return out;
     },
 
     getFiles() {
@@ -862,6 +979,10 @@ function createObsidian({ vaultRoot, fakeHome, desktop = true, configDir, fs, la
     TFile,
     TFolder,
     TAbstractFile,
+    AbstractInputSuggest,
+    prepareFuzzySearch,
+    sortSearchResults,
+    renderResults,
     Component,
     Platform,
     normalizePath,

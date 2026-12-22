@@ -37,6 +37,7 @@ function createObsidianStub() {
     },
     Setting: class Setting {},
     Modal: class Modal {},
+    AbstractInputSuggest: class AbstractInputSuggest {},
     Notice: class Notice {},
     TFile: class TFile {},
     TFolder: class TFolder {},

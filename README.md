@@ -59,7 +59,8 @@ note, refresh one, or run a backfill.
    nothing is written until you choose where notes live. Under **Where notes live**, for
    each period you use:
    - switch its row on (the folder and format boxes appear),
-   - type the folder that period's notes live in into the first box,
+   - type the folder that period's notes live in into the first box, or pick it from the
+     list of your vault's folders that opens under it,
    - check the filename format in the second box, the moment.js format of the note titles.
 
    The row's line then names today's note, or warns while the folder is missing.
