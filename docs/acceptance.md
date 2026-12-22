@@ -148,7 +148,7 @@ Markdown. With the hours snapshot the load-time rebuild wrote, the data switch o
 14 December), and switching to Weekly keeps Last picked, now labelled `Last week` beside
 `This week so far`. A redraw while Settings stays open keeps both picks; closing and reopening
 Settings goes back to the Example. Ticking Daily Tasks done redraws the note with the tasks line,
-clearing it removes the line. A period with every section off shows `Nothing is turned on, so
+clearing it removes the line (the glow, mark and strike-out of #72 are checked by hand). A period with every section off shows `Nothing is turned on, so
 this note gets no block.`; with every period off there is no card. On mobile, with no snapshot,
 only Example is offered.
 
@@ -523,6 +523,33 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     fired) both animations still ran and the pill ended on the picked option. Reduced motion was
     emulated by stubbing the Settings window's `matchMedia`: the pill jumped (0 ms) and the note
     did not slide.*
+18. **Preview change feedback (#72).** On the **Notes** page, tick a grid box: its cell glows at
+    once, the preview switches to that period, scrolls to the added part, and the part glows
+    (holds about 1.6 s, fades over about 2 s) into a lasting mark (tint, and an outline on a table)
+    that stays until the next change. Clear a box: the part is struck through in red at once and
+    only fades (about 0.9 s) before the note is redrawn without it; clearing one in another
+    period's column first shows that note as it was. No "removed" marker. Sweep every applicable
+    cell (tick each, then clear each, in the Example), including the last section on a note. Click
+    boxes in different columns in quick succession: every strike-out and mark lands on its own
+    note, in click order, and only the last tick stays marked. Type in a folder box, then click a
+    grid box straight away: the glow and mark stay. With reduced motion: no slide, no pill or scroll
+    animation, the glow and mark still appear. — *automated: where each section sits in the block
+    (`parts`), drawing a note with a cleared section still on (`stillOn`) and Share change hidden
+    with the share column, through `createEngine`; the stub run still ticks and clears a box
+    (scenario S). Checked by hand on 2026-12-22 in `/tmp/opencode/review-vault` (Obsidian 1.15.1,
+    Hyprland, Moonstone) with real mouse clicks and uinput keys, the marks and strike-outs recorded
+    by a MutationObserver: all 50 applicable cells ticked one by one (row by row, so every tick
+    switched column) each glowed their cell and marked the right part of the right note (stats,
+    tables, the Δ share column, Tasks created inside Tasks done); clearing all 50 in reverse struck
+    each out on the right note. This sweep found that clearing the last section on a note showed
+    "Nothing is turned on" instead of the strike-out; fixed and re-checked on all five columns. Six
+    clicks across four columns 150 ms apart (three clears, three ticks) gave six feedbacks in order
+    on the right notes, with only the last tick marked at the end. Typing `/xyz` into the Yearly
+    folder box and then clicking Monthly Week table kept the glow and the mark (no redraw
+    followed). Reduced motion, emulated through the Settings window's DevTools protocol
+    (`Emulation.setEmulatedMedia`): the note did not slide, the pill moved in 0 ms, the scroll
+    jumped, and the glow and mark appeared. Dark theme not re-checked for #72. The fallback when a
+    view has nothing to show for the section (own hours) is #73; until then only the cell glows.*
 
 ## Gaps and notes
 

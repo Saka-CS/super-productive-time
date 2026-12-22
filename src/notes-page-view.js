@@ -22,6 +22,41 @@ const PERIOD_SHORT = {
   yearly: 'Yearly',
 };
 
+/** How long a change's glow holds at full strength, then how long it fades (#72). */
+const GLOW_HOLD_MS = 1600;
+const GLOW_FADE_MS = 2000;
+const GLOW_ID = 'spt-glow';
+
+/**
+ * Makes `el` glow in the accent colour at once, hold for about 1.6 s, then
+ * fade over about 2 s into whatever its own style is then (a lasting mark, a
+ * shown column's tint, or nothing). A glow already running on `el` starts
+ * over. An element animation, not a class: no keyframes in styles.css and no
+ * timers, and it never waits on a frame of the hidden main window. Colour
+ * only, so it also runs with reduced motion.
+ *
+ * @param {HTMLElement} el
+ * @param {{ring?: boolean}} [options]  `ring` also draws a halo around `el` (a stat in running text)
+ */
+function glow(el, { ring = false } = {}) {
+  if (typeof el.animate !== 'function') return;
+  if (typeof el.getAnimations === 'function') {
+    for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
+  }
+  const strong = 'color-mix(in srgb, var(--interactive-accent) 45%, transparent)';
+  const lit = ring ? { backgroundColor: strong, boxShadow: `0 0 0 3px ${strong}` } : { backgroundColor: strong };
+  const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
+  // No last keyframe: the glow fades into the element's own style.
+  const animation = el.animate(
+    [
+      { ...lit, offset: 0 },
+      { ...lit, offset: hold, easing: 'ease-in' },
+    ],
+    { duration: GLOW_HOLD_MS + GLOW_FADE_MS },
+  );
+  animation.id = GLOW_ID;
+}
+
 /**
  * Draws the Notes page into `body`.
  *
@@ -39,7 +74,8 @@ const PERIOD_SHORT = {
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
- *   told when a grid box is ticked or cleared
+ *   told when a grid box is ticked or cleared, after the change is applied
+ *   and the box's cell has started to glow
  * @returns {{showColumn: (period: string) => void}} tints the grid column of
  *   the period the note preview shows
  */
@@ -199,6 +235,8 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
           settings.periods[period].sections[section] = on;
         });
         paintAddOns();
+        // The cell answers the click at once; the preview follows in turn.
+        glow(cell);
         onSectionChange(period, section, on);
         return saved;
       });
@@ -217,4 +255,5 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 module.exports = {
   PERIOD_SHORT,
   drawNotesPage,
+  glow,
 };

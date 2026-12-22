@@ -391,6 +391,36 @@ const APPLICABLE_SECTIONS = {
  */
 const SECTION_ADD_ONS = { tasksCreated: 'tasksDone', shareChange: 'projectTable' };
 
+/** The sections written as one bold stat each, and those written as a table of their own. */
+const STAT_SECTIONS = ['total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change'];
+const TABLE_SECTIONS = ['projectTable', 'weekTable', 'monthTable', 'weekdayTable'];
+
+/** Where Share change's Δ share column sits in the project table: after Project, Hours and Share. */
+const SHARE_CHANGE_COLUMN = 3;
+
+/**
+ * Where each of `shown` (sections in block order, as `renderBlockBody` gives
+ * them) sits in the rendered block: `stat` is the index-th bold stat,
+ * `table` the index-th table, and `column` one column of the index-th table.
+ * An add-on lives inside the part it adds to.
+ *
+ * @returns {Record<string, {kind: 'stat'|'table'|'column', index: number, column?: number}>}
+ */
+function sectionParts(shown) {
+  const parts = {};
+  let stats = 0;
+  let tables = 0;
+  for (const section of shown) {
+    if (STAT_SECTIONS.includes(section)) parts[section] = { kind: 'stat', index: stats++ };
+    else if (TABLE_SECTIONS.includes(section)) parts[section] = { kind: 'table', index: tables++ };
+  }
+  if (parts.tasksDone && shown.includes('tasksCreated')) parts.tasksCreated = { ...parts.tasksDone };
+  if (parts.projectTable && shown.includes('shareChange')) {
+    parts.shareChange = { kind: 'column', index: parts.projectTable.index, column: SHARE_CHANGE_COLUMN };
+  }
+  return parts;
+}
+
 /** The sections this period's shape can carry, in block order. */
 function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
@@ -824,7 +854,9 @@ function renderBody({
   // rendered for its activity details has none to show.
   if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
-    const projectShareChange = sectionEnabled(period, sections, 'shareChange') ? shareChange : null;
+    // Without the share column there is no share to compare (hoursTable).
+    const projectShareChange =
+      sectionEnabled(period, sections, 'shareChange') && settings.showShare !== false ? shareChange : null;
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
     shown.push('projectTable');
     if (projectShareChange) shown.push('shareChange');
@@ -901,7 +933,9 @@ function renderBlock(recognition, snapshot, settings, context) {
  * in block order. A section switched on can still be missing: a table with no
  * rows, Focus with no sessions. Same `context` as `renderBlock`.
  *
- * @returns {{body: string, sections: string[]}}
+ * `parts` says where each shown section sits in the block (`sectionParts`).
+ *
+ * @returns {{body: string, sections: string[], parts: object}}
  */
 function renderBlockBody(recognition, snapshot, settings, context) {
   const { calendar, now } = context;
@@ -937,7 +971,7 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     eol,
     shown: sections,
   });
-  return { body, sections };
+  return { body, sections, parts: sectionParts(sections) };
 }
 
 /** The byte offset after a closed frontmatter, or after the BOM when there is none. */

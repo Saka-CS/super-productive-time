@@ -330,3 +330,82 @@ test('the section list of own hours names only what shows: no focus line without
   assert.doesNotMatch(preview.markdown, /Focus/);
   assert.match(preview.markdown, /Tasks done: 2 \(1 created\)/);
 });
+
+// Where each shown section sits in the rendered block (#72), so the preview
+// can glow, mark or strike out exactly that part: the nth bold stat, the nth
+// table, or one column of a table.
+
+test('each shown section names its part of the block: a stat, a table or a table column', async () => {
+  const { engine, settings } = previewEngine();
+  for (const name of Object.keys(settings.periods.yearly.sections)) settings.periods.yearly.sections[name] = true;
+
+  const preview = await engine.notePreview('yearly', 'example');
+
+  assert.deepEqual(preview.parts, {
+    total: { kind: 'stat', index: 0 },
+    trackedDays: { kind: 'stat', index: 1 },
+    average: { kind: 'stat', index: 2 },
+    weekendShare: { kind: 'stat', index: 3 },
+    focusSessions: { kind: 'stat', index: 4 },
+    tasksDone: { kind: 'stat', index: 5 },
+    // Tasks created is written inside the Tasks done stat.
+    tasksCreated: { kind: 'stat', index: 5 },
+    projectTable: { kind: 'table', index: 0 },
+    // Δ share is the project table's fourth column.
+    shareChange: { kind: 'column', index: 0, column: 3 },
+    monthTable: { kind: 'table', index: 1 },
+    weekdayTable: { kind: 'table', index: 2 },
+  });
+});
+
+test('a part counts only the stats and tables actually shown before it', async () => {
+  const { engine, settings } = previewEngine();
+  Object.assign(settings.periods.monthly.sections, {
+    total: false,
+    trackedDays: false,
+    average: true,
+    weekendShare: false,
+    focusSessions: false,
+    tasksDone: false,
+    change: true,
+    projectTable: false,
+    weekTable: true,
+    weekdayTable: true,
+  });
+
+  const preview = await engine.notePreview('monthly', 'example');
+
+  assert.deepEqual(preview.parts, {
+    average: { kind: 'stat', index: 0 },
+    change: { kind: 'stat', index: 1 },
+    weekTable: { kind: 'table', index: 0 },
+    weekdayTable: { kind: 'table', index: 1 },
+  });
+});
+
+test('with the share column hidden, Share change is not shown and has no part', async () => {
+  const { engine, settings } = previewEngine();
+  settings.showShare = false;
+  Object.assign(settings.periods.weekly.sections, { projectTable: true, shareChange: true });
+
+  const preview = await engine.notePreview('weekly', 'example');
+
+  assert.match(preview.markdown, /\| Project \| Hours \|\n/);
+  assert.equal(preview.sections.includes('shareChange'), false);
+  assert.equal(preview.parts.shareChange, undefined);
+});
+
+// Unticking a box shows the note as it was, so the part can be struck out
+// before it goes (#72): the preview can be drawn with one section still on.
+
+test('a preview can show one section as still on, without changing the settings', async () => {
+  const { engine, settings } = previewEngine();
+  settings.periods.daily.sections.projectTable = false;
+
+  const preview = await engine.notePreview('daily', 'example', { stillOn: 'projectTable' });
+
+  assert.deepEqual(preview.sections, ['total', 'projectTable']);
+  assert.deepEqual(preview.parts.projectTable, { kind: 'table', index: 0 });
+  assert.equal(settings.periods.daily.sections.projectTable, false);
+  assert.deepEqual((await engine.notePreview('daily', 'example')).sections, ['total']);
+});

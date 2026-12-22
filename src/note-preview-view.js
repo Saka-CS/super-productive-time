@@ -15,16 +15,26 @@
 // moved with an element animation, and a note of another period slides in.
 // Never requestAnimationFrame: Settings is its own window, and the main
 // window's frames stop while it is hidden. Reduced motion jumps instead.
+//
+// Change feedback (#72): a ticked section's part glows and stays marked, a
+// cleared one is struck out in red and fades. Every change and draw goes
+// through one queue, so rapid clicks never lose a strike-out or mark the
+// wrong note, and a pane no longer on the page drops its queued work.
 
 const { PERIODS } = require('./engine.js');
 const { card } = require('./settings-frame-view.js');
-const { PERIOD_SHORT } = require('./notes-page-view.js');
+const { PERIOD_SHORT, glow } = require('./notes-page-view.js');
 
 const VIEWS = ['example', 'last', 'soFar'];
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 const PILL_MS = 380;
 const SLIDE_MS = 400;
 const SLIDE_PX = 36;
+/** A struck-out part stays fully visible for the first third, then fades. */
+const GONE_MS = 900;
+const GONE_REDUCED_MS = 250;
+/** Room left above a part scrolled to, so the line before it still shows. */
+const SCROLL_MARGIN_PX = 28;
 
 /** A fresh preview state: no period picked yet, Example. The tab keeps it while Settings stays open. */
 function createPreviewState() {
@@ -34,6 +44,10 @@ function createPreviewState() {
 function prefersReducedMotion(el) {
   const win = (el.ownerDocument && el.ownerDocument.defaultView) || globalThis;
   return Boolean(win && typeof win.matchMedia === 'function' && win.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 class NotePreviewView {
@@ -58,6 +72,10 @@ class NotePreviewView {
     this.queue = Promise.resolve();
     this.generation = 0;
     this.shownPeriod = null;
+    this.shown = null;
+    this.block = null;
+    // The last change's part, marked until the next change: {period, section}.
+    this.marked = null;
     this.pillAt = {};
 
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
@@ -80,8 +98,105 @@ class NotePreviewView {
    * change (#72) always lands on the note drawn before it.
    */
   enqueue(job) {
-    this.queue = this.queue.then(job).catch((error) => console.error('Super Productive Time: preview', error));
+    this.queue = this.queue
+      .then(() => (this.live() ? job() : null))
+      .catch((error) => console.error('Super Productive Time: preview', error));
     return this.queue;
+  }
+
+  /** Whether the card is still on the page: a redraw of the tab replaces it, and the old one goes quiet. */
+  live() {
+    return this.pageBox.isConnected !== false;
+  }
+
+  /**
+   * A grid box was ticked (`on`) or cleared: show `period`'s note and its
+   * part going in or out. The grid has already applied the change.
+   */
+  changed(period, section, on) {
+    return this.enqueue(() => this.applyChange(period, section, on));
+  }
+
+  async applyChange(period, section, on) {
+    this.marked = null;
+    if (this.periods().includes(period)) this.state.period = period;
+
+    if (!on) {
+      // The note as it was, with the part struck out; then the note without it.
+      if (!(await this.drawNow({ stillOn: section }))) return;
+      const parts = this.partsOf(section);
+      if (parts.length === 0) await this.cannotShow(period, section, on);
+      else await this.strike(parts);
+      await this.drawNow();
+      return;
+    }
+
+    if (!(await this.drawNow())) return;
+    let parts = this.partsOf(section);
+    if (parts.length === 0 && (await this.cannotShow(period, section, on))) parts = this.partsOf(section);
+    if (parts.length === 0) return;
+    this.marked = { period, section };
+    this.mark(parts);
+    for (const part of parts) glow(part, { ring: part.tagName === 'STRONG' });
+    this.scrollTo(parts[0]);
+  }
+
+  /**
+   * The note shown cannot show `section` (own hours without it, such as no
+   * focus sessions yesterday). Returns whether it redrew the note so that it
+   * can (#73: switch to Example and say why); until then the grid cell's glow
+   * is the only feedback.
+   */
+  async cannotShow(period, section, on) {
+    void period;
+    void section;
+    void on;
+    return false;
+  }
+
+  /** The elements of `section`'s part in the note shown, as `notePreview` places it. */
+  partsOf(section) {
+    const part = this.shown && this.shown.parts && this.shown.parts[section];
+    const block = this.block;
+    if (!part || !block || typeof block.querySelectorAll !== 'function') return [];
+    if (part.kind === 'stat') {
+      const stats = [...block.querySelectorAll('strong')].filter((el) => !el.closest('table'));
+      return stats[part.index] ? [stats[part.index]] : [];
+    }
+    const table = block.querySelectorAll('table')[part.index];
+    if (!table) return [];
+    if (part.kind === 'table') return [table];
+    return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean);
+  }
+
+  /** Marks the last change's part until the next change. */
+  mark(parts) {
+    for (const part of parts) part.addClass('spt-preview-mark');
+  }
+
+  /** Strikes `parts` out in red at once, fades them, and waits until they are gone. */
+  async strike(parts) {
+    this.scrollTo(parts[0]);
+    const reduced = prefersReducedMotion(parts[0]);
+    for (const part of parts) {
+      part.addClass('spt-preview-gone');
+      if (!reduced && typeof part.animate === 'function') {
+        part.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35, easing: 'ease-in' }, { opacity: 0 }], {
+          duration: GONE_MS,
+          fill: 'forwards',
+        });
+      }
+    }
+    await sleep(reduced ? GONE_REDUCED_MS : GONE_MS);
+  }
+
+  /** Scrolls the note so `part` is in view: smoothly, or at once with reduced motion. */
+  scrollTo(part) {
+    const page = this.page;
+    if (!page || typeof page.scrollTo !== 'function' || typeof part.getBoundingClientRect !== 'function') return;
+    const top =
+      part.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - SCROLL_MARGIN_PX;
+    page.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion(page) ? 'auto' : 'smooth' });
   }
 
   /** Redraws the card with the current settings and picks. */
@@ -101,7 +216,12 @@ class NotePreviewView {
     return this.draw();
   }
 
-  async drawNow() {
+  /**
+   * Draws the picked period's note now (callers queue it). `stillOn` draws it
+   * with that section still on: the note as it was before a box was cleared.
+   * Returns whether this draw is the one shown.
+   */
+  async drawNow({ stillOn = null } = {}) {
     const periods = this.periods();
     if (periods.length === 0) return false;
     const generation = (this.generation += 1);
@@ -109,7 +229,7 @@ class NotePreviewView {
     const period = this.state.period;
 
     const previews = {};
-    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view);
+    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
     if (generation !== this.generation) return false;
     if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = 'example';
     const preview = previews[this.state.view];
@@ -135,7 +255,7 @@ class NotePreviewView {
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
-    if (this.nothingOn(period)) {
+    if (!stillOn && this.nothingOn(period)) {
       block.createDiv({ cls: 'spt-preview-empty', text: 'Nothing is turned on, so this note gets no block.' });
     } else {
       await this.renderMarkdown(preview.markdown, block);
@@ -146,11 +266,16 @@ class NotePreviewView {
     }
 
     const previous = this.shownPeriod;
+    // The same note keeps its place; another note starts at its top.
+    const keep = previous === period && this.page ? this.page.scrollTop : 0;
     if (this.page) this.page.remove();
     next.removeClass('is-pending');
+    if (keep) next.scrollTop = keep;
     this.page = next;
     this.block = block;
+    this.shown = preview;
     this.shownPeriod = period;
+    if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
     this.footEl.setText(
       this.state.view === 'example'
         ? 'Example: a made-up full period, the same for everyone.'
