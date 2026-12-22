@@ -8,7 +8,8 @@
 const { recognizeNote } = require('./periods.js');
 const { readCalendarConfiguration } = require('./calendar.js');
 const {
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
@@ -238,10 +239,11 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     const skipped = decision.markers === 'none' ? skippedText(decision.parse) : '';
     outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
     return outcome;
-  } catch {
+  } catch (error) {
+    logFailure('writing the hours block', error);
     outcome.status = 'error';
     outcome.reason = 'unexpected-error';
-    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${RETRY_REPORT}`;
+    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`;
     return outcome;
   }
 }

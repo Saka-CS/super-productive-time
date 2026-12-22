@@ -27,7 +27,8 @@ const { PERIOD_SHORT_LABELS } = require('./settings.js');
 const {
   describeReason,
   causeHint,
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   noRenderableActivityToBackfillText,
   nothingSelectedText,
   noBackfillSnapshotText,
@@ -257,11 +258,12 @@ async function computePlan(env, { write, calendar = null }) {
     );
     plan.summary = selectionSummary(plan, defaultSelection(plan));
     return plan;
-  } catch {
+  } catch (error) {
+    logFailure('preparing the backfill plan', error);
     plan.rows = [];
     plan.totals = emptyTotals();
     plan.summary = selectionSummary(plan, defaultSelection(plan));
-    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${RETRY_REPORT}`;
+    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
     return plan;
   }
 }
@@ -443,7 +445,8 @@ async function executeBackfill(env, selection) {
 
           periodResult.modified += 1;
           result.modified += 1;
-        } catch {
+        } catch (error) {
+          logFailure('writing a backfill note', error);
           periodResult.failed += 1;
           result.failed += 1;
           result.errors.push({ path: note.path, reason: 'write-failed' });
@@ -452,10 +455,11 @@ async function executeBackfill(env, selection) {
 
       result.periods.push(periodResult);
     }
-  } catch {
+  } catch (error) {
+    logFailure('running the backfill', error);
     result.notice =
       `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written. ` +
-      RETRY_REPORT;
+      TRY_AGAIN;
     return result;
   }
 

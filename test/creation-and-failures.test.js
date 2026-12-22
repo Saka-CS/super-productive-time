@@ -469,8 +469,9 @@ test('a wrong title inside several period folders stays generic', async () => {
   );
 });
 
-test('an unexpected decoration failure keeps the consequence and adds the retry sentence', async () => {
+test('an unexpected decoration failure keeps the consequence and logs the error', async (t) => {
   for (const action of ['refresh', 'create']) {
+    const logged = t.mock.method(console, 'error', () => {});
     const { env, writes } = createEnv({
       now: NOW,
       calendar: weeklyOnlyConfig(),
@@ -492,9 +493,15 @@ test('an unexpected decoration failure keeps the consequence and adds the retry 
     assert.equal(
       outcome.notice,
       'Super Productive Time: the hours block could not be written; nothing was changed. ' +
-        'Try again; if this keeps happening, report this message.',
+        'Try again.',
       action,
     );
+    assert.deepEqual(
+      logged.mock.calls.map((call) => call.arguments.map((a) => a.message || a)),
+      [['Super Productive Time: writing the hours block', 'the vault read exploded']],
+      action,
+    );
+    logged.mock.restore();
     assert.deepEqual(writes, [], action);
   }
 });

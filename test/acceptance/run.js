@@ -75,6 +75,19 @@ async function check(name, fn) {
   }
 }
 
+/** Runs `fn` and returns what it logged with console.error, as [context, message] pairs. */
+async function captureErrors(fn) {
+  const original = console.error;
+  const logged = [];
+  console.error = (context, error) => logged.push([context, error && error.message]);
+  try {
+    await fn();
+  } finally {
+    console.error = original;
+  }
+  return logged;
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitFor(predicate, what = 'the expected outcome', timeout = 4000) {
@@ -1771,18 +1784,18 @@ async function scenarioJ(runRoot) {
     assert.ok(healthButton(tab, 'Detect'));
   });
 
-  await check('an unavailable setup health uses the standard retry and report sentence', async () => {
+  await check('an unavailable setup health states the failure and logs the error', async () => {
     const original = ctx.plugin.engine.setupHealth;
     ctx.plugin.engine.setupHealth = async () => {
       throw new Error('boom');
     };
     try {
-      const text = await panelText(tab);
-      assert.ok(
-        text.includes(
-          'Setup health is unavailable. Try again; if this keeps happening, report this message.',
-        ),
-      );
+      let text;
+      const logged = await captureErrors(async () => {
+        text = await panelText(tab);
+      });
+      assert.ok(text.includes('Setup health is unavailable.'));
+      assert.deepEqual(logged[0], ['Super Productive Time: reading setup health', 'boom']);
     } finally {
       ctx.plugin.engine.setupHealth = original;
     }
@@ -1870,7 +1883,7 @@ async function scenarioK(runRoot) {
     [
       'snapshot-write-failed',
       'Super Productive Time: the hours snapshot could not be written. Check that the plugin ' +
-        'folder is writable, then refresh a periodic note; if this keeps happening, report this message.',
+        'folder is writable, then refresh a periodic note.',
     ],
     [
       'discovery-failed',
@@ -1985,60 +1998,68 @@ async function scenarioK(runRoot) {
     ]);
   });
 
-  await check('the single-note catch-all tells the person to retry or report it', async () => {
+  await check('the single-note catch-all says to try again', async () => {
     const original = ctx.plugin.engine.refreshNote;
     ctx.plugin.engine.refreshNote = async () => {
       throw new Error('unexpected');
     };
     ctx.harness.app.activeFile = ctx.harness.vault.getAbstractFileByPath(fixture.UNRELATED_NOTE);
     ctx.clearNotices();
-    await ctx.command('refresh-this-note').callback();
+    const logged = await captureErrors(async () => {
+      await ctx.command('refresh-this-note').callback();
+    });
     ctx.plugin.engine.refreshNote = original;
+    assert.deepEqual(logged, [['Super Productive Time: refreshing the hours block', 'unexpected']]);
     assert.deepEqual(ctx.notes(), [
-      'Super Productive Time: the hours block could not be refreshed. Try again; if this keeps ' +
-        'happening, report this message.',
+      'Super Productive Time: the hours block could not be refreshed. Try again.',
     ]);
   });
 
-  await check('the bulk catch-all uses periodic-note terminology and retry guidance', async () => {
+  await check('the bulk catch-all uses periodic-note terminology and says to try again', async () => {
     const original = ctx.plugin.engine.refreshAll;
     ctx.plugin.engine.refreshAll = async () => {
       throw new Error('unexpected');
     };
     ctx.clearNotices();
-    await ctx.command('refresh-all').callback();
+    const logged = await captureErrors(async () => {
+      await ctx.command('refresh-all').callback();
+    });
     ctx.plugin.engine.refreshAll = original;
+    assert.deepEqual(logged, [['Super Productive Time: refreshing the periodic notes', 'unexpected']]);
     assert.deepEqual(ctx.notes(), [
-      'Super Productive Time: the periodic notes could not be refreshed. Try again; if this keeps ' +
-        'happening, report this message.',
+      'Super Productive Time: the periodic notes could not be refreshed. Try again.',
     ]);
   });
 
-  await check('the backfill plan catch-all tells the person to retry or report it', async () => {
+  await check('the backfill plan catch-all says to try again', async () => {
     const original = ctx.plugin.engine.planBackfill;
     ctx.plugin.engine.planBackfill = async () => {
       throw new Error('unexpected');
     };
     ctx.clearNotices();
-    await ctx.command('backfill').callback();
+    const logged = await captureErrors(async () => {
+      await ctx.command('backfill').callback();
+    });
     ctx.plugin.engine.planBackfill = original;
+    assert.deepEqual(logged, [['Super Productive Time: preparing the backfill plan', 'unexpected']]);
     assert.deepEqual(ctx.notes(), [
-      'Super Productive Time: the backfill plan could not be prepared. Try again; if this keeps ' +
-        'happening, report this message.',
+      'Super Productive Time: the backfill plan could not be prepared. Try again.',
     ]);
   });
 
-  await check('the backfill execution catch-all tells the person to retry or report it', async () => {
+  await check('the backfill execution catch-all says to try again', async () => {
     const original = ctx.plugin.engine.executeBackfill;
     ctx.plugin.engine.executeBackfill = async () => {
       throw new Error('unexpected');
     };
     ctx.clearNotices();
-    await ctx.plugin.runBackfill(['daily']);
+    const logged = await captureErrors(async () => {
+      await ctx.plugin.runBackfill(['daily']);
+    });
     ctx.plugin.engine.executeBackfill = original;
+    assert.deepEqual(logged, [['Super Productive Time: running the backfill', 'unexpected']]);
     assert.deepEqual(ctx.notes(), [
-      'Super Productive Time: the backfill could not be completed. Try again; if this keeps ' +
-        'happening, report this message.',
+      'Super Productive Time: the backfill could not be completed. Try again.',
     ]);
   });
 
@@ -2048,15 +2069,34 @@ async function scenarioK(runRoot) {
       throw new Error('unexpected');
     };
     ctx.clearNotices();
-    await ctx.harness.vault.create(ctx.periodPath('daily', '2026-12-14'), '# 2026-12-14\n');
+    const logged = await captureErrors(async () => {
+      await ctx.harness.vault.create(ctx.periodPath('daily', '2026-12-14'), '# 2026-12-14\n');
+    });
     ctx.plugin.engine.onNoteCreated = original;
+    assert.deepEqual(logged, [['Super Productive Time: decorating a new note', 'unexpected']]);
     assert.deepEqual(ctx.notes(), [
       'Super Productive Time: the new note could not be decorated. Run "Refresh tracked hours ' +
-        '(this note)" to try again; if it keeps failing, report this message.',
+        '(this note)" to try again.',
     ]);
   });
 
-  await check('the settings save catch-all tells the person to retry or report it', async () => {
+  await check('a Rebuild that throws says to try again and logs the error', async () => {
+    const original = ctx.plugin.engine.rebuildSnapshot;
+    ctx.plugin.engine.rebuildSnapshot = async () => {
+      throw new Error('unexpected');
+    };
+    ctx.clearNotices();
+    const logged = await captureErrors(async () => {
+      await tab.rebuildFromSettings();
+    });
+    ctx.plugin.engine.rebuildSnapshot = original;
+    assert.deepEqual(ctx.notes(), [
+      'Super Productive Time: the hours snapshot could not be rebuilt. Try again.',
+    ]);
+    assert.deepEqual(logged, [['Super Productive Time: rebuilding the hours snapshot', 'unexpected']]);
+  });
+
+  await check('the settings save catch-all states the failure', async () => {
     const original = ctx.plugin.saveData;
     ctx.plugin.saveData = async () => {
       throw new Error('unexpected');
@@ -2064,11 +2104,13 @@ async function scenarioK(runRoot) {
     ctx.clearNotices();
     const setting = settingNamed(tab.containerEl, 'Backups directory');
     const text = setting.components.find((component) => component.kind === 'text');
-    await text.change('/srv/backups');
+    const logged = await captureErrors(async () => {
+      await text.change('/srv/backups');
+    });
     ctx.plugin.saveData = original;
+    assert.deepEqual(logged, [['Super Productive Time: saving the settings', 'unexpected']]);
     assert.deepEqual(ctx.notes(), [
-      'Super Productive Time: the settings could not be saved. Try again; if this keeps ' +
-        'happening, report this message.',
+      'Super Productive Time: the settings could not be saved.',
     ]);
   });
 

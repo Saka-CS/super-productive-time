@@ -324,7 +324,8 @@ test('execution that loses the snapshot says how to make it available again', as
   assert.deepEqual(writes, []);
 });
 
-test('an unexpected plan failure uses the standard retry and report sentence', async () => {
+test('an unexpected plan failure says to try again and logs the error', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
   const { env } = createEnv({
     now: NOW,
     calendar: fivePeriodConfig(),
@@ -340,11 +341,14 @@ test('an unexpected plan failure uses the standard retry and report sentence', a
   assert.equal(
     plan.notice,
     'Super Productive Time: the backfill plan could not be prepared. ' +
-      'Try again; if this keeps happening, report this message.',
+      'Try again.',
   );
+  assert.equal(logged.mock.calls[0].arguments[0], 'Super Productive Time: preparing the backfill plan');
+  assert.equal(logged.mock.calls[0].arguments[1].message, 'boom');
 });
 
-test('an unexpected execution failure keeps the consequence and adds retry guidance', async () => {
+test('an unexpected execution failure keeps the consequence and logs the error', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
   const { env } = createEnv({
     now: NOW,
     calendar: fivePeriodConfig(),
@@ -364,8 +368,10 @@ test('an unexpected execution failure keeps the consequence and adds retry guida
   assert.equal(
     result.notice,
     'Super Productive Time: the backfill could not be completed; nothing else was written. ' +
-      'Try again; if this keeps happening, report this message.',
+      'Try again.',
   );
+  assert.equal(logged.mock.calls[0].arguments[0], 'Super Productive Time: running the backfill');
+  assert.equal(logged.mock.calls[0].arguments[1].message, 'boom');
 });
 
 test('executing writes exactly the planned counts, and a second run only skips', async () => {

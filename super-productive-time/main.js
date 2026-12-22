@@ -55,7 +55,8 @@ const { PERIOD_SHORT_LABELS } = __require('./settings.js');
 const {
   describeReason,
   causeHint,
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   noRenderableActivityToBackfillText,
   nothingSelectedText,
   noBackfillSnapshotText,
@@ -285,11 +286,12 @@ async function computePlan(env, { write, calendar = null }) {
     );
     plan.summary = selectionSummary(plan, defaultSelection(plan));
     return plan;
-  } catch {
+  } catch (error) {
+    logFailure('preparing the backfill plan', error);
     plan.rows = [];
     plan.totals = emptyTotals();
     plan.summary = selectionSummary(plan, defaultSelection(plan));
-    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${RETRY_REPORT}`;
+    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
     return plan;
   }
 }
@@ -471,7 +473,8 @@ async function executeBackfill(env, selection) {
 
           periodResult.modified += 1;
           result.modified += 1;
-        } catch {
+        } catch (error) {
+          logFailure('writing a backfill note', error);
           periodResult.failed += 1;
           result.failed += 1;
           result.errors.push({ path: note.path, reason: 'write-failed' });
@@ -480,10 +483,11 @@ async function executeBackfill(env, selection) {
 
       result.periods.push(periodResult);
     }
-  } catch {
+  } catch (error) {
+    logFailure('running the backfill', error);
     result.notice =
       `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written. ` +
-      RETRY_REPORT;
+      TRY_AGAIN;
     return result;
   }
 
@@ -936,7 +940,8 @@ __define("decorate.js", function (module, exports, __require) {
 const { recognizeNote } = __require('./periods.js');
 const { readCalendarConfiguration } = __require('./calendar.js');
 const {
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
@@ -1166,10 +1171,11 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     const skipped = decision.markers === 'none' ? skippedText(decision.parse) : '';
     outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
     return outcome;
-  } catch {
+  } catch (error) {
+    logFailure('writing the hours block', error);
     outcome.status = 'error';
     outcome.reason = 'unexpected-error';
-    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${RETRY_REPORT}`;
+    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`;
     return outcome;
   }
 }
@@ -1201,8 +1207,19 @@ __define("diagnosis.js", function (module, exports, __require) {
 /** The short label a period is named by in a sentence. */
 const { PERIOD_SHORT_LABELS: PERIOD_LABELS } = __require('./settings.js');
 
-/** The standard closing sentence for an unexpected failure. */
-const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
+/** The closing sentence for an unexpected failure that can be repeated. */
+const TRY_AGAIN = 'Try again.';
+
+/**
+ * Keeps the error behind a failure message, which the message itself never
+ * shows, in the developer console.
+ *
+ * @param {string} doing what was being done, e.g. "running the backfill"
+ * @param {unknown} error
+ */
+function logFailure(doing, error) {
+  console.error(`Super Productive Time: ${doing}`, error);
+}
 
 /** Why no note can be recognised when no period is set up. */
 const NO_PERIODS_READY = 'no periodic notes are set up';
@@ -1279,9 +1296,7 @@ const SNAPSHOT_BUILD_FAILURES = {
   },
   'snapshot-write-failed': {
     cause: 'the hours snapshot could not be written',
-    hint:
-      'Check that the plugin folder is writable, then refresh a periodic note; if this keeps ' +
-      'happening, report this message.',
+    hint: 'Check that the plugin folder is writable, then refresh a periodic note.',
   },
   'discovery-failed': {
     cause: 'backup detection could not run',
@@ -1639,7 +1654,8 @@ function recognitionText(recognition) {
 }
 
 module.exports = {
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   discoveryReasonText,
   candidateReasonText,
   backupsStatusReasonText,
@@ -5867,6 +5883,7 @@ const {
   readNewestReadable,
 } = __require('./backups.js');
 const { discoveryOf, backupsStatus } = __require('./discover.js');
+const { logFailure } = __require('./diagnosis.js');
 
 function serialize(snapshot) {
   return `${JSON.stringify(snapshot, null, 2)}\n`;
@@ -5965,7 +5982,8 @@ async function buildWith(env, capability, { write }) {
 
   try {
     await env.snapshotFile.write(serialize(snapshot));
-  } catch {
+  } catch (error) {
+    logFailure('writing the hours snapshot', error);
     return failedBuild('snapshot-write-failed', path);
   }
 
@@ -5992,7 +6010,8 @@ async function prepareSnapshot(env, options = {}) {
     build = capability
       ? await buildWith(env, capability, { write })
       : failedBuild(resolved.reason || 'no-filesystem', env.snapshotFile.path);
-  } catch {
+  } catch (error) {
+    logFailure('building the hours snapshot', error);
     capability = null;
     build = failedBuild('snapshot-build-failed', env.snapshotFile.path);
   }
@@ -6455,7 +6474,8 @@ const {
   DAY_NAMES,
 } = __require('./engine.js');
 const {
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   detectionFailureText,
   snapshotBuildFailureText,
   withFullStop,
@@ -6579,7 +6599,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     if (!Platform.isDesktopApp) return null;
     try {
       return await this.engine.rebuildSnapshot();
-    } catch {
+    } catch (error) {
+      logFailure('rebuilding the hours snapshot', error);
       return null;
     }
   }
@@ -6615,8 +6636,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const outcome = await this.engine.refreshNote(file.path);
       if (outcome.notice) new Notice(outcome.notice);
-    } catch {
-      new Notice(`Super Productive Time: the hours block could not be refreshed. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('refreshing the hours block', error);
+      new Notice(`Super Productive Time: the hours block could not be refreshed. ${TRY_AGAIN}`);
     }
   }
 
@@ -6625,8 +6647,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const outcome = await this.engine[operation]();
       if (outcome.notice) new Notice(outcome.notice);
-    } catch {
-      new Notice(`Super Productive Time: the periodic notes could not be refreshed. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('refreshing the periodic notes', error);
+      new Notice(`Super Productive Time: the periodic notes could not be refreshed. ${TRY_AGAIN}`);
     }
   }
 
@@ -6634,8 +6657,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     let plan;
     try {
       plan = await this.engine.planBackfill();
-    } catch {
-      new Notice(`Super Productive Time: the backfill plan could not be prepared. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('preparing the backfill plan', error);
+      new Notice(`Super Productive Time: the backfill plan could not be prepared. ${TRY_AGAIN}`);
       return;
     }
 
@@ -6654,8 +6678,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const result = await this.engine.executeBackfill(selection);
       if (result.notice) new Notice(result.notice);
-    } catch {
-      new Notice(`Super Productive Time: the backfill could not be completed. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('running the backfill', error);
+      new Notice(`Super Productive Time: the backfill could not be completed. ${TRY_AGAIN}`);
     }
   }
 
@@ -6665,10 +6690,11 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const outcome = await this.engine.onNoteCreated(file.path);
       if (outcome.notice) new Notice(outcome.notice);
-    } catch {
+    } catch (error) {
+      logFailure('decorating a new note', error);
       new Notice(
         'Super Productive Time: the new note could not be decorated. Run ' +
-          '"Refresh tracked hours (this note)" to try again; if it keeps failing, report this message.',
+          '"Refresh tracked hours (this note)" to try again.',
       );
     }
   }
@@ -6892,8 +6918,9 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     mutate();
     try {
       await this.plugin.saveSettings();
-    } catch {
-      new Notice(`Super Productive Time: the settings could not be saved. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('saving the settings', error);
+      new Notice('Super Productive Time: the settings could not be saved.');
     }
     await this.refreshSetupHealth();
   }
@@ -6970,7 +6997,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     const text = result && snapshotBuildFailureText(result.reason);
     new Notice(
       `Super Productive Time: ${
-        text || `the hours snapshot could not be rebuilt. ${RETRY_REPORT}`
+        text || `the hours snapshot could not be rebuilt. ${TRY_AGAIN}`
       }`,
     );
   }
@@ -7001,7 +7028,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     let health = null;
     try {
       health = await this.plugin.engine.setupHealth();
-    } catch {
+    } catch (error) {
+      logFailure('reading setup health', error);
       health = null;
     }
     if (request !== this.healthRequest) return;
@@ -7012,7 +7040,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       this.healthEl.empty();
       this.healthEl.createEl('p', {
         cls: 'spt-health-unavailable',
-        text: `Setup health is unavailable. ${RETRY_REPORT}`,
+        text: 'Setup health is unavailable.',
       });
       return;
     }

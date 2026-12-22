@@ -17,6 +17,7 @@ const {
   readNewestReadable,
 } = require('./backups.js');
 const { discoveryOf, backupsStatus } = require('./discover.js');
+const { logFailure } = require('./diagnosis.js');
 
 function serialize(snapshot) {
   return `${JSON.stringify(snapshot, null, 2)}\n`;
@@ -115,7 +116,8 @@ async function buildWith(env, capability, { write }) {
 
   try {
     await env.snapshotFile.write(serialize(snapshot));
-  } catch {
+  } catch (error) {
+    logFailure('writing the hours snapshot', error);
     return failedBuild('snapshot-write-failed', path);
   }
 
@@ -142,7 +144,8 @@ async function prepareSnapshot(env, options = {}) {
     build = capability
       ? await buildWith(env, capability, { write })
       : failedBuild(resolved.reason || 'no-filesystem', env.snapshotFile.path);
-  } catch {
+  } catch (error) {
+    logFailure('building the hours snapshot', error);
     capability = null;
     build = failedBuild('snapshot-build-failed', env.snapshotFile.path);
   }

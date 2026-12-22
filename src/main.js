@@ -38,7 +38,8 @@ const {
   DAY_NAMES,
 } = require('./engine.js');
 const {
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   detectionFailureText,
   snapshotBuildFailureText,
   withFullStop,
@@ -162,7 +163,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     if (!Platform.isDesktopApp) return null;
     try {
       return await this.engine.rebuildSnapshot();
-    } catch {
+    } catch (error) {
+      logFailure('rebuilding the hours snapshot', error);
       return null;
     }
   }
@@ -198,8 +200,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const outcome = await this.engine.refreshNote(file.path);
       if (outcome.notice) new Notice(outcome.notice);
-    } catch {
-      new Notice(`Super Productive Time: the hours block could not be refreshed. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('refreshing the hours block', error);
+      new Notice(`Super Productive Time: the hours block could not be refreshed. ${TRY_AGAIN}`);
     }
   }
 
@@ -208,8 +211,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const outcome = await this.engine[operation]();
       if (outcome.notice) new Notice(outcome.notice);
-    } catch {
-      new Notice(`Super Productive Time: the periodic notes could not be refreshed. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('refreshing the periodic notes', error);
+      new Notice(`Super Productive Time: the periodic notes could not be refreshed. ${TRY_AGAIN}`);
     }
   }
 
@@ -217,8 +221,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     let plan;
     try {
       plan = await this.engine.planBackfill();
-    } catch {
-      new Notice(`Super Productive Time: the backfill plan could not be prepared. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('preparing the backfill plan', error);
+      new Notice(`Super Productive Time: the backfill plan could not be prepared. ${TRY_AGAIN}`);
       return;
     }
 
@@ -237,8 +242,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const result = await this.engine.executeBackfill(selection);
       if (result.notice) new Notice(result.notice);
-    } catch {
-      new Notice(`Super Productive Time: the backfill could not be completed. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('running the backfill', error);
+      new Notice(`Super Productive Time: the backfill could not be completed. ${TRY_AGAIN}`);
     }
   }
 
@@ -248,10 +254,11 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       const outcome = await this.engine.onNoteCreated(file.path);
       if (outcome.notice) new Notice(outcome.notice);
-    } catch {
+    } catch (error) {
+      logFailure('decorating a new note', error);
       new Notice(
         'Super Productive Time: the new note could not be decorated. Run ' +
-          '"Refresh tracked hours (this note)" to try again; if it keeps failing, report this message.',
+          '"Refresh tracked hours (this note)" to try again.',
       );
     }
   }
@@ -475,8 +482,9 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     mutate();
     try {
       await this.plugin.saveSettings();
-    } catch {
-      new Notice(`Super Productive Time: the settings could not be saved. ${RETRY_REPORT}`);
+    } catch (error) {
+      logFailure('saving the settings', error);
+      new Notice('Super Productive Time: the settings could not be saved.');
     }
     await this.refreshSetupHealth();
   }
@@ -553,7 +561,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     const text = result && snapshotBuildFailureText(result.reason);
     new Notice(
       `Super Productive Time: ${
-        text || `the hours snapshot could not be rebuilt. ${RETRY_REPORT}`
+        text || `the hours snapshot could not be rebuilt. ${TRY_AGAIN}`
       }`,
     );
   }
@@ -584,7 +592,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     let health = null;
     try {
       health = await this.plugin.engine.setupHealth();
-    } catch {
+    } catch (error) {
+      logFailure('reading setup health', error);
       health = null;
     }
     if (request !== this.healthRequest) return;
@@ -595,7 +604,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       this.healthEl.empty();
       this.healthEl.createEl('p', {
         cls: 'spt-health-unavailable',
-        text: `Setup health is unavailable. ${RETRY_REPORT}`,
+        text: 'Setup health is unavailable.',
       });
       return;
     }

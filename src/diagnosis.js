@@ -18,8 +18,19 @@
 /** The short label a period is named by in a sentence. */
 const { PERIOD_SHORT_LABELS: PERIOD_LABELS } = require('./settings.js');
 
-/** The standard closing sentence for an unexpected failure. */
-const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
+/** The closing sentence for an unexpected failure that can be repeated. */
+const TRY_AGAIN = 'Try again.';
+
+/**
+ * Keeps the error behind a failure message, which the message itself never
+ * shows, in the developer console.
+ *
+ * @param {string} doing what was being done, e.g. "running the backfill"
+ * @param {unknown} error
+ */
+function logFailure(doing, error) {
+  console.error(`Super Productive Time: ${doing}`, error);
+}
 
 /** Why no note can be recognised when no period is set up. */
 const NO_PERIODS_READY = 'no periodic notes are set up';
@@ -96,9 +107,7 @@ const SNAPSHOT_BUILD_FAILURES = {
   },
   'snapshot-write-failed': {
     cause: 'the hours snapshot could not be written',
-    hint:
-      'Check that the plugin folder is writable, then refresh a periodic note; if this keeps ' +
-      'happening, report this message.',
+    hint: 'Check that the plugin folder is writable, then refresh a periodic note.',
   },
   'discovery-failed': {
     cause: 'backup detection could not run',
@@ -456,7 +465,8 @@ function recognitionText(recognition) {
 }
 
 module.exports = {
-  RETRY_REPORT,
+  TRY_AGAIN,
+  logFailure,
   discoveryReasonText,
   candidateReasonText,
   backupsStatusReasonText,

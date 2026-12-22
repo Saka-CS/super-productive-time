@@ -220,7 +220,7 @@ After a backfill created all 15 periodic notes, a newer backup (`2026-12-14_1030
 
 Scenarios G–L exercise the message contract through the real bundled plugin and assert the exact
 Notice and panel strings, including the `Super Productive Time: ` prefix and the standard
-`Try again; if this keeps happening, report this message.` sentence.
+`Try again.` sentence.
 
 - **Recognition (G)** — the triggering case (Daily on with an empty folder, other periods off,
   daily filename) names the missing Daily folder; a switched-off period, an outside-folder note and

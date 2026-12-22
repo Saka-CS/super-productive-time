@@ -638,15 +638,14 @@ tokens decide the week, and only the last `/` segment of a format is used.
 
 ### An unexpected failure
 
-When something the plugin did not anticipate fails, the message still states the
-failure and ends with the standard sentence `Try again; if this keeps happening,
-report this message.` The refresh, bulk-refresh, backfill-plan, backfill-execution and
-settings-save catch-alls all use it. For example, a refresh that throws says `Super
-Productive Time: the hours block could not be refreshed. Try again; if this keeps
-happening, report this message.` A new note whose decoration fails is more specific:
-`Super Productive Time: the new note could not be decorated. Run "Refresh tracked hours
-(this note)" to try again; if it keeps failing, report this message.` Unknown internal
-reasons are never shown as raw codes; the message falls back to understandable text.
+When something the plugin did not anticipate fails, the message states the failure, and
+ends with `Try again.` when there is something to repeat. For example, a refresh that
+throws says `Super Productive Time: the hours block could not be refreshed. Try again.`
+A new note whose decoration fails is more specific: `Super Productive Time: the new note
+could not be decorated. Run "Refresh tracked hours (this note)" to try again.` The
+underlying error is logged to the developer console, prefixed `Super Productive Time:`.
+Unknown internal reasons are never shown as raw codes; the message falls back to
+understandable text.
 
 ### Windows and macOS backup detection is implemented but unverified
 

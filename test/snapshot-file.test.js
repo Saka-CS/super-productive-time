@@ -57,7 +57,8 @@ test('a desktop rebuild writes only through the snapshot file and touches no vau
   assert.deepEqual([...fixture.createdFolders], [], 'no vault folder is created');
 });
 
-test('a failing snapshot write keeps the previous snapshot readable and is reported', async () => {
+test('a failing snapshot write keeps the previous snapshot readable and is reported', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
   const previous = storedSnapshot();
   const fixture = createEnv({
     now: NOW,
@@ -73,6 +74,7 @@ test('a failing snapshot write keeps the previous snapshot readable and is repor
   const build = await engine.rebuildSnapshot();
   assert.equal(build.ok, false);
   assert.equal(build.reason, 'snapshot-write-failed');
+  assert.equal(logged.mock.calls[0].arguments[0], 'Super Productive Time: writing the hours snapshot');
   assert.equal(build.path, PLUGIN_SNAPSHOT);
   assert.equal(fixture.snapshotText(), previous);
 
