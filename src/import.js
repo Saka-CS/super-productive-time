@@ -50,11 +50,8 @@ function parseWeekendDays(value) {
   return Array.isArray(value) && value.every(isWeekday) ? normalizeWeekendDays(value) : undefined;
 }
 
-/**
- * Calendar Plus saves a switch, folder and format per period, a week start and
- * the weekend days. Its second daily series and its templates are not read.
- */
-function parseCalendarPlus(saved) {
+/** The periods switched on in a source that keeps a config per period. */
+function periodsSwitchedOn(saved) {
   const periods = {};
   for (const period of PERIODS) {
     const config = saved[period];
@@ -64,10 +61,49 @@ function parseCalendarPlus(saved) {
       format: textOf(config.format) || DEFAULT_FORMATS[period],
     };
   }
+  return periods;
+}
+
+/**
+ * Periodic Notes (0.0.17) saves a switch, folder and format per period; the
+ * switch is missing until it is first used. Its 1.0 beta saves `calendarSets`
+ * (and may keep the old keys beside them), and is not a source.
+ */
+function parsePeriodicNotes(saved) {
+  if (saved.calendarSets !== undefined) return null;
+  const periods = periodsSwitchedOn(saved);
+  return Object.keys(periods).length === 0 ? null : { periods };
+}
+
+/**
+ * Calendar Plus saves a switch, folder and format per period, a week start and
+ * the weekend days. Its second daily series and its templates are not read.
+ */
+function parseCalendarPlus(saved) {
+  const periods = periodsSwitchedOn(saved);
   const weekStart = parseWeekStart(saved.weekStart);
   const weekendDays = parseWeekendDays(saved.weekendDays);
   const nothing = Object.keys(periods).length === 0 && weekStart === undefined && !weekendDays;
   return nothing ? null : { periods, weekStart, weekendDays };
+}
+
+/**
+ * Calendar saves a week start and, for weekly notes only, a week-number switch,
+ * a folder and a format. Any of the three means weekly is on.
+ */
+function parseCalendar(saved) {
+  const folder = textOf(saved.weeklyNoteFolder);
+  const format = textOf(saved.weeklyNoteFormat);
+  const periods = {};
+  if (saved.showWeeklyNote === true || folder || format) {
+    periods.weekly = {
+      folder: normalizeFolder(folder),
+      format: format || DEFAULT_FORMATS.weekly,
+    };
+  }
+  const weekStart = parseWeekStart(saved.weekStart);
+  const nothing = !periods.weekly && weekStart === undefined;
+  return nothing ? null : { periods, weekStart };
 }
 
 /**
@@ -80,7 +116,9 @@ function parseCalendarPlus(saved) {
  */
 const SOURCES = [
   { id: 'calendar-plus', label: 'Calendar Plus', parse: parseCalendarPlus },
+  { id: 'periodic-notes', label: 'Periodic Notes', parse: parsePeriodicNotes },
   { id: 'daily-notes', label: 'Daily notes', parse: parseDailyNotes },
+  { id: 'calendar', label: 'Calendar', parse: parseCalendar },
 ];
 
 /** What `source` has to import now, or null when it is not to be offered. */

@@ -315,3 +315,166 @@ test('a Calendar Plus import that already matches says so', async () => {
   assert.deepEqual(plan.changes, []);
   assert.equal(plan.message, 'Your settings already match Calendar Plus.');
 });
+
+// Periodic Notes (#77).
+
+/** A Periodic Notes 0.0.17 data.json, with `over` laid on top. */
+function periodicNotesSaved(over = {}) {
+  const blank = () => ({ format: '', folder: '', template: '' });
+  return {
+    showGettingStartedBanner: false,
+    hasMigratedDailyNoteSettings: true,
+    hasMigratedWeeklyNoteSettings: true,
+    daily: blank(),
+    weekly: blank(),
+    monthly: blank(),
+    quarterly: blank(),
+    yearly: blank(),
+    ...over,
+  };
+}
+
+const withPeriodicNotes = (over, settings) =>
+  withSources({ 'periodic-notes': periodicNotesSaved(over) }, settings);
+
+test('every period on in Periodic Notes is imported; week start and weekend stay', async () => {
+  const settings = createDefaultSettings();
+  settings.weekStart = 4;
+  settings.weekendDays = [5];
+  settings.periods.weekly.folder = 'Mine';
+  const { engine } = withPeriodicNotes(
+    {
+      daily: period('Days/', ''),
+      weekly: period('Weeks', 'gggg-[W]w', false),
+      monthly: period('Months', 'MM.YYYY'),
+      quarterly: { folder: 'Quarters', format: 'YYYY-Q', template: '' },
+      yearly: period('Years', '[Y]YYYY'),
+    },
+    settings,
+  );
+  const expected = createDefaultSettings();
+  expected.weekStart = 4;
+  expected.weekendDays = [5];
+  expected.periods.weekly.folder = 'Mine';
+  Object.assign(expected.periods.daily, { folder: 'Days', format: 'YYYY-MM-DD' });
+  Object.assign(expected.periods.monthly, { enabled: true, folder: 'Months', format: 'MM.YYYY' });
+  Object.assign(expected.periods.yearly, { enabled: true, folder: 'Years', format: '[Y]YYYY' });
+
+  assert.deepEqual(await engine.importSources(), [{ id: 'periodic-notes', label: 'Periodic Notes' }]);
+  engine.applyImport(await engine.importPlan('periodic-notes'));
+
+  assert.deepEqual(settings, expected);
+});
+
+test('Periodic Notes with no period on, or in its 1.0 beta layout, is not offered', async () => {
+  const day = { enabled: true, openAtStartup: false, format: '', folder: 'Daily', templatePath: '' };
+  const unusable = [
+    {},
+    // The beta keeps the old keys beside its calendar sets after an upgrade.
+    {
+      activeCalendarSet: 'Default',
+      calendarSets: [{ id: 'Default', day }],
+      daily: period('Daily', ''),
+    },
+  ];
+  for (const over of unusable) {
+    const { engine } = withPeriodicNotes(over);
+
+    assert.deepEqual(await engine.importSources(), [], JSON.stringify(over));
+  }
+});
+
+// Calendar (#77).
+
+/** A Calendar 1.5.10 data.json as a default install saves it, with `over` laid on top. */
+function calendarSaved(over = {}) {
+  return {
+    shouldConfirmBeforeCreate: true,
+    weekStart: 'locale',
+    wordsPerDot: 250,
+    showWeeklyNote: false,
+    weeklyNoteFormat: '',
+    weeklyNoteTemplate: '',
+    weeklyNoteFolder: '',
+    localeOverride: 'system-default',
+    ...over,
+  };
+}
+
+const withCalendar = (over, settings) => withSources({ calendar: calendarSaved(over) }, settings);
+
+test('Calendar imports the week start and the weekly period, leaving the rest', async () => {
+  const settings = createDefaultSettings();
+  settings.weekendDays = [5];
+  settings.periods.weekly.enabled = false;
+  const { engine } = withCalendar(
+    { weekStart: 'sunday', weeklyNoteFolder: 'Weeks/', weeklyNoteFormat: 'gggg-[w]w' },
+    settings,
+  );
+  const expected = createDefaultSettings();
+  expected.weekStart = 0;
+  expected.weekendDays = [5];
+  Object.assign(expected.periods.weekly, { enabled: true, folder: 'Weeks', format: 'gggg-[w]w' });
+
+  assert.deepEqual(await engine.importSources(), [{ id: 'calendar', label: 'Calendar' }]);
+  engine.applyImport(await engine.importPlan('calendar'));
+
+  assert.deepEqual(settings, expected);
+});
+
+test('Calendar weekly is on by its week-number switch, a folder or a format', async () => {
+  const cases = [
+    [{ showWeeklyNote: true }, { folder: 'Mine', format: 'gggg-[W]ww' }],
+    [{ weeklyNoteFolder: 'Weeks' }, { folder: 'Weeks', format: 'gggg-[W]ww' }],
+    [{ weeklyNoteFormat: 'gggg-w' }, { folder: 'Mine', format: 'gggg-w' }],
+  ];
+  for (const [over, imported] of cases) {
+    const settings = createDefaultSettings();
+    Object.assign(settings.periods.weekly, { enabled: false, folder: 'Mine', format: 'w' });
+    const { engine } = withCalendar(over, settings);
+
+    engine.applyImport(await engine.importPlan('calendar'));
+
+    const { enabled, folder, format } = settings.periods.weekly;
+    assert.deepEqual({ enabled, folder, format }, { enabled: true, ...imported }, JSON.stringify(over));
+  }
+});
+
+test('a Calendar week start of "locale" or unreadable leaves the week start unchanged', async () => {
+  for (const weekStart of ['locale', undefined, 'someday']) {
+    const settings = createDefaultSettings();
+    settings.weekStart = 4;
+    const { engine } = withCalendar({ weekStart, showWeeklyNote: true }, settings);
+
+    engine.applyImport(await engine.importPlan('calendar'));
+
+    assert.equal(settings.weekStart, 4, String(weekStart));
+  }
+});
+
+test('a week start alone is enough to offer Calendar; a default install is not offered', async () => {
+  const { engine, settings } = withCalendar({ weekStart: 'saturday' });
+  const plan = await engine.importPlan('calendar');
+  assert.deepEqual(plan.changes, [{ label: 'First day of the week', from: 'Monday', to: 'Saturday' }]);
+  assert.deepEqual(plan.notes, []);
+  engine.applyImport(plan);
+  assert.equal(settings.weekStart, 6);
+
+  assert.deepEqual(await withCalendar({}).engine.importSources(), []);
+});
+
+test('all four sources are offered in a fixed order', async () => {
+  const { engine } = withSources({
+    calendar: calendarSaved({ showWeeklyNote: true }),
+    'daily-notes': { folder: 'Core' },
+    'periodic-notes': periodicNotesSaved({ daily: period('Days', '') }),
+    'calendar-plus': calendarPlusSaved(),
+  });
+
+  assert.deepEqual((await engine.importSources()).map((source) => source.label), [
+    'Calendar Plus',
+    'Periodic Notes',
+    'Daily notes',
+    'Calendar',
+  ]);
+});

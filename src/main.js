@@ -343,7 +343,9 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     const { adapter, configDir } = this.app.vault;
     const files = {
       'calendar-plus': 'plugins/calendar-plus/data.json',
+      'periodic-notes': 'plugins/periodic-notes/data.json',
       'daily-notes': 'daily-notes.json',
+      calendar: 'plugins/calendar/data.json',
     };
     return async (id) => {
       if (!Object.hasOwn(files, id)) return null;

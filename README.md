@@ -67,8 +67,9 @@ note, refresh one, or run a backfill.
 
    A change takes effect on the next operation, with no reload.
 
-   If you already set up Calendar Plus or the core Daily notes plugin, **Import settings
-   from** at the top of the card has a button for each (see [Import](#import)).
+   If you already set up Calendar Plus, Periodic Notes, Calendar or the core Daily notes
+   plugin, **Import settings from** at the top of the card has a button for each (see
+   [Import](#import)).
 2. On the **General** page, under **Weeks**, set **First day of the week** (Monday by default). Weekly note
    titles, the days a weekly note covers and the weekday table's order all follow it.
 3. Check setup health at the top of **General**: its Notes line has a chip per period
@@ -107,7 +108,9 @@ stays linked afterwards, the other tool's settings are never changed, and there 
 | Source | What is imported |
 | --- | --- |
 | Calendar Plus | The switch, folder and filename format of every period that is on there, the week start and the weekend days. |
+| Periodic Notes | The switch, folder and filename format of every period that is on there. |
 | Daily notes (core) | The daily folder and filename format; Daily is switched on. |
+| Calendar | The week start, and the weekly folder and filename format; Weekly is switched on if its week-number switch is on or a weekly folder or format is filled in there. |
 
 A source is offered once it has saved something to import, even while it is disabled.
 Calendar Plus saves its settings as soon as it has run once, so an import from it can set
@@ -115,7 +118,8 @@ the weekend to its default, Saturday and Sunday, even if you never chose one. A 
 of "locale default" leaves the week start here as it is. An empty format imports that
 tool's default. When a source keeps notes in the vault root, the folder here is left as it
 is. Each source is imported on its own, compared with your settings as they are then.
-Templates and Calendar Plus's second daily series are not imported.
+Templates and Calendar Plus's second daily series are not imported, and the Periodic Notes
+1.0 beta ("calendar sets") is not a source.
 
 ## Commands
 

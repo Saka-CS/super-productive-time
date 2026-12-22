@@ -3349,7 +3349,7 @@ const dialogButton = (modal, text) =>
   modal.contentEl.settings.flatMap(buttonsOf).find((button) => button.text === text);
 
 async function scenarioU(runRoot) {
-  group('Scenario U — import from Daily notes and Calendar Plus');
+  group('Scenario U — import from another tool');
 
   // A config folder of its own: the adapter must follow it.
   const configDir = '.config-u';
@@ -3440,6 +3440,31 @@ async function scenarioU(runRoot) {
     await waitFor(() => JSON.parse(dataJson()).weekStart === 1, 'the saved week start');
     assert.deepEqual(JSON.parse(dataJson()).weekendDays, [5, 6]);
     assert.equal(ctx.read(plus), saved);
+  });
+
+  await check('Periodic Notes and Calendar are read from their plugin folders', async () => {
+    const sources = {
+      [`${configDir}/plugins/periodic-notes/data.json`]: JSON.stringify({
+        daily: { enabled: true, format: '', folder: 'Periodic', template: '' },
+      }),
+      [`${configDir}/plugins/calendar/data.json`]: JSON.stringify({
+        weekStart: 'locale',
+        showWeeklyNote: true,
+        weeklyNoteFolder: 'Weeks',
+      }),
+    };
+    ctx.gfs.rmSync(path.join(ctx.vaultRoot, `${configDir}/plugins/calendar-plus/data.json`));
+    for (const [file, text] of Object.entries(sources)) ctx.write(file, text);
+    await openSettings(tab, 'notes');
+    await waitFor(
+      () => importRow(tab) && buttonsOf(importRow(tab))[0].text === 'Periodic Notes',
+      'the redrawn import row',
+    );
+    assert.deepEqual(buttonsOf(importRow(tab)).map((button) => button.text), [
+      'Periodic Notes',
+      'Calendar',
+    ]);
+    for (const [file, text] of Object.entries(sources)) assert.equal(ctx.read(file), text);
   });
 }
 
