@@ -10,6 +10,8 @@
 // `setIcon`, but it never imports `obsidian` itself. It never decides what an
 // action does: every button hands its action to `run`.
 
+const { PERIOD_SHORT_LABELS } = require('./engine.js');
+
 const KIND_ICONS = {
   ok: 'circle-check',
   warn: 'triangle-alert',
@@ -18,13 +20,6 @@ const KIND_ICONS = {
 
 const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
 
-const SHORT_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 function icon(el, name, setIcon, cls) {
   const span = el.createSpan({
@@ -92,7 +87,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
       attr: { type: 'button', 'aria-label': `${entry.label}: ${entry.text}. Edit.` },
     });
     icon(chip, CHIP_ICONS[entry.kind] || CHIP_ICONS.warn, setIcon);
-    chip.createSpan({ text: SHORT_LABELS[entry.period] || entry.period });
+    chip.createSpan({ text: PERIOD_SHORT_LABELS[entry.period] || entry.period });
     chip.addEventListener('click', () => run(chipAction(entry)));
   }
 

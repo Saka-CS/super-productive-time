@@ -51,8 +51,8 @@ const {
   hasRenderableActivity,
 } = __require('./render.js');
 const { NOTICE_PREFIX } = __require('./decorate.js');
+const { PERIOD_SHORT_LABELS } = __require('./settings.js');
 const {
-  PERIOD_LABELS,
   describeReason,
   causeHint,
   RETRY_REPORT,
@@ -211,7 +211,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const row = {
         period,
-        label: PERIOD_LABELS[period],
+        label: PERIOD_SHORT_LABELS[period],
         usable,
         reason: null,
         reasonText: null,
@@ -1203,13 +1203,7 @@ __define("diagnosis.js", function (module, exports, __require) {
 // module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period is named by in a sentence. */
-const PERIOD_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
+const { PERIOD_SHORT_LABELS: PERIOD_LABELS } = __require('./settings.js');
 
 /** The standard closing sentence for an unexpected failure. */
 const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
@@ -1673,7 +1667,6 @@ function recognitionText(recognition) {
 }
 
 module.exports = {
-  PERIOD_LABELS,
   RETRY_REPORT,
   discoveryReasonText,
   candidateReasonText,
@@ -2404,6 +2397,9 @@ module.exports = {
   defaultSelection: backfillModule.defaultSelection,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
+  PERIOD_SHORT_LABELS: settingsModule.PERIOD_SHORT_LABELS,
+  PREVIEW_VIEWS: previewModule.PREVIEW_VIEWS,
+  periodsOn: settingsModule.periodsOn,
   DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
   SECTION_ADD_ONS: renderModule.SECTION_ADD_ONS,
@@ -2544,11 +2540,10 @@ __define("note-preview-view.js", function (module, exports, __require) {
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS } = __require('./engine.js');
+const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, periodsOn } = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
-const { PERIOD_SHORT, glow } = __require('./notes-page-view.js');
+const { glow } = __require('./notes-page-view.js');
 
-const VIEWS = ['example', 'last', 'soFar'];
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 const PILL_MS = 380;
 const SLIDE_MS = 400;
@@ -2618,7 +2613,7 @@ class NotePreviewView {
 
   /** The periods that are on, in order: the period switch lists only these. */
   periods() {
-    return PERIODS.filter((period) => this.settings.periods[period].enabled === true);
+    return periodsOn(this.settings);
   }
 
   /**
@@ -2779,7 +2774,7 @@ class NotePreviewView {
     const period = this.state.period;
 
     const previews = {};
-    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
+    for (const view of PREVIEW_VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
     if (generation !== this.generation) return false;
     if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = 'example';
     const preview = previews[this.state.view];
@@ -2787,14 +2782,14 @@ class NotePreviewView {
     this.drawSwitch(
       this.periodBar,
       'period',
-      periods.map((key) => [key, PERIOD_SHORT[key]]),
+      periods.map((key) => [key, PERIOD_SHORT_LABELS[key]]),
       period,
       (key) => this.pickPeriod(key),
     );
     this.drawSwitch(
       this.viewBar,
       'view',
-      VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
+      PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
       this.state.view,
       (key) => this.pickView(key),
     );
@@ -2924,17 +2919,15 @@ __define("notes-page-view.js", function (module, exports, __require) {
 // which sections a period can have, which sections are add-ons and what each
 // sample shows all come from the engine.
 
-const { PERIODS, PERIOD_LABELS, DEFAULT_FORMATS, SECTION_ADD_ONS } = __require('./engine.js');
+const {
+  PERIODS,
+  PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  DEFAULT_FORMATS,
+  SECTION_ADD_ONS,
+  periodsOn,
+} = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
-
-/** Each period's column heading in the grid. */
-const PERIOD_SHORT = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 /** How long a change's glow holds at full strength, then how long it fades (#72). */
 const GLOW_HOLD_MS = 1600;
@@ -3029,7 +3022,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
             });
           if (folderEl) {
             folderEl.addClass('spt-period-folder');
-            folderEl.setAttr('aria-label', `${PERIOD_SHORT[period]} folder`);
+            folderEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} folder`);
             folderEl.setAttr('data-spt-folder', period);
           }
         });
@@ -3047,7 +3040,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
           if (text.inputEl) {
             text.inputEl.addClass('spt-period-format');
             text.inputEl.setAttr('data-spt-format', period);
-            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT[period]} filename format`);
+            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} filename format`);
           }
         });
       }
@@ -3073,7 +3066,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
 }
 
 function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist, onSectionChange = () => {} }) {
-  const columns = PERIODS.filter((period) => settings.periods[period].enabled === true);
+  const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
     for (const [period, cells] of Object.entries(columnCells)) {
@@ -3097,7 +3090,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   const head = table.createEl('thead').createEl('tr');
   head.createEl('th', { text: 'Section', attr: { scope: 'col' } });
   for (const period of columns) {
-    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT[period], attr: { scope: 'col' } }));
+    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT_LABELS[period], attr: { scope: 'col' } }));
   }
 
   const boxes = [];
@@ -3167,7 +3160,6 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 }
 
 module.exports = {
-  PERIOD_SHORT,
   drawNotesPage,
   glow,
 };
@@ -3541,7 +3533,7 @@ __define("preview.js", function (module, exports, __require) {
 
 const { readCalendarConfiguration } = __require('./calendar.js');
 const { readSnapshot } = __require('./snapshot.js');
-const { normalizeFolder, periodDaysAt } = __require('./periods.js');
+const { UNIT_BY_PERIOD, normalizeFolder, periodDaysAt } = __require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = __require('./render.js');
 const { PERIODS, DEFAULT_FORMATS } = __require('./settings.js');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = __require('./example.js');
@@ -3557,8 +3549,6 @@ const OWN_VIEW_LABELS = {
   quarterly: { last: 'Last quarter', soFar: 'This quarter so far' },
   yearly: { last: 'Last year', soFar: 'This year so far' },
 };
-
-const UNIT_BY_PERIOD = { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
 
 /** What the data switch calls `view` on `period`'s note. */
 function viewLabel(period, view) {
@@ -3641,13 +3631,18 @@ async function notePreview(env, period, view, { stillOn = null } = {}) {
   return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
 }
 
-/** The settings a sample needs: no heading, and only `section` (with what it rides on) on. */
+/**
+ * The settings a sample needs: no heading, and only `section` (with what it
+ * rides on) on. Share change is a column after the share it compares, so its
+ * sample shows the share column whatever the setting.
+ */
 function sampleSettings(settings, period, section) {
   const sections = {};
   for (const name of applicableSections(period)) sections[name] = false;
   sections[section] = true;
   if (SECTION_ADD_ONS[section]) sections[SECTION_ADD_ONS[section]] = true;
-  return withSections({ ...settings, heading: '' }, period, sections);
+  const showShare = section === 'shareChange' ? true : settings.showShare;
+  return withSections({ ...settings, heading: '', showShare }, period, sections);
 }
 
 /** A rendered sample: a stat line without its bold, or a table's header and first row. */
@@ -5229,6 +5224,20 @@ const PERIOD_LABELS = {
   yearly: 'Yearly notes',
 };
 
+/** The short name a period goes by: in a sentence, a grid column, a chip or a switch. */
+const PERIOD_SHORT_LABELS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+/** The periods that are on, in period order. */
+function periodsOn(settings) {
+  return PERIODS.filter((period) => ((settings.periods || {})[period] || {}).enabled === true);
+}
+
 /** Every section's base default; the ones defaulting off are strict opt-in. */
 function sectionDefaults() {
   return {
@@ -5359,6 +5368,8 @@ function mergeSettings(stored = {}) {
 module.exports = {
   PERIODS,
   PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  periodsOn,
   DEFAULT_FORMATS,
   createDefaultSettings,
   mergeSettings,
@@ -5379,6 +5390,8 @@ __define("setup-health-view.js", function (module, exports, __require) {
 // `setIcon`, but it never imports `obsidian` itself. It never decides what an
 // action does: every button hands its action to `run`.
 
+const { PERIOD_SHORT_LABELS } = __require('./engine.js');
+
 const KIND_ICONS = {
   ok: 'circle-check',
   warn: 'triangle-alert',
@@ -5387,13 +5400,6 @@ const KIND_ICONS = {
 
 const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
 
-const SHORT_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 function icon(el, name, setIcon, cls) {
   const span = el.createSpan({
@@ -5461,7 +5467,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
       attr: { type: 'button', 'aria-label': `${entry.label}: ${entry.text}. Edit.` },
     });
     icon(chip, CHIP_ICONS[entry.kind] || CHIP_ICONS.warn, setIcon);
-    chip.createSpan({ text: SHORT_LABELS[entry.period] || entry.period });
+    chip.createSpan({ text: PERIOD_SHORT_LABELS[entry.period] || entry.period });
     chip.addEventListener('click', () => run(chipAction(entry)));
   }
 
@@ -6344,6 +6350,7 @@ const {
   selectionSummary,
   defaultSelection,
   toggleWeekendDay,
+  periodsOn,
   DAY_NAMES,
 } = __require('./engine.js');
 const {
@@ -7001,7 +7008,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
     });
     // No card while every period is off: there is no note to preview.
-    if (!Object.values(this.plugin.settings.periods).some((config) => config.enabled === true)) return;
+    if (periodsOn(this.plugin.settings).length === 0) return;
     preview = new NotePreviewView(body, {
       SettingGroup,
       engine: this.plugin.engine,

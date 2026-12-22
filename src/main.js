@@ -30,6 +30,7 @@ const {
   selectionSummary,
   defaultSelection,
   toggleWeekendDay,
+  periodsOn,
   DAY_NAMES,
 } = require('./engine.js');
 const {
@@ -687,7 +688,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
     });
     // No card while every period is off: there is no note to preview.
-    if (!Object.values(this.plugin.settings.periods).some((config) => config.enabled === true)) return;
+    if (periodsOn(this.plugin.settings).length === 0) return;
     preview = new NotePreviewView(body, {
       SettingGroup,
       engine: this.plugin.engine,

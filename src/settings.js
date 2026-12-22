@@ -26,6 +26,20 @@ const PERIOD_LABELS = {
   yearly: 'Yearly notes',
 };
 
+/** The short name a period goes by: in a sentence, a grid column, a chip or a switch. */
+const PERIOD_SHORT_LABELS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+/** The periods that are on, in period order. */
+function periodsOn(settings) {
+  return PERIODS.filter((period) => ((settings.periods || {})[period] || {}).enabled === true);
+}
+
 /** Every section's base default; the ones defaulting off are strict opt-in. */
 function sectionDefaults() {
   return {
@@ -156,6 +170,8 @@ function mergeSettings(stored = {}) {
 module.exports = {
   PERIODS,
   PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  periodsOn,
   DEFAULT_FORMATS,
   createDefaultSettings,
   mergeSettings,

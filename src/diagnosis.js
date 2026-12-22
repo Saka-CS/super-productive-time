@@ -16,13 +16,7 @@
 // module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period is named by in a sentence. */
-const PERIOD_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
+const { PERIOD_SHORT_LABELS: PERIOD_LABELS } = require('./settings.js');
 
 /** The standard closing sentence for an unexpected failure. */
 const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
@@ -486,7 +480,6 @@ function recognitionText(recognition) {
 }
 
 module.exports = {
-  PERIOD_LABELS,
   RETRY_REPORT,
   discoveryReasonText,
   candidateReasonText,

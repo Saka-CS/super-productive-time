@@ -26,11 +26,10 @@
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS } = require('./engine.js');
+const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, periodsOn } = require('./engine.js');
 const { card } = require('./settings-frame-view.js');
-const { PERIOD_SHORT, glow } = require('./notes-page-view.js');
+const { glow } = require('./notes-page-view.js');
 
-const VIEWS = ['example', 'last', 'soFar'];
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 const PILL_MS = 380;
 const SLIDE_MS = 400;
@@ -100,7 +99,7 @@ class NotePreviewView {
 
   /** The periods that are on, in order: the period switch lists only these. */
   periods() {
-    return PERIODS.filter((period) => this.settings.periods[period].enabled === true);
+    return periodsOn(this.settings);
   }
 
   /**
@@ -261,7 +260,7 @@ class NotePreviewView {
     const period = this.state.period;
 
     const previews = {};
-    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
+    for (const view of PREVIEW_VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
     if (generation !== this.generation) return false;
     if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = 'example';
     const preview = previews[this.state.view];
@@ -269,14 +268,14 @@ class NotePreviewView {
     this.drawSwitch(
       this.periodBar,
       'period',
-      periods.map((key) => [key, PERIOD_SHORT[key]]),
+      periods.map((key) => [key, PERIOD_SHORT_LABELS[key]]),
       period,
       (key) => this.pickPeriod(key),
     );
     this.drawSwitch(
       this.viewBar,
       'view',
-      VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
+      PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
       this.state.view,
       (key) => this.pickView(key),
     );

@@ -23,8 +23,8 @@ const {
   hasRenderableActivity,
 } = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
+const { PERIOD_SHORT_LABELS } = require('./settings.js');
 const {
-  PERIOD_LABELS,
   describeReason,
   causeHint,
   RETRY_REPORT,
@@ -183,7 +183,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const row = {
         period,
-        label: PERIOD_LABELS[period],
+        label: PERIOD_SHORT_LABELS[period],
         usable,
         reason: null,
         reasonText: null,

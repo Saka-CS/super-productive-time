@@ -10,7 +10,7 @@
 
 const { readCalendarConfiguration } = require('./calendar.js');
 const { readSnapshot } = require('./snapshot.js');
-const { normalizeFolder, periodDaysAt } = require('./periods.js');
+const { UNIT_BY_PERIOD, normalizeFolder, periodDaysAt } = require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = require('./render.js');
 const { PERIODS, DEFAULT_FORMATS } = require('./settings.js');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = require('./example.js');
@@ -26,8 +26,6 @@ const OWN_VIEW_LABELS = {
   quarterly: { last: 'Last quarter', soFar: 'This quarter so far' },
   yearly: { last: 'Last year', soFar: 'This year so far' },
 };
-
-const UNIT_BY_PERIOD = { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
 
 /** What the data switch calls `view` on `period`'s note. */
 function viewLabel(period, view) {

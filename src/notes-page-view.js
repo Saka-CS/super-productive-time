@@ -10,17 +10,15 @@
 // which sections a period can have, which sections are add-ons and what each
 // sample shows all come from the engine.
 
-const { PERIODS, PERIOD_LABELS, DEFAULT_FORMATS, SECTION_ADD_ONS } = require('./engine.js');
+const {
+  PERIODS,
+  PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  DEFAULT_FORMATS,
+  SECTION_ADD_ONS,
+  periodsOn,
+} = require('./engine.js');
 const { card } = require('./settings-frame-view.js');
-
-/** Each period's column heading in the grid. */
-const PERIOD_SHORT = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 /** How long a change's glow holds at full strength, then how long it fades (#72). */
 const GLOW_HOLD_MS = 1600;
@@ -115,7 +113,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
             });
           if (folderEl) {
             folderEl.addClass('spt-period-folder');
-            folderEl.setAttr('aria-label', `${PERIOD_SHORT[period]} folder`);
+            folderEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} folder`);
             folderEl.setAttr('data-spt-folder', period);
           }
         });
@@ -133,7 +131,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
           if (text.inputEl) {
             text.inputEl.addClass('spt-period-format');
             text.inputEl.setAttr('data-spt-format', period);
-            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT[period]} filename format`);
+            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} filename format`);
           }
         });
       }
@@ -159,7 +157,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
 }
 
 function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist, onSectionChange = () => {} }) {
-  const columns = PERIODS.filter((period) => settings.periods[period].enabled === true);
+  const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
     for (const [period, cells] of Object.entries(columnCells)) {
@@ -183,7 +181,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   const head = table.createEl('thead').createEl('tr');
   head.createEl('th', { text: 'Section', attr: { scope: 'col' } });
   for (const period of columns) {
-    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT[period], attr: { scope: 'col' } }));
+    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT_LABELS[period], attr: { scope: 'col' } }));
   }
 
   const boxes = [];
@@ -253,7 +251,6 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 }
 
 module.exports = {
-  PERIOD_SHORT,
   drawNotesPage,
   glow,
 };
