@@ -8,9 +8,7 @@ The vocabulary this project uses. One meaning per term; if a word is not here, d
 "worked hours", "logged time" or "spent time".
 
 **Tracked day** — A day with at least one non-zero tracked-hours entry. "Tracked days" counts
-tracked days, not calendar days. Never "days worked". (The stored settings key `daysWorked` is a
-deliberate compatibility exception: it names the tracked-days section, is kept so saved settings
-still load, and is never shown.)
+tracked days, not calendar days. Never "days worked".
 
 **Elapsed day** — A calendar day of a period that is not in the future: the period's start through
 today while the period is in progress, every day once its last day has arrived, and none before it
@@ -89,12 +87,28 @@ phone gets the hours snapshot, and most methods need it turned on per device.
 
 **Project share** — One project's fraction of a period total.
 
-**By weekday** — A period's tracked hours totalled per weekday, in work-week order. Totals, never
-averages per occurrence of the weekday.
+**Weekday table** — A period's tracked hours totalled per weekday, in work-week order. Totals, never
+averages per occurrence of the weekday. Never "by weekday".
 
-**Share shift** — A project's displayed project share minus its share in the previous period's
-matching window, stated in percentage points. Never "mix delta" or "drift".
+**Share change** — A project's displayed project share minus its share in the previous period's
+matching window, stated in percentage points. Never "share shift", "mix delta" or "drift".
 
 **Renderable activity** — What a period has to show: tracked hours, or a positive focus-session or
 tasks-done count for a detail that period displays. A period without renderable activity gets no
 hours block.
+
+**Note preview** — The hours block a period's note would get under the current settings, shown
+before anything is written. It shows one of three views: last, so far or example.
+
+**Last** — The most recent completed period, from the hours snapshot.
+
+**So far** — The period in progress, from the hours snapshot, through today.
+
+**Example** — A made-up, complete period that ships with the plugin and is the same for everyone.
+It needs no hours snapshot, so it can show every section.
+
+## Setup
+
+**Setup health** — Whether the plugin can do its job: backups found, an hours snapshot built, and
+at least one period turned on with a folder. It lists each problem with an action that fixes it.
+Never "status" or "health card".
