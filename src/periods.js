@@ -38,6 +38,19 @@ function normalizeFolder(folder) {
   return normalizePath(folder).replace(/^\/+|\/+$/g, '');
 }
 
+/**
+ * The vault path of the note named `key` in `folder`: the one path rule
+ * refresh, backfill, the period rows and the note preview all share.
+ */
+function notePathOf(folder, key) {
+  return normalizePath(`${normalizeFolder(folder)}/${key}.md`);
+}
+
+/** The vault path of the note `format` names for `date` in `folder`. */
+function periodNotePath(folder, format, date) {
+  return notePathOf(folder, date.format(format));
+}
+
 function basenameOf(path) {
   const normalized = normalizePath(path);
   const index = normalized.lastIndexOf('/');
@@ -191,7 +204,7 @@ function titleFormatDiagnostics(candidates) {
  * One period's public status row: {period, usable, reason, reasonText}.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
- * cause followed by its fix; the settings panel prefixes the period label.
+ * cause followed by its fix; setup health prefixes the period label.
  */
 function statusRow(entry) {
   const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
@@ -219,11 +232,10 @@ function periodRow(env, period) {
     return { line: 'Set a folder, or no note is written.', warn: true, folderWarn: true };
   }
   if (entry.reason) {
-    const { cause } = describeReason(entry.reason, { period });
-    return { line: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`, warn: true, folderWarn: false };
+    return { line: describeReason(entry.reason, { period }).causeSentence, warn: true, folderWarn: false };
   }
-  const name = calendar.now().format(entry.format);
-  return { line: `Today's note: ${entry.folder}/${name}.md`, warn: false, folderWarn: false };
+  const path = periodNotePath(entry.folder, entry.format, calendar.now());
+  return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 
 function rangeDays(parsed, unit) {
@@ -314,6 +326,8 @@ module.exports = {
   UNIT_BY_PERIOD,
   normalizePath,
   normalizeFolder,
+  notePathOf,
+  periodNotePath,
   basenameOf,
   parentOf,
   effectiveFormat,

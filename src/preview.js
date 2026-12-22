@@ -10,9 +10,9 @@
 
 const { readCalendarConfiguration } = require('./calendar.js');
 const { readSnapshot } = require('./snapshot.js');
-const { normalizeFolder, periodDaysAt } = require('./periods.js');
+const { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = require('./render.js');
-const { PERIODS, DEFAULT_FORMATS } = require('./settings.js');
+const { PERIODS } = require('./settings.js');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = require('./example.js');
 
 /** The views of the note preview, in the order the data switch lists them. */
@@ -26,8 +26,6 @@ const OWN_VIEW_LABELS = {
   quarterly: { last: 'Last quarter', soFar: 'This quarter so far' },
   yearly: { last: 'Last year', soFar: 'This year so far' },
 };
-
-const UNIT_BY_PERIOD = { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
 
 /** What the data switch calls `view` on `period`'s note. */
 function viewLabel(period, view) {
@@ -49,7 +47,7 @@ function withStillOn(settings, period, section) {
 }
 
 /** The Example rendering of `period` under `settings`: {body, sections, date}. */
-function renderExample(env, calendar, settings, period) {
+function renderExample(calendar, settings, period) {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
   const rendered = renderBlockBody(
     { period, days: periodDaysAt(period, date) },
@@ -60,13 +58,34 @@ function renderExample(env, calendar, settings, period) {
   return { ...rendered, date };
 }
 
-/** The note a period's reference date names: its title and its path. */
+/**
+ * The note a period's reference date names, by the path a refresh writes:
+ * its title and its path. Without a filename format no note is named.
+ */
 function noteName(calendar, period, date) {
   const config = calendar.periods[period];
-  const formatted = date.format(config.format.trim() || DEFAULT_FORMATS[period]);
-  const title = formatted.split('/').pop() || formatted;
-  const folder = normalizeFolder(config.folder);
-  return { title, path: `${folder ? `${folder}/` : ''}${formatted}.md` };
+  if (!config.format.trim()) return { title: '', path: '' };
+  const path = periodNotePath(config.folder, config.format, date);
+  return { title: basenameOf(path).replace(/\.md$/i, ''), path };
+}
+
+/** One view of `period`'s note, from an already read snapshot (null when there is none). */
+function previewOf(calendar, settings, period, view, snapshot) {
+  const label = viewLabel(period, view);
+  if (view === 'example') {
+    const { body, sections, parts, date } = renderExample(calendar, settings, period);
+    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  }
+  if (!snapshot) {
+    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
+  }
+  const now = calendar.now();
+  const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
+  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+    calendar,
+    now,
+  });
+  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
 }
 
 /**
@@ -91,32 +110,37 @@ async function notePreview(env, period, view, { stillOn = null } = {}) {
   if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
   const calendar = readCalendarConfiguration(env);
   const settings = withStillOn(env.settings(), period, stillOn);
-  const label = viewLabel(period, view);
-  if (view === 'example') {
-    const { body, sections, parts, date } = renderExample(env, calendar, settings, period);
-    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
-  }
-
-  const { snapshot } = await readSnapshot(env);
-  if (!snapshot) {
-    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
-  }
-  const now = calendar.now();
-  const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
-    calendar,
-    now,
-  });
-  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  const snapshot = view === 'example' ? null : (await readSnapshot(env)).snapshot;
+  return previewOf(calendar, settings, period, view, snapshot);
 }
 
-/** The settings a sample needs: no heading, and only `section` (with what it rides on) on. */
+/**
+ * Every view of `period`'s note at once, keyed by view in `PREVIEW_VIEWS`
+ * order, from a single read of the hours snapshot: what the preview card
+ * draws each time. Same views and `stillOn` as `notePreview`.
+ *
+ * @returns {Promise<Record<string, object>>}
+ */
+async function notePreviews(env, period, { stillOn = null } = {}) {
+  if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
+  const calendar = readCalendarConfiguration(env);
+  const settings = withStillOn(env.settings(), period, stillOn);
+  const { snapshot } = await readSnapshot(env);
+  return Object.fromEntries(PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)]));
+}
+
+/**
+ * The settings a sample needs: no heading, and only `section` (with what it
+ * rides on) on. Share change is a column after the share it compares, so its
+ * sample shows the share column whatever the setting.
+ */
 function sampleSettings(settings, period, section) {
   const sections = {};
   for (const name of applicableSections(period)) sections[name] = false;
   sections[section] = true;
   if (SECTION_ADD_ONS[section]) sections[SECTION_ADD_ONS[section]] = true;
-  return withSections({ ...settings, heading: '' }, period, sections);
+  const showShare = section === 'shareChange' ? true : settings.showShare;
+  return withSections({ ...settings, heading: '', showShare }, period, sections);
 }
 
 /** A rendered sample: a stat line without its bold, or a table's header and first row. */
@@ -145,7 +169,7 @@ function sectionSamples(env, periods = []) {
   for (const period of order) {
     for (const section of applicableSections(period)) {
       if (samples[section]) continue;
-      const { body } = renderExample(env, calendar, sampleSettings(settings, period, section), period);
+      const { body } = renderExample(calendar, sampleSettings(settings, period, section), period);
       samples[section] = { period, text: sampleText(body) };
     }
   }
@@ -155,5 +179,6 @@ function sectionSamples(env, periods = []) {
 module.exports = {
   PREVIEW_VIEWS,
   notePreview,
+  notePreviews,
   sectionSamples,
 };

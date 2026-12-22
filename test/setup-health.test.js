@@ -172,7 +172,7 @@ test('a manual backups folder that cannot be used names the folder and why', asy
   assert.equal(health.problems[0].action.id, 'detect');
 });
 
-test('no backups and no snapshot means "Nothing is being written", fixed by Detect and Rebuild', async () => {
+test('no backups and no snapshot means "Nothing is being written", fixed by Detect alone', async () => {
   const { env } = desktop({ backupsFound: false, snapshotText: null });
 
   const health = await createEngine(env).setupHealth();
@@ -192,7 +192,7 @@ test('no backups and no snapshot means "Nothing is being written", fixed by Dete
     {
       kind: 'error',
       text: 'There is no snapshot yet, so no note gets an hours block.',
-      action: { id: 'rebuild', label: 'Rebuild' },
+      action: null,
     },
   ]);
 });
@@ -224,7 +224,7 @@ test('an unreadable snapshot file is reported as such', async () => {
     health.problems[1].text,
     'The snapshot file could not be read, so no note gets an hours block.',
   );
-  assert.equal(health.problems[1].action.id, 'rebuild');
+  assert.equal(health.problems[1].action, null);
 });
 
 test('a period on without a folder is "No folder", and Set folder names that period', async () => {

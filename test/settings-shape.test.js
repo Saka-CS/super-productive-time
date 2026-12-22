@@ -179,8 +179,7 @@ test('each period master switch off leaves its notes untouched and reports why',
     assert.deepEqual(writes, [], period);
     assert.equal(readFile(note), 'Existing text.\n', period);
 
-    const status = await engine.status();
-    const entry = status.periods.find((candidate) => candidate.period === period);
+    const entry = engine.periodStatus().find((candidate) => candidate.period === period);
     assert.equal(entry.usable, false, period);
     assert.equal(entry.reason, 'disabled-in-settings', period);
   }

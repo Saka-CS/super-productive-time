@@ -98,9 +98,9 @@ test('a snapshot left at the old vault path is never read', async () => {
   assert.equal(read.snapshot, null);
   assert.equal(read.reason, 'no-snapshot');
 
-  const status = await engine.status();
-  assert.equal(status.available, false);
-  assert.equal(status.snapshotPath, PLUGIN_SNAPSHOT);
+  const { snapshot: facts } = await engine.setupHealth();
+  assert.equal(facts.available, false);
+  assert.equal(facts.path, PLUGIN_SNAPSHOT);
 
   const outcome = await engine.refreshNote(WEEKLY_NOTE);
   assert.equal(outcome.status, 'skipped');

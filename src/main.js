@@ -30,6 +30,7 @@ const {
   selectionSummary,
   defaultSelection,
   toggleWeekendDay,
+  periodsOn,
   DAY_NAMES,
 } = require('./engine.js');
 const {
@@ -65,21 +66,6 @@ const BACKFILL_COMMAND_ID = 'backfill';
 // through the environment's `snapshotFile`.
 const SNAPSHOT_FILE_NAME = 'snapshot.json';
 
-const SECTION_LABELS = {
-  total: 'Total',
-  trackedDays: 'Tracked days',
-  average: 'Average',
-  weekendShare: 'Weekend',
-  focusSessions: 'Focus',
-  tasksDone: 'Tasks done',
-  tasksCreated: 'Tasks created',
-  change: 'Compared with last period',
-  projectTable: 'Project table',
-  shareChange: 'Share change',
-  weekTable: 'Week table',
-  monthTable: 'Month table',
-  weekdayTable: 'Weekday table',
-};
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -144,7 +130,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
   /**
    * The load-time rebuild. Having no backups is normal and stays quiet; only
-   * a failure the person can act on is reported, and the status panel always
+   * a failure the person can act on is reported, and setup health always
    * reflects whatever happened.
    */
   async rebuildSnapshotOnLoad() {
@@ -456,7 +442,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     await this.refreshSetupHealth();
   }
 
-  /** General: the setup health card, then the Backups and Weeks cards. */
+  /** General: setup health, then the Backups and Weeks cards. */
   renderGeneral(body) {
     this.healthEl = body.createDiv({ cls: 'spt-health-host' });
     this.renderBackups(body);
@@ -580,7 +566,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     });
   }
 
-  /** Display: the Hours block and Numbers cards, as in the lab. */
+  /** Display: the Hours block card (heading, level, insertion point) and the Numbers card (decimals, share column, zero rows). */
   renderDisplay(body) {
     const settings = this.plugin.settings;
 
@@ -681,20 +667,19 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
-      sectionLabels: SECTION_LABELS,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
+      onSectionHover: (section) => preview && preview.light(section),
     });
     // No card while every period is off: there is no note to preview.
-    if (!Object.values(this.plugin.settings.periods).some((config) => config.enabled === true)) return;
+    if (periodsOn(this.plugin.settings).length === 0) return;
     preview = new NotePreviewView(body, {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
       state: this.previewState,
       renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, '', this.plugin),
-      sectionLabels: SECTION_LABELS,
       setIcon,
       onShow: (period) => grid.showColumn(period),
     });

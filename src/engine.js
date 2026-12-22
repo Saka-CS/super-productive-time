@@ -133,18 +133,6 @@
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
- * `status()`             fresh, read-only view for the settings page. Reads the
- *                        existing snapshot file only: it never builds one and
- *                        never asks the backups capability, so it is safe on
- *                        mobile and with no backups directory. Nothing is
- *                        cached; every call re-reads the plugin
- *                        settings and the snapshot. Resolves to
- *                        {snapshotPath, available, generatedAt, sourceBackup,
- *                         ageMs, age, trackedDays, activityDays, reason,
- *                         periods}. `activityDays` counts distinct days with
- *                        tracked hours, focus sessions or tasks done, and
- *                        falls back to `trackedDays` for a snapshot without
- *                        activity data.
  * `setupHealth()`        read-only setup health for the settings tab's
  *                        General page (src/setup-health.js): {kind ('ok' |
  *                        'warn' | 'error'), headline, snapshot, backups,
@@ -152,8 +140,30 @@
  *                        problem is {kind, text, action} with an action id
  *                        the view maps to rebuild, detect or navigation;
  *                        rebuild and detect only where a filesystem exists.
- *                        Never builds, detects or writes.
- * `discoverBackups()`   scans Super Productivity's known backup locations
+ *                        `snapshot` is {path, available, reason, ageMs, built,
+ *                        trackedDays, activityDays, kind}: `activityDays`
+ *                        counts distinct days with tracked hours, focus
+ *                        sessions or tasks done, and falls back to
+ *                        `trackedDays` for a snapshot without activity data.
+ *                        Reads the settings and the snapshot afresh on every
+ *                        call; never builds, detects or writes.
+ * `notePreview(period, view, {stillOn})`
+ *                        the note preview (src/preview.js): the hours block
+ *                        `period`'s note would get in `view` ('example',
+ *                        'last' or 'soFar'), with its title, path, the
+ *                        sections it shows and where each sits. Never writes.
+ * `notePreviews(period, {stillOn})`
+ *                        every view of that note at once, keyed by view, from
+ *                        one read of the hours snapshot.
+ * `sectionSamples(periods)`
+ *                        the sample line under each section of the settings
+ *                        tab's grid, rendered from the Example.
+ * `periodRow(period)`    the line under a period's row on the settings tab's
+ *                        Notes page, and whether it warns.
+ * `sectionBlocker(period, section)`
+ *                        why that grid box cannot be ticked now, as its hint,
+ *                        or null when it can.
+ * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
  *                        the automatic backup files it holds and picking the
@@ -166,8 +176,8 @@
  * `backupsStatus()`      the effective backups source: a manually configured
  *                        directory (`source: 'setting'`) wins over detection,
  *                        and an empty setting means auto-detect. Same shape as
- *                        `discoverBackups()`. The status panel uses this to
- *                        show the directory, its source and any failure.
+ *                        `discoverBackups()`. Setup health uses this to show
+ *                        the directory, its source and any failure.
  *
  * Snapshot building honours the same rule: a manual directory is read as-is,
  * an empty setting is detected, and a failed detection leaves any existing
@@ -242,6 +252,7 @@ const periods = require('./periods.js');
 const settingsModule = require('./settings.js');
 const snapshotModule = require('./snapshot.js');
 const renderModule = require('./render.js');
+const sectionsModule = require('./sections.js');
 const discoverModule = require('./discover.js');
 const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
@@ -250,28 +261,6 @@ const weekendModule = require('./weekend.js');
 const { setupHealth } = require('./setup-health.js');
 const previewModule = require('./preview.js');
 const { DAY_NAMES } = require('./weekdays.js');
-
-/**
- * Fresh status for the settings page. Deliberately backend-free: only the
- * existing snapshot file is read.
- */
-async function readStatus(env) {
-  const read = await snapshotModule.readSnapshot(env);
-  const snapshot = read.snapshot;
-
-  return {
-    snapshotPath: env.snapshotFile.path,
-    available: Boolean(snapshot),
-    generatedAt: snapshot ? snapshot.generatedAt : null,
-    sourceBackup: snapshot ? snapshot.sourceBackup : null,
-    ageMs: snapshot ? read.ageMs : null,
-    age: snapshot ? snapshotModule.formatAge(read.ageMs) : null,
-    trackedDays: snapshotModule.trackedDayCount(snapshot),
-    activityDays: snapshotModule.activityDayCount(snapshot),
-    reason: snapshot ? null : read.reason || 'no-snapshot',
-    periods: periods.periodStatus(env),
-  };
-}
 
 function createEngine(env) {
   return {
@@ -285,10 +274,6 @@ function createEngine(env) {
 
     applicableSections(period) {
       return renderModule.applicableSections(period);
-    },
-
-    status() {
-      return readStatus(env);
     },
 
     rebuildSnapshot() {
@@ -343,12 +328,20 @@ function createEngine(env) {
       return previewModule.notePreview(env, period, view, options);
     },
 
+    notePreviews(period, options) {
+      return previewModule.notePreviews(env, period, options);
+    },
+
     sectionSamples(periods) {
       return previewModule.sectionSamples(env, periods);
     },
 
     periodRow(period) {
       return periods.periodRow(env, period);
+    },
+
+    sectionBlocker(period, section) {
+      return sectionsModule.sectionBlocker(env.settings(), period, section);
     },
   };
 }
@@ -359,9 +352,14 @@ module.exports = {
   defaultSelection: backfillModule.defaultSelection,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
+  PERIOD_SHORT_LABELS: settingsModule.PERIOD_SHORT_LABELS,
+  PREVIEW_VIEWS: previewModule.PREVIEW_VIEWS,
+  periodsOn: settingsModule.periodsOn,
   DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
-  APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
-  SECTION_ADD_ONS: renderModule.SECTION_ADD_ONS,
+  APPLICABLE_SECTIONS: sectionsModule.APPLICABLE_SECTIONS,
+  SECTION_ADD_ONS: sectionsModule.SECTION_ADD_ONS,
+  SECTION_KEYS: sectionsModule.SECTION_KEYS,
+  SECTION_LABELS: sectionsModule.SECTION_LABELS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,

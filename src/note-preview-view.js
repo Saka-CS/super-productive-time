@@ -26,11 +26,10 @@
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS } = require('./engine.js');
+const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = require('./engine.js');
 const { card } = require('./settings-frame-view.js');
-const { PERIOD_SHORT, glow } = require('./notes-page-view.js');
+const { glow } = require('./notes-page-view.js');
 
-const VIEWS = ['example', 'last', 'soFar'];
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 const PILL_MS = 380;
 const SLIDE_MS = 400;
@@ -66,13 +65,11 @@ class NotePreviewView {
    * @param {object} options.settings  the live plugin settings
    * @param {{period: string|null, view: string}} options.state  what is picked; edited in place
    * @param {(markdown: string, el: HTMLElement) => Promise<void>} options.renderMarkdown  renders into `el`
-   * @param {Record<string, string>} options.sectionLabels  each section's visible name
    * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
    * @param {(period: string) => void} [options.onShow]  told which period's note is shown
    */
-  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, sectionLabels, setIcon, onShow = () => {} }) {
+  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, setIcon, onShow = () => {} }) {
     this.engine = engine;
-    this.sectionLabels = sectionLabels;
     this.setIcon = setIcon;
     this.settings = settings;
     this.state = state;
@@ -85,6 +82,8 @@ class NotePreviewView {
     this.block = null;
     // The last change's part, marked until the next change: {period, section}.
     this.marked = null;
+    // The section whose grid row the pointer or focus is on, lit in the note.
+    this.lit = null;
     this.pillAt = {};
 
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
@@ -100,7 +99,7 @@ class NotePreviewView {
 
   /** The periods that are on, in order: the period switch lists only these. */
   periods() {
-    return PERIODS.filter((period) => this.settings.periods[period].enabled === true);
+    return periodsOn(this.settings);
   }
 
   /**
@@ -161,13 +160,13 @@ class NotePreviewView {
    * The note shown cannot show `section` (own hours without it, such as no
    * focus sessions yesterday): switch to Example, say why, and redraw it (as
    * it was, for a cleared box). Returns whether the redrawn note is shown.
-   * Example itself has nowhere else to go; there the grid cell's glow is the
-   * only feedback (Share change with the share column hidden).
+   * Example itself shows every section that can be ticked, so it has nowhere
+   * else to go.
    */
   async cannotShow(period, section, on) {
     if (this.state.view === 'example' || !this.shown) return false;
     const from = this.shown.label;
-    const what = this.sectionLabels[section] || section;
+    const what = SECTION_LABELS[section] || section;
     this.state.view = 'example';
     this.say(
       on
@@ -191,13 +190,33 @@ class NotePreviewView {
     const block = this.block;
     if (!part || !block || typeof block.querySelectorAll !== 'function') return [];
     if (part.kind === 'stat') {
-      const stats = [...block.querySelectorAll('strong')].filter((el) => !el.closest('table'));
+      // Stats are the bold runs of the stat lines: never bold text in the
+      // heading or in a table.
+      const stats = [...block.querySelectorAll('strong')].filter(
+        (el) => !el.closest('table, h1, h2, h3, h4, h5, h6'),
+      );
       return stats[part.index] ? [stats[part.index]] : [];
     }
     const table = block.querySelectorAll('table')[part.index];
     if (!table) return [];
     if (part.kind === 'table') return [table];
     return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean);
+  }
+
+  /**
+   * Lights `section`'s part in the note shown while its grid row has the
+   * pointer or focus; `null` puts the light out. A redrawn note keeps it.
+   */
+  light(section) {
+    this.lit = section;
+    this.paintLight();
+  }
+
+  paintLight() {
+    const block = this.block;
+    if (!block || typeof block.querySelectorAll !== 'function') return;
+    for (const el of block.querySelectorAll('.spt-preview-lit')) el.removeClass('spt-preview-lit');
+    if (this.lit) for (const part of this.partsOf(this.lit)) part.addClass('spt-preview-lit');
   }
 
   /** Marks the last change's part until the next change. */
@@ -260,8 +279,7 @@ class NotePreviewView {
     if (!periods.includes(this.state.period)) this.state.period = periods[0];
     const period = this.state.period;
 
-    const previews = {};
-    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
+    const previews = await this.engine.notePreviews(period, { stillOn });
     if (generation !== this.generation) return false;
     if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = 'example';
     const preview = previews[this.state.view];
@@ -269,21 +287,23 @@ class NotePreviewView {
     this.drawSwitch(
       this.periodBar,
       'period',
-      periods.map((key) => [key, PERIOD_SHORT[key]]),
+      periods.map((key) => [key, PERIOD_SHORT_LABELS[key]]),
       period,
       (key) => this.pickPeriod(key),
     );
     this.drawSwitch(
       this.viewBar,
       'view',
-      VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
+      PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
       this.state.view,
       (key) => this.pickView(key),
     );
 
-    // The next note is built hidden beside the shown one, then swapped in, so
-    // the card never shows half a note; a newer draw drops this one.
-    const next = this.pageBox.createDiv({ cls: ['spt-preview-page', 'is-pending'] });
+    // The next note is built detached, off the page, and put in only if it is
+    // still the current draw, so the card never shows half a note; a newer
+    // draw drops this one.
+    const next = this.pageBox.ownerDocument.createElement('div');
+    next.addClass('spt-preview-page');
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
@@ -292,22 +312,20 @@ class NotePreviewView {
     } else {
       await this.renderMarkdown(preview.markdown, block);
     }
-    if (generation !== this.generation) {
-      next.remove();
-      return false;
-    }
+    if (generation !== this.generation) return false;
 
     const previous = this.shownPeriod;
     // The same note keeps its place; another note starts at its top.
     const keep = previous === period && this.page ? this.page.scrollTop : 0;
     if (this.page) this.page.remove();
-    next.removeClass('is-pending');
+    this.pageBox.appendChild(next);
     if (keep) next.scrollTop = keep;
     this.page = next;
     this.block = block;
     this.shown = preview;
     this.shownPeriod = period;
     if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
+    this.paintLight();
     this.footEl.setText(
       this.state.view === 'example'
         ? 'Example: a made-up full period, the same for everyone.'

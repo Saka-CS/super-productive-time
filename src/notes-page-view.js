@@ -10,17 +10,17 @@
 // which sections a period can have, which sections are add-ons and what each
 // sample shows all come from the engine.
 
-const { PERIODS, PERIOD_LABELS, DEFAULT_FORMATS, SECTION_ADD_ONS } = require('./engine.js');
+const {
+  PERIODS,
+  PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  DEFAULT_FORMATS,
+  SECTION_ADD_ONS,
+  SECTION_KEYS,
+  SECTION_LABELS,
+  periodsOn,
+} = require('./engine.js');
 const { card } = require('./settings-frame-view.js');
-
-/** Each period's column heading in the grid. */
-const PERIOD_SHORT = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 /** How long a change's glow holds at full strength, then how long it fades (#72). */
 const GLOW_HOLD_MS = 1600;
@@ -28,12 +28,27 @@ const GLOW_FADE_MS = 2000;
 const GLOW_ID = 'spt-glow';
 
 /**
- * Makes `el` glow in the accent colour at once, hold for about 1.6 s, then
- * fade over about 2 s into whatever its own style is then (a lasting mark, a
- * shown column's tint, or nothing). A glow already running on `el` starts
- * over. An element animation, not a class: no keyframes in styles.css and no
- * timers, and it never waits on a frame of the hidden main window. Colour
- * only, so it also runs with reduced motion.
+ * The glow's look, as styles.css defines it on the settings tab
+ * (`--spt-glow`, and `--spt-glow-ring` for a ring), or null where it is not
+ * defined.
+ */
+function glowLook(el, ring) {
+  const win = el.ownerDocument && el.ownerDocument.defaultView;
+  if (!win || typeof win.getComputedStyle !== 'function') return null;
+  const style = win.getComputedStyle(el);
+  const backgroundColor = style.getPropertyValue('--spt-glow').trim();
+  if (!backgroundColor) return null;
+  const boxShadow = ring ? style.getPropertyValue('--spt-glow-ring').trim() : '';
+  return boxShadow ? { backgroundColor, boxShadow } : { backgroundColor };
+}
+
+/**
+ * Makes `el` glow at once, hold for about 1.6 s, then fade over about 2 s
+ * into whatever its own style is then (a lasting mark, a shown column's tint,
+ * or nothing). A glow already running on `el` starts over. Its look lives in
+ * styles.css; its timing is an element animation here, so no timers and it
+ * never waits on a frame of the hidden main window. Colour only, so it also
+ * runs with reduced motion.
  *
  * @param {HTMLElement} el
  * @param {{ring?: boolean}} [options]  `ring` also draws a halo around `el` (a stat in running text)
@@ -43,8 +58,8 @@ function glow(el, { ring = false } = {}) {
   if (typeof el.getAnimations === 'function') {
     for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
   }
-  const strong = 'color-mix(in srgb, var(--interactive-accent) 45%, transparent)';
-  const lit = ring ? { backgroundColor: strong, boxShadow: `0 0 0 3px ${strong}` } : { backgroundColor: strong };
+  const lit = glowLook(el, ring);
+  if (!lit) return;
   const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
   // No last keyframe: the glow fades into the element's own style.
   const animation = el.animate(
@@ -69,13 +84,14 @@ function glow(el, { ring = false } = {}) {
  * @param {Function} options.SettingGroup  Obsidian's `SettingGroup`
  * @param {object} options.engine  the plugin's engine
  * @param {object} options.settings  the live plugin settings, edited in place
- * @param {Record<string, string>} options.sectionLabels  each section's visible name, in block order
  * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
+ * @param {(section: string|null) => void} [options.onSectionHover]  told which
+ *   section's grid row the pointer or focus is on, and `null` when it leaves
  * @returns {{showColumn: (period: string) => void}} tints the grid column of
  *   the period the note preview shows
  */
@@ -115,7 +131,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
             });
           if (folderEl) {
             folderEl.addClass('spt-period-folder');
-            folderEl.setAttr('aria-label', `${PERIOD_SHORT[period]} folder`);
+            folderEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} folder`);
             folderEl.setAttr('data-spt-folder', period);
           }
         });
@@ -133,7 +149,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
           if (text.inputEl) {
             text.inputEl.addClass('spt-period-format');
             text.inputEl.setAttr('data-spt-format', period);
-            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT[period]} filename format`);
+            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} filename format`);
           }
         });
       }
@@ -158,8 +174,11 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
   }
 }
 
-function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist, onSectionChange = () => {} }) {
-  const columns = PERIODS.filter((period) => settings.periods[period].enabled === true);
+function drawSectionsGrid(
+  body,
+  { SettingGroup, engine, settings, persist, onSectionChange = () => {}, onSectionHover = () => {} },
+) {
+  const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
     for (const [period, cells] of Object.entries(columnCells)) {
@@ -169,7 +188,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   if (columns.length === 0) return { showColumn };
 
   const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
-  const sections = Object.keys(sectionLabels).filter((section) =>
+  const sections = SECTION_KEYS.filter((section) =>
     columns.some((period) => applicable[period].includes(section)),
   );
   const samples = engine.sectionSamples(columns);
@@ -183,27 +202,31 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   const head = table.createEl('thead').createEl('tr');
   head.createEl('th', { text: 'Section', attr: { scope: 'col' } });
   for (const period of columns) {
-    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT[period], attr: { scope: 'col' } }));
+    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT_LABELS[period], attr: { scope: 'col' } }));
   }
 
   const boxes = [];
-  const paintAddOns = () => {
+  // A box that would show nothing is disabled, with the engine's hint: an
+  // add-on while what it adds to is off, Share change while the share column
+  // is hidden.
+  const paintBlocked = () => {
     for (const { box, cell, period, section } of boxes) {
-      const parent = SECTION_ADD_ONS[section];
-      if (!parent) continue;
-      // An add-on shows nothing while what it adds to is off.
-      const off = settings.periods[period].sections[parent] !== true;
-      cell.toggleClass('spt-grid-off', off);
-      box.disabled = off;
-      cell.setAttr('title', off ? `Turn on ${sectionLabels[parent]} first` : '');
+      const blocker = engine.sectionBlocker(period, section);
+      cell.toggleClass('spt-grid-off', blocker !== null);
+      box.disabled = blocker !== null;
+      cell.setAttr('title', blocker || '');
     }
   };
 
   const rows = table.createEl('tbody');
   for (const section of sections) {
     const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
+    row.addEventListener('mouseenter', () => onSectionHover(section));
+    row.addEventListener('mouseleave', () => onSectionHover(null));
+    row.addEventListener('focusin', () => onSectionHover(section));
+    row.addEventListener('focusout', () => onSectionHover(null));
     const name = row.createEl('th', { attr: { scope: 'row' } });
-    name.createDiv({ cls: 'spt-grid-name', text: sectionLabels[section] });
+    name.createDiv({ cls: 'spt-grid-name', text: SECTION_LABELS[section] });
     if (samples[section] && samples[section].text) {
       name.createEl('code', { cls: 'spt-grid-sample', text: samples[section].text });
     }
@@ -220,7 +243,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       const box = cell.createEl('input', {
         attr: {
           type: 'checkbox',
-          'aria-label': `${sectionLabels[section]} in ${period} notes`,
+          'aria-label': `${SECTION_LABELS[section]} in ${period} notes`,
           'data-spt-period': period,
           'data-spt-section': section,
         },
@@ -234,7 +257,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
         const saved = persist(() => {
           settings.periods[period].sections[section] = on;
         });
-        paintAddOns();
+        paintBlocked();
         // The cell answers the click at once; the preview follows in turn.
         glow(cell);
         onSectionChange(period, section, on);
@@ -243,7 +266,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       boxes.push({ box, cell, period, section });
     }
   }
-  paintAddOns();
+  paintBlocked();
 
   grid.group.listEl.createDiv({
     cls: 'spt-grid-note',
@@ -253,7 +276,6 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 }
 
 module.exports = {
-  PERIOD_SHORT,
   drawNotesPage,
   glow,
 };

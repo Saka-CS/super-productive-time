@@ -13,6 +13,7 @@ const {
   normalizeWeekStart,
   normalizeWeekendDays,
 } = require('./weekdays.js');
+const { sectionDefaults } = require('./sections.js');
 
 /** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
@@ -26,23 +27,18 @@ const PERIOD_LABELS = {
   yearly: 'Yearly notes',
 };
 
-/** Every section's base default; the ones defaulting off are strict opt-in. */
-function sectionDefaults() {
-  return {
-    total: true,
-    trackedDays: false,
-    average: false,
-    weekendShare: false,
-    focusSessions: false,
-    tasksDone: false,
-    tasksCreated: false,
-    change: false,
-    projectTable: true,
-    shareChange: false,
-    weekTable: false,
-    monthTable: false,
-    weekdayTable: false,
-  };
+/** The short name a period goes by: in a sentence, a grid column, a chip or a switch. */
+const PERIOD_SHORT_LABELS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+/** The periods that are on, in period order. */
+function periodsOn(settings) {
+  return PERIODS.filter((period) => ((settings.periods || {})[period] || {}).enabled === true);
 }
 
 /** The filename format a fresh install fills in for each period. */
@@ -156,6 +152,8 @@ function mergeSettings(stored = {}) {
 module.exports = {
   PERIODS,
   PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  periodsOn,
   DEFAULT_FORMATS,
   createDefaultSettings,
   mergeSettings,

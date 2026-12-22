@@ -46,6 +46,9 @@ test("a period that is set up names today's note, and follows each keystroke", (
 
   settings.periods.daily.format = 'YYYY/MM/DD';
   assert.equal(engine.periodRow('daily').line, "Today's note: Journal/2026/12/20.md");
+
+  settings.periods.daily.format = 'YYYY//MM-DD';
+  assert.equal(engine.periodRow('daily').line, "Today's note: Journal/2026/12-20.md", 'as a refresh writes it');
 });
 
 test('a weekly row explains a format it cannot use, without blaming the folder', () => {

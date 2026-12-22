@@ -204,10 +204,11 @@ test('a snapshot built under a native-digit locale renders the same blocks under
 
 test('the age of a snapshot built under a native-digit locale is reported, under en and under the building locale', async () => {
   for (const [locale, snapshot] of Object.entries(await snapshotsBuiltUnderEachLocale())) {
-    const status = await createEngine(englishPhoneWith(snapshot).env).status();
-    assert.equal(status.generatedAt, '2026-12-14T10:00:00+03:00', locale);
+    const engine = createEngine(englishPhoneWith(snapshot).env);
+    assert.equal((await engine.readSnapshot()).snapshot.generatedAt, '2026-12-14T10:00:00+03:00', locale);
+    const { snapshot: status } = await engine.setupHealth();
     assert.equal(status.ageMs, 24 * 60 * 60 * 1000, locale);
-    assert.equal(typeof status.age, 'string', locale);
+    assert.equal(status.built, 'Snapshot built 1 day ago', locale);
     assert.equal(status.activityDays, 3, locale);
   }
 
@@ -216,7 +217,7 @@ test('the age of a snapshot built under a native-digit locale is reported, under
     async ({ env }, locale) => {
       const engine = createEngine(env);
       await engine.rebuildSnapshot();
-      const status = await engine.status();
+      const { snapshot: status } = await engine.setupHealth();
       assert.equal(status.ageMs, 0, locale);
       assert.equal(status.activityDays, 3, locale);
     },
@@ -232,7 +233,7 @@ test('day-key validation still rejects native-digit activity keys', async () => 
   });
   const { daily, readFile } = await renderBoth(snapshot);
   // Only the tracked 13th counts; the native-digit activity day is dropped.
-  assert.equal((await createEngine(englishPhoneWith(snapshot).env).status()).activityDays, 1);
+  assert.equal((await createEngine(englishPhoneWith(snapshot).env).setupHealth()).snapshot.activityDays, 1);
   assert.notEqual(daily.status, 'written');
   assert.equal(readFile(NOTES.daily), '');
 });

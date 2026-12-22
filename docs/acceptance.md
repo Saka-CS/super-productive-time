@@ -109,7 +109,7 @@ a real subset.
 The settings tab is three pages, **General**, **Notes** and **Display**, picked with page tabs:
 each tab is a `type="button"` with `role="tab"`, an icon and its label, inside one `role="tablist"`.
 Opening Settings always shows General (only its tab is selected and in the Tab order). General
-holds the setup health card, then a **Backups** card (Backups directory, with Detect on desktop) and a
+holds setup health, then a **Backups** card (Backups directory, with Detect on desktop) and a
 **Weeks** card (First day of the week, Weekend). Notes holds a **Where notes live** card with one
 row per period, `Daily notes` … `Yearly notes`, then the sections grid (scenario R). Display holds an **Hours block** card (Heading text, Heading level,
 Insertion point) and a **Numbers** card (Decimal places, Show share column, Show zero-value rows)
@@ -125,17 +125,19 @@ Each period row in **Where notes live** has its switch and, only while the perio
 box and a filename format box. Its line says `Off`, `Set a folder, or no note is written.` (the
 line and the folder box warn), or `Today's note: <folder>/<name>.md`. Typing in a folder or format
 box saves at once and updates only that row's line and warnings: the row is the same object
-before and after, focus stays in the box, and the General page's status then reflects the new
+before and after, focus stays in the box, and setup health on General then reflects the new
 folder. Turning a period off removes its boxes and its grid column; turning it on adds both back
 and keeps the folder; with every period off there is no grid. The **What each note shows** grid
 has sections as rows and the periods that are on as columns, with no checkbox where a period
 cannot have a section (Daily Tracked days, Monthly Month table, Yearly Compared with last period).
 Tasks created and Share change are nested under Tasks done and Project table, and an add-on's box
-waits (hidden, disabled) while what it adds to is off. Ticking a box saves the section and the
+waits (hidden, disabled) while what it adds to is off; Share change's box also waits, disabled with
+`Turn on Show share column first`, while Show share column is off. Ticking a box saves the section and the
 next render shows it. Under each section a grey sample comes from the Example rendered by the real
 renderer: `Total: 6.50 h`, `Tracked days: 6 / 7` for a Sunday week, the project table's header and
 first row; after Decimal places 1 and Show share column off, `Total: 6.5 h` and
-`| Project | Hours |` / `| Writing | 2.5 h |`.
+`| Project | Hours |` / `| Writing | 2.5 h |`, while Share change's sample keeps its `Δ share`
+column after a Share column.
 
 ## Note preview card (scenario S)
 
@@ -148,7 +150,8 @@ Markdown. With the hours snapshot the load-time rebuild wrote, the data switch o
 14 December), and switching to Weekly keeps Last picked, now labelled `Last week` beside
 `This week so far`. A redraw while Settings stays open keeps both picks; closing and reopening
 Settings goes back to the Example. Ticking Daily Tasks done redraws the note with the tasks line,
-clearing it removes the line (the glow, mark and strike-out of #72 are checked by hand). A period with every section off shows `Nothing is turned on, so
+clearing it removes the line (the glow, mark, strike-out and a hovered row's light of #72 are
+checked by hand). A period with every section off shows `Nothing is turned on, so
 this note gets no block.`; with every period off there is no card. On mobile, with no snapshot,
 only Example is offered.
 
@@ -232,17 +235,18 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   and say how to repair them; unclosed frontmatter says to close it with `---`; the desktop
   no-readable-backup and no-snapshot cases name the backup folder, Detect, desktop refresh and mobile
   sync.
-- **Setup health (J)** — the card on General shows one headline (`2 things need attention`,
+- **Setup health (J)** — setup health on General shows one headline (`2 things need attention`,
   `1 thing needs attention`, `Everything is set up`, `Nothing is being written`), the backups line
   (`<folder> · Detected automatically`), the snapshot line (`2 tracked days · 3 activity days`) and
-  one chip per period (Set up, No folder, Off, Check format); General's tab shows the problem count.
+  one chip per period (Set up, No folder, Off, Check format), a Check format chip opening Notes on
+  that period's format box; General's tab shows the problem count.
   Each problem carries its action: **Set folder** opens Notes with that period's folder box
   focused, **Set format** names the cause, **Rebuild** writes the snapshot and says so,
   **Detect** fills the Backups field, **Turn one on** opens Notes on the Daily switch. A saved
-  setting refreshes the card; setting a folder in the tab updates it and the next refresh writes
+  setting refreshes setup health; setting a folder in the tab updates it and the next refresh writes
   the block, with no reload. Missing and unreadable snapshots, invalid and unreadable backups
   directories and no backups found each get their own line; an unavailable setup health uses the
-  standard retry sentence; the card never exposes a raw reason code. On mobile the backups line
+  standard retry sentence; setup health never exposes a raw reason code. On mobile the backups line
   says the snapshot arrives through plugin-folder sync and neither Rebuild nor Detect is shown.
   The headline, kinds, problems and action ids are unit-tested through `createEngine`
   (`test/setup-health.test.js`).
@@ -459,8 +463,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 14. **Settings pages (#68).** Open Settings on the plugin's tab: it shows **General**, with the
     page tabs General, Notes and Display (icon + label, accent underline on the current page).
     Click each tab and confirm its page: General has setup health, a Backups card and a Weeks card;
-    Notes has one card per period; Display has the Hours block and Numbers cards, matching the lab
-    (`~/sdl-restore/lab-without-fake-state`). Scroll a long page: the tab bar stays at the top.
+    Notes has one card per period; Display has the Hours block card (Heading text,
+    Heading level, Insertion point) and the Numbers card (Decimal places, Show share column, Show
+    zero-value rows). Scroll a long page: the tab bar stays at the top.
     Click a tab and use ArrowRight, ArrowLeft, Home and End: the page follows and focus stays on
     the selected tab. Type into a folder box, redraw the tab (`app.setting.activeTab.display()`)
     and keep typing: the text lands in the same box; the same for a toggle and Space. Switch to
@@ -475,7 +480,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     is written.` into `Today's note: <folder>/<date>.md` and the box loses its orange border;
     delete it again and both warnings come back. Click a period's switch: its boxes and its grid
     column appear (or go). In the grid, tick Tasks done for a period: the Tasks created box below
-    it appears; clear it and the box turns back into a dot. Confirm the grey samples match the
+    it appears; clear it and the box turns back into a dot. Turn Show share column off: Share
+    change's box is disabled with `Turn on Show share column first` on hover, and its sample still
+    shows the `Δ share` column. Confirm the grey samples match the
     Example (`Total: 6.50 h`, project table header and first row) and change with Decimal places
     and Show share column. Narrow the window: the grid scrolls inside its card. Repeat in a light
     and a dark theme. — *automated: rows, in-place updates, columns, boxes, add-ons and samples
@@ -486,14 +493,14 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     ticking Weekly Tasks done revealed its Tasks created box, and the grid scrolled inside a
     420 px card (476 px of table in 396 px).*
 16. **Setup health (#69).** Open Settings on the plugin's tab: General starts with the setup
-    health card (matching the lab's refined health card): a headline with its icon, the snapshot's
-    age, a Rebuild snapshot icon, the Backups, Snapshot and Notes lines, then each problem with its
+    health: a headline with its icon, the snapshot's age, a Rebuild snapshot icon, the Backups, Snapshot and Notes lines, then each problem with its
     button; General's tab shows the problem count. Walk through: healthy (`Everything is set up`,
     no problems, no count); a period on without a folder (`1 thing needs attention`; **Set folder**
     opens Notes with that period's folder box focused and scrolled into view; typing a folder clears
     the count while focus stays in the box); a bogus Backups directory with no snapshot (`Nothing is
-    being written`, two red problems; **Detect** fills the Backups field and leaves `There is no
-    snapshot yet…` with **Rebuild**; **Rebuild** writes the snapshot and the card turns to
+    being written`, two red problems, only the backups one with a button (**Detect**), since a
+    rebuild needs backups; **Detect** fills the Backups field and leaves `There is no
+    snapshot yet…` with **Rebuild**; **Rebuild** writes the snapshot and setup health turns to
     `Everything is set up`); the header Rebuild icon rewrites the snapshot; every period off
     (`No period is turned on…`; **Turn one on** opens Notes with Daily's switch focused, and Space
     turns it on). Repeat in a light and a dark theme. On mobile Rebuild and Detect are not shown. —
@@ -502,8 +509,8 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     (`/tmp/opencode/review-vault`, Obsidian 1.15.1, Hyprland) with real mouse clicks and uinput
     keys, in Moonstone (light) and Obsidian (dark): all of the above passed except mobile, which
     was not run on hardware.*
-17. **Note preview card (#71).** On the **Notes** page, under the grid, the Preview card matches
-    the lab's card under the grid: the period switch in the card header (only periods that are on),
+17. **Note preview card (#71).** On the **Notes** page, under the grid, the Preview card shows
+    the period switch in the card header (only periods that are on),
     the data switch with Example pressed, the note's path and title, and its block rendered as
     Markdown with an accent bar; the grid column of the shown period is tinted. Click another
     period: the switch's highlight slides to it and the new note slides in from that side. Click
@@ -525,8 +532,10 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     did not slide.*
 18. **Preview change feedback (#72).** On the **Notes** page, tick a grid box: its cell glows at
     once, the preview switches to that period, scrolls to the added part, and the part glows
-    (holds about 1.6 s, fades over about 2 s) into a lasting mark (tint, and an outline on a table)
-    that stays until the next change. Clear a box: the part is struck through in red at once and
+    (holds about 1.6 s, fades over about 2 s) into a lasting mark (tint, and an outline on a table
+    or around the Δ share column) that stays until the next change. Hover a grid row, or put focus
+    in it: its section's part lights up in the preview and goes out when the pointer or focus
+    leaves. Clear a box: the part is struck through in red at once and
     only fades (about 0.9 s) before the note is redrawn without it; clearing one in another
     period's column first shows that note as it was. No "removed" marker. Sweep every applicable
     cell (tick each, then clear each, in the Example), including the last section on a note. Click
@@ -549,7 +558,16 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     followed). Reduced motion, emulated through the Settings window's DevTools protocol
     (`Emulation.setEmulatedMedia`): the note did not slide, the pill moved in 0 ms, the scroll
     jumped, and the glow and mark appeared. Dark theme not re-checked for #72; the fallback when a
-    view has nothing to show for the section is step 19.*
+    view has nothing to show for the section is step 19. Re-checked after the code review on
+    2026-12-22 (same vault, real mouse, Moonstone and Obsidian), sampling computed styles in the
+    Settings window: a tick glowed the part at full strength from 0 ms, held to 1.5 s and faded
+    into the 28% mark by 3.8 s; a clear struck the part through in red from 0 ms and only its
+    opacity faded; hovering the Total row lit `Total: 40.00 h`; ticking Weekly Share change
+    outlined the Δ share column as one column; with Show share column off the Share change box was
+    disabled (`Turn on Show share column first`) and a click on it changed nothing, while its
+    sample kept `Δ share`; the Yearly Check format chip opened Notes with the Yearly format box
+    focused. This found that the hover light overrode the mark and delayed a strike-out's red;
+    fixed.*
 19. **Example fallback and its warning (#73).** On the **Notes** page, pick Yesterday (or Last
     week, …, or So far) and tick a section your own hours do not have for that note (for example
     Tasks done on Yesterday with no tasks done, or Share change on Last year with no year before

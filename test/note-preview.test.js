@@ -30,6 +30,22 @@ test('the Example daily note is 18 June 2025, named by the daily format inside i
   assert.equal(preview.path, 'Journal/Daily/2025-06-18.md');
 });
 
+test('the Example note path is the path a refresh writes, and a period without a format names none', async () => {
+  const { engine, settings } = previewEngine();
+  settings.periods.daily.folder = 'Journal/Daily';
+  settings.periods.daily.format = 'YYYY//MM-DD';
+
+  const preview = await engine.notePreview('daily', 'example');
+
+  assert.equal(preview.path, 'Journal/Daily/2025/06-18.md');
+  assert.equal(preview.title, '06-18');
+
+  settings.periods.daily.format = '  ';
+  const unnamed = await engine.notePreview('daily', 'example');
+  assert.equal(unnamed.path, '');
+  assert.equal(unnamed.title, '');
+});
+
 const EXAMPLE_DAILY = [
   '## Tracked hours',
   '',
@@ -186,6 +202,9 @@ test('samples follow the decimals and share column, whatever sections are on', a
   assert.equal(samples.average.text, 'Average: 5.7 h');
   assert.equal(samples.weekendShare.text, 'Weekend: 4.3 h (11%)');
   assert.equal(samples.projectTable.text, '| Project | Hours |\n| Writing | 16.5 h |');
+  // Share change is a column of the share it compares, so its sample shows
+  // that column even while the share column is hidden.
+  assert.equal(samples.shareChange.text, '| Project | Hours | Share | Δ share |\n| Writing | 16.5 h | 41% | ±0 pp |');
 });
 
 // Last and So far: the person's own hours, read from the hours snapshot. The
@@ -313,6 +332,50 @@ test('Last on a yearly note is last year, and So far is this year', async () => 
   assert.match(last.markdown, /\*\*Total: 10\.00 h\*\*/);
   assert.equal(soFar.title, '2026');
   assert.match(soFar.markdown, /\*\*Total: 6\.00 h\*\*/);
+});
+
+test('Last on a monthly note is last month, and So far is this month', async () => {
+  const { engine } = previewEngine({
+    snapshot: ownHours({
+      '2026-10-31': { Thesis: 7 * HOUR },
+      '2026-11-01': { Thesis: 2 * HOUR },
+      '2026-11-30': { Thesis: 3 * HOUR },
+      '2026-12-01': { Thesis: HOUR },
+      '2026-12-20': { Thesis: 6 * HOUR },
+    }),
+  });
+
+  const last = await engine.notePreview('monthly', 'last');
+  const soFar = await engine.notePreview('monthly', 'soFar');
+
+  assert.equal(last.label, 'Last month');
+  assert.equal(last.title, '2026-11');
+  assert.match(last.markdown, /\*\*Total: 5\.00 h\*\* - \*\*Tracked days: 2 \/ 30\*\*/);
+  assert.equal(soFar.label, 'This month so far');
+  assert.equal(soFar.title, '2026-12');
+  assert.match(soFar.markdown, /\*\*Total: 7\.00 h\*\* - \*\*Tracked days: 2 \/ 20\*\*/);
+});
+
+test('Last on a quarterly note is last quarter, and So far is this quarter', async () => {
+  const { engine } = previewEngine({
+    snapshot: ownHours({
+      '2026-06-30': { Thesis: 11 * HOUR },
+      '2026-07-01': { Thesis: 4 * HOUR },
+      '2026-09-30': { Thesis: 5 * HOUR },
+      '2026-10-01': { Thesis: 2 * HOUR },
+      '2026-12-20': { Thesis: 6 * HOUR },
+    }),
+  });
+
+  const last = await engine.notePreview('quarterly', 'last');
+  const soFar = await engine.notePreview('quarterly', 'soFar');
+
+  assert.equal(last.label, 'Last quarter');
+  assert.equal(last.title, '2026-Q3');
+  assert.match(last.markdown, /\*\*Total: 9\.00 h\*\* - \*\*Tracked days: 2 \/ 92\*\*/);
+  assert.equal(soFar.label, 'This quarter so far');
+  assert.equal(soFar.title, '2026-Q4');
+  assert.match(soFar.markdown, /\*\*Total: 8\.00 h\*\* - \*\*Tracked days: 2 \/ 81\*\*/);
 });
 
 test('the section list of own hours names only what shows: no focus line without focus sessions', async () => {
@@ -443,4 +506,43 @@ test('own hours without a year before list no Share change on Last year, while E
   assert.equal(last.sections.includes('projectTable'), true);
   assert.equal(last.sections.includes('shareChange'), false);
   assert.equal(example.sections.includes('shareChange'), true);
+});
+
+test('an add-on cannot be ticked while what it adds to is off, nor Share change while the share column is hidden', async () => {
+  const { engine, settings } = previewEngine();
+  settings.periods.weekly.sections.projectTable = true;
+  settings.periods.weekly.sections.tasksDone = false;
+
+  assert.equal(engine.sectionBlocker('weekly', 'total'), null);
+  assert.equal(engine.sectionBlocker('weekly', 'shareChange'), null);
+  assert.equal(engine.sectionBlocker('weekly', 'tasksCreated'), 'Turn on Tasks done first');
+
+  settings.showShare = false;
+  assert.equal(engine.sectionBlocker('weekly', 'shareChange'), 'Turn on Show share column first');
+
+  settings.periods.weekly.sections.projectTable = false;
+  assert.equal(engine.sectionBlocker('weekly', 'shareChange'), 'Turn on Project table first');
+});
+
+test('all three views of a note come from one read of the hours snapshot', async () => {
+  const { env } = createEnv({
+    settings: createDefaultSettings(),
+    weekStart: null,
+    snapshot: ownHours({ '2026-12-19': { Thesis: 3 * HOUR }, '2026-12-20': { Thesis: HOUR } }),
+  });
+  let reads = 0;
+  const read = env.snapshotFile.read.bind(env.snapshotFile);
+  env.snapshotFile.read = async () => {
+    reads += 1;
+    return read();
+  };
+  const engine = createEngine(env);
+
+  const previews = await engine.notePreviews('daily');
+
+  assert.equal(reads, 1);
+  assert.deepEqual(Object.keys(previews), ['example', 'last', 'soFar']);
+  assert.deepEqual(previews.last, await engine.notePreview('daily', 'last'));
+  assert.match(previews.soFar.markdown, /\*\*Total: 1\.00 h\*\*/);
+  assert.equal(previews.example.label, 'Example');
 });

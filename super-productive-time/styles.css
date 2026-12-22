@@ -176,6 +176,17 @@
  * tab list sticks to the top of the settings pane while a page scrolls; the
  * negative top cancels the pane's own top padding so it sits flush.
  */
+/*
+ * The change glow's look (#72): a ticked grid cell and the part it adds in
+ * the preview light up in it at once, hold, then fade into their own style.
+ * The timing is an element animation, glow() in notes-page-view.js, which reads
+ * these two values; `--spt-glow-ring` also rings a stat in running text.
+ */
+.spt-settings {
+  --spt-glow: color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+  --spt-glow-ring: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+}
+
 .spt-settings .spt-page-tabs {
   position: sticky;
   top: calc(-1 * var(--size-4-12));
@@ -236,7 +247,7 @@
   color: var(--interactive-accent);
 }
 
-/* Cards on a page keep the space the lab gave them. */
+/* Cards on a page keep a gap between them. */
 .spt-settings .spt-page-body > * + .setting-group {
   margin-top: var(--size-4-6);
 }
@@ -266,9 +277,9 @@
 }
 
 /*
- * The setup health card (#69), the lab's refined health card: a headline with
- * its icon and the snapshot's age, the backups, snapshot and notes facts, then
- * each problem with the button that fixes it.
+ * Setup health (#69): a headline with its icon and the snapshot's age, the
+ * backups, snapshot and notes facts, then each problem with the button that
+ * fixes it.
  */
 .spt-settings .spt-health {
   padding: var(--size-4-4);
@@ -607,7 +618,7 @@
 /*
  * The note preview card (#71): the period switch in the card's header, the
  * data switch above the note, then the note's path, title and hours block
- * (with an accent bar), as the lab's "card under the grid".
+ * (with an accent bar).
  */
 .spt-settings .spt-preview-card .setting-item-heading {
   display: flex;
@@ -726,10 +737,6 @@
   border-radius: var(--radius-m);
 }
 
-.spt-settings .spt-preview-page.is-pending {
-  display: none;
-}
-
 .spt-settings .spt-preview-path {
   margin-bottom: 2px;
   font-size: var(--font-ui-smaller);
@@ -819,6 +826,50 @@
 .spt-settings .spt-preview-block table.spt-preview-mark {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
+}
+
+/* A marked column (Share change) is outlined as one column, not cell by cell. */
+.spt-settings .spt-preview-block :is(td, th).spt-preview-mark {
+  border-radius: 0;
+  box-shadow:
+    inset 2px 0 0 var(--interactive-accent),
+    inset -2px 0 0 var(--interactive-accent);
+}
+
+.spt-settings .spt-preview-block th.spt-preview-mark {
+  box-shadow:
+    inset 2px 0 0 var(--interactive-accent),
+    inset -2px 0 0 var(--interactive-accent),
+    inset 0 2px 0 var(--interactive-accent);
+}
+
+.spt-settings .spt-preview-block tr:last-child > td.spt-preview-mark {
+  box-shadow:
+    inset 2px 0 0 var(--interactive-accent),
+    inset -2px 0 0 var(--interactive-accent),
+    inset 0 -2px 0 var(--interactive-accent);
+}
+
+/*
+ * Hovering or focusing a grid row lights its section's part in the preview;
+ * a part already marked keeps its stronger mark, and one struck out its red.
+ */
+.spt-settings .spt-preview-block .spt-preview-lit:not(.spt-preview-mark, .spt-preview-gone) {
+  background-color: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+  border-radius: 3px;
+  transition: background-color 0.12s ease;
+}
+
+.spt-settings .spt-preview-block strong.spt-preview-lit:not(.spt-preview-mark, .spt-preview-gone) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+}
+
+.spt-settings .spt-preview-block table.spt-preview-lit:not(.spt-preview-mark, .spt-preview-gone) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 50%, transparent);
+}
+
+.spt-settings .spt-preview-block :is(td, th).spt-preview-lit {
+  border-radius: 0;
 }
 
 .spt-settings .spt-preview-block .spt-preview-gone,

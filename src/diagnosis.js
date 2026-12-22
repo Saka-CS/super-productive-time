@@ -16,13 +16,7 @@
 // module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period is named by in a sentence. */
-const PERIOD_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
+const { PERIOD_SHORT_LABELS: PERIOD_LABELS } = require('./settings.js');
 
 /** The standard closing sentence for an unexpected failure. */
 const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
@@ -39,7 +33,7 @@ const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
 
 /**
- * The short cause names used by backup discovery and the settings panel. The
+ * The short cause names used by backup discovery and setup health. The
  * no-backups-found row is deliberately short because both surfaces wrap it in
  * their own sentence ("no Super Productivity backups were found (...)" and
  * "Backups: not found (...)").
@@ -119,34 +113,6 @@ const DETECTION_FAILURE_HINT =
 /** Every prose value the Detect failure may safely display. */
 const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 
-/** How a phone gets the hours snapshot: sync delivers the plugin's folder. */
-const TURN_ON_PLUGIN_FOLDER_SYNC = 'turn on plugin-folder sync for this device';
-
-/** The row for a snapshot file that exists but cannot be read or parsed. */
-const SNAPSHOT_FILE_UNREADABLE = {
-  cause: 'the snapshot file could not be read',
-  hint:
-    `Refresh a periodic note on desktop to rebuild it; on mobile, ${TURN_ON_PLUGIN_FOLDER_SYNC} ` +
-    'and wait for sync.',
-};
-
-/** Snapshot rows for the settings panel; the mobile half of a hint matters. */
-const SNAPSHOT_UNAVAILABLE = {
-  'no-snapshot': {
-    cause: 'no snapshot has been written yet',
-    hint:
-      'Refresh a periodic note on desktop to create a snapshot; on mobile, ' +
-      `${TURN_ON_PLUGIN_FOLDER_SYNC}.`,
-  },
-  'invalid-snapshot': SNAPSHOT_FILE_UNREADABLE,
-  'snapshot-unreadable': SNAPSHOT_FILE_UNREADABLE,
-};
-
-const SNAPSHOT_UNAVAILABLE_FALLBACK = {
-  cause: 'the snapshot is unavailable',
-  hint: `Refresh a periodic note on desktop, or on mobile ${TURN_ON_PLUGIN_FOLDER_SYNC} and wait for sync.`,
-};
-
 /**
  * The prose a discovery failure carries. Unknown reasons fall back to a
  * generic sentence rather than the stable code.
@@ -221,38 +187,33 @@ function snapshotBuildFailureText(reason) {
   return parts ? causeHint(parts) : null;
 }
 
-/**
- * The cause and hint for an unavailable snapshot row in the settings panel.
- *
- * @param {string|null} reason
- * @returns {{cause: string, hint: string}}
- */
-function snapshotUnavailableText(reason) {
-  return SNAPSHOT_UNAVAILABLE[reason] || SNAPSHOT_UNAVAILABLE_FALLBACK;
-}
+/** Where every fix below is made, when said outside the settings tab. */
+const IN_SETTINGS = 'in Super Productive Time settings';
 
 /**
- * Cause and hint per stable reason code. `label` is the period label
- * already chosen by the caller (for example `Daily` or `Weekly`).
+ * Cause and fix per stable reason code. `label` is the period label already
+ * chosen by the caller (for example `Daily` or `Weekly`). The fix is said
+ * without where it is made; `describeReason` adds that for every surface but
+ * the settings tab itself.
  *
- * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
+ * @type {Record<string, (context: {label: string}) => {cause: string, fix: string}>}
  */
 const REASONS = {
   'disabled-in-settings': ({ label }) => ({
     cause: `${label} is switched off`,
-    hint: `Turn ${label} on in Super Productive Time settings.`,
+    fix: `Turn ${label} on`,
   }),
   'empty-folder': ({ label }) => ({
     cause: `no ${label} folder is set`,
-    hint: `Set the ${label} folder in Super Productive Time settings.`,
+    fix: `Set the ${label} folder`,
   }),
   'empty-format': ({ label }) => ({
     cause: `no ${label} filename format is set`,
-    hint: `Set a filename format for ${label} in Super Productive Time settings.`,
+    fix: `Set a filename format for ${label}`,
   }),
   'iso-weekly-format': ({ label }) => ({
     cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
-    hint: `Use gggg for the year and ww for the week in Super Productive Time settings.`,
+    fix: 'Use gggg for the year and ww for the week',
   }),
 };
 
@@ -260,16 +221,19 @@ const REASONS = {
 function unknownReason({ label }) {
   return {
     cause: `${label} is not configured as expected`,
-    hint: 'Check the period in Super Productive Time settings.',
+    fix: 'Check the period',
   };
 }
 
 /**
  * Cause and hint for a reason code. Unknown codes use the generic row.
+ * `cause` runs on inside a sentence and `causeSentence` stands alone; `hint`
+ * says where the fix is made and `hintHere` is the same fix said on the
+ * settings tab, where that goes without saying.
  *
  * @param {string|null} reason
  * @param {{period?: string, label?: string}} [context]
- * @returns {{cause: string, hint: string}}
+ * @returns {{cause: string, causeSentence: string, hint: string, hintHere: string}}
  */
 function describeReason(reason, context = {}) {
   const label =
@@ -277,7 +241,13 @@ function describeReason(reason, context = {}) {
     PERIOD_LABELS[context.period] ||
     'the period';
   const build = REASONS[reason] || unknownReason;
-  return build({ label });
+  const { cause, fix } = build({ label });
+  return {
+    cause,
+    causeSentence: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`,
+    hint: `${fix} ${IN_SETTINGS}.`,
+    hintHere: `${fix}.`,
+  };
 }
 
 /** The generic cause and hint for a note whose period kind cannot be inferred. */
@@ -486,7 +456,6 @@ function recognitionText(recognition) {
 }
 
 module.exports = {
-  PERIOD_LABELS,
   RETRY_REPORT,
   discoveryReasonText,
   candidateReasonText,
@@ -494,7 +463,6 @@ module.exports = {
   safeBackupCause,
   detectionFailureText,
   snapshotBuildFailureText,
-  snapshotUnavailableText,
   describeReason,
   noPeriodsReady,
   withConsequence,

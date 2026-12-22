@@ -206,8 +206,8 @@ test('the shared rendering path never touches the backups capability on mobile',
   assert.equal(today.failed, 0);
   const all = await engine.refreshAll();
   assert.equal(all.failed, 0);
-  const status = await engine.status();
-  assert.equal(status.available, true);
+  const health = await engine.setupHealth();
+  assert.equal(health.snapshot.available, true);
 
   assert.equal(touched, 0, 'mobile must never call env.backups()');
 });

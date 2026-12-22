@@ -84,13 +84,10 @@ function periodProblem(entry) {
       action: action('set-folder', { period: entry.period }),
     };
   }
-  const { cause, hint } = describeReason(entry.reason, { period: entry.period });
+  const { cause, hintHere } = describeReason(entry.reason, { period: entry.period });
   // Set format already says what to do about a missing format; any other
-  // cause keeps its hint, without sending the person to the page they are on.
-  const advice =
-    entry.reason === 'empty-format'
-      ? ''
-      : ` ${hint.replace(/ in Super Productive Time settings\./, '.')}`;
+  // cause keeps its fix, said as on the settings tab it is shown on.
+  const advice = entry.reason === 'empty-format' ? '' : ` ${hintHere}`;
   return {
     kind: 'warn',
     text: `${entry.label} are on but none is written: ${cause}.${advice}`,
@@ -101,6 +98,7 @@ function periodProblem(entry) {
 /**
  * The problem a missing snapshot is: a desktop with backups builds it on the
  * next refresh, so it only needs attention; anywhere else nothing is written.
+ * Rebuild is offered only where backups were found to build it from.
  */
 function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
   if (snapshot.available) return null;
@@ -122,10 +120,12 @@ function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
       action: action('rebuild'),
     };
   }
+  // A rebuild reads the backups, so without them it cannot help: the
+  // backups problem's Detect is the fix.
   return {
     kind: 'error',
     text: `${what}, so no note gets an hours block.`,
-    action: action('rebuild'),
+    action: null,
   };
 }
 

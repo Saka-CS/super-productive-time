@@ -8,7 +8,7 @@
 
 const { dayTotalMs } = require('./snapshot.js');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = require('./backups.js');
-const { sectionDefaults } = require('./settings.js');
+const { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } = require('./sections.js');
 const { hasWeekendShare } = require('./weekdays.js');
 
 const MARKERS = {
@@ -361,39 +361,13 @@ function periodTotals(days, periodDays) {
   return { totalMs, trackedDays, projects, trackedByDay };
 }
 
-// A section belongs to exactly one period shape. The settings tab hides
-// inapplicable switches, and this table makes the same promise even when a
-// settings file is edited by hand: a daily note never grows a week table.
-const APPLICABLE_SECTIONS = {
-  daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable'],
-  weekly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange',
-  ],
-  monthly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange', 'weekTable', 'weekdayTable',
-  ],
-  quarterly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
-  ],
-  yearly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated',
-    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
-  ],
-};
-
-/**
- * Add-ons: a section that only ever adds to another shown section, keyed by
- * the add-on. Tasks created annotates Tasks done (ADR-0008) and Share change
- * is a column of the project table.
- */
-const SECTION_ADD_ONS = { tasksCreated: 'tasksDone', shareChange: 'projectTable' };
+// The sections table (sections.js) says which period shapes can have each
+// section; render honours it even when a settings file is edited by hand: a
+// daily note never grows a week table.
 
 /** The sections written as one bold stat each, and those written as a table of their own. */
-const STAT_SECTIONS = ['total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change'];
-const TABLE_SECTIONS = ['projectTable', 'weekTable', 'monthTable', 'weekdayTable'];
+const STAT_SECTIONS = sectionsOfKind('stat');
+const TABLE_SECTIONS = sectionsOfKind('table');
 
 /** Where Share change's Δ share column sits in the project table: after Project, Hours and Share. */
 const SHARE_CHANGE_COLUMN = 3;
@@ -774,7 +748,12 @@ function projectTable(projects, totalMs, settings, shareChange, eol = '\n') {
   return hoursTable('Project', rows, settings, { totalMs, extra, eol });
 }
 
-/** Renders the block body (between, not including, the markers). */
+/**
+ * Renders the block body (between, not including, the markers), and the
+ * sections it shows, in block order.
+ *
+ * @returns {{body: string, sections: string[]}}
+ */
 function renderBody({
   period,
   totals,
@@ -787,8 +766,8 @@ function renderBody({
   moment,
   now,
   eol = '\n',
-  shown = [],
 }) {
+  const shown = [];
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -852,7 +831,7 @@ function renderBody({
   if (stats.length > 0) chunks.push(stats.join(eol));
   // Project, week and month tables describe tracked hours; a zero-hour period
   // rendered for its activity details has none to show.
-  if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
+  if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
     // Without the share column there is no share to compare (hoursTable).
     const projectShareChange =
@@ -883,7 +862,7 @@ function renderBody({
     }
   }
 
-  return chunks.join(`${eol}${eol}`);
+  return { body: chunks.join(`${eol}${eol}`), sections: shown };
 }
 
 /**
@@ -949,8 +928,7 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     moment,
     now,
   });
-  const sections = [];
-  const body = renderBody({
+  const { body, sections } = renderBody({
     period: recognition.period,
     totals,
     activity: periodActivity(snapshot && snapshot.activity, recognition.days),
@@ -969,7 +947,6 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     moment,
     now,
     eol,
-    shown: sections,
   });
   return { body, sections, parts: sectionParts(sections) };
 }

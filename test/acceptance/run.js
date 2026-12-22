@@ -1030,10 +1030,10 @@ async function scenarioE(runRoot) {
         days: { '2026-12-15': { 'Draw A Box': 7200000 } },
       })}\n`,
     );
-    const status = await ctx.plugin.engine.status();
+    const { snapshot: status } = await ctx.plugin.engine.setupHealth();
     assert.equal(status.available, false);
     assert.equal(status.reason, 'no-snapshot');
-    assert.equal(status.snapshotPath, SNAPSHOT_PATH);
+    assert.equal(status.path, SNAPSHOT_PATH);
     const text = await panelText(ctx.plugin.settingTabs[0]);
     assert.ok(
       text.includes(
@@ -1636,6 +1636,19 @@ async function scenarioJ(runRoot) {
     assert.equal(currentPage(tab), 'notes');
     assert.ok(El.activeElement, 'a control has focus');
     assert.equal(El.activeElement.getAttribute('data-spt-folder'), 'weekly');
+  });
+
+  await check('a Check format chip lands on Notes with that period\'s format box focused', async () => {
+    await openSettings(tab, 'general');
+    await panelText(tab);
+    El.activeElement = null;
+    const chip = tab.containerEl.findAll(
+      (el) => el.hasClass('spt-health-chip') && el.getAttribute('aria-label') === 'Yearly notes: Check format. Edit.',
+    )[0];
+    await chip.dispatch('click');
+    assert.equal(currentPage(tab), 'notes');
+    assert.ok(El.activeElement, 'a control has focus');
+    assert.equal(El.activeElement.getAttribute('data-spt-format'), 'yearly');
   });
 
   await check('setting a folder in the tab applies to the next operation without reload', async () => {
@@ -2494,8 +2507,6 @@ async function scenarioN(runRoot) {
     assert.equal(JSON.parse(custom.read(ownSnapshot)).sourceBackup, fixture.BACKUP_NAMES.base);
     assert.equal(custom.exists('.obsidian'), false, 'nothing may be written under a pinned .obsidian');
     assert.equal(custom.exists(OLD_VAULT_FOLDER), false, 'the load must not create a vault folder');
-    const status = await custom.plugin.engine.status();
-    assert.equal(status.snapshotPath, ownSnapshot);
     assert.equal((await custom.plugin.engine.setupHealth()).snapshot.path, ownSnapshot);
   });
 
@@ -2531,8 +2542,7 @@ async function scenarioN(runRoot) {
     await legacy.plugin.rebuildSnapshot();
     assert.equal(JSON.parse(legacy.read(SNAPSHOT_PATH)).sourceBackup, fixture.BACKUP_NAMES.moreMonday);
 
-    const status = await legacy.plugin.engine.status();
-    assert.equal(status.snapshotPath, SNAPSHOT_PATH);
+    assert.equal((await legacy.plugin.engine.setupHealth()).snapshot.path, SNAPSHOT_PATH);
 
     assert.ok(legacy.harness.vault.reads.includes(SNAPSHOT_PATH), 'the read log sees snapshot reads');
     assert.deepEqual(
@@ -2870,6 +2880,20 @@ async function scenarioR(runRoot) {
     await openSettings(tab, 'notes');
     assert.equal(gridSample(tab, 'total'), 'Total: 6.5 h');
     assert.equal(gridSample(tab, 'projectTable'), '| Project | Hours |\n| Writing | 2.5 h |');
+    assert.match(gridSample(tab, 'shareChange'), /^\| Project \| Hours \| Share \| Δ share \|/);
+  });
+
+  await check('Share change waits for the share column, with a hint saying so', async () => {
+    await openSettings(tab, 'notes');
+    await setGridBox(tab, 'weekly', 'projectTable', true);
+    const box = gridBox(tab, 'weekly', 'shareChange');
+    assert.equal(settings.showShare, false, 'hidden by the check before');
+    assert.equal(box.disabled, true);
+    assert.equal(box.parent.getAttribute('title'), 'Turn on Show share column first');
+    await openSettings(tab, 'display');
+    await toggleOf(cardSettings(tab.containerEl, 'Numbers')[1]).change(true);
+    await openSettings(tab, 'notes');
+    assert.equal(gridBox(tab, 'weekly', 'shareChange').disabled, false);
   });
 }
 

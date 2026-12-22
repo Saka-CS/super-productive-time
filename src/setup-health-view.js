@@ -1,7 +1,7 @@
 'use strict';
 
-// The setup health card (#69): the DOM half of `engine.setupHealth()`, drawn
-// first on the settings tab's General page as the lab's refined health card.
+// Setup health (#69): the DOM half of `engine.setupHealth()`, drawn first on
+// the settings tab's General page.
 // One headline with its icon, the snapshot's age and a Rebuild snapshot icon,
 // then the backups, snapshot and notes facts, then every problem with the
 // button that fixes it. Its look lives in styles.css (ADR-0003).
@@ -9,6 +9,8 @@
 // Part of the Obsidian adapter: it uses Obsidian's DOM helpers and is handed
 // `setIcon`, but it never imports `obsidian` itself. It never decides what an
 // action does: every button hands its action to `run`.
+
+const { PERIOD_SHORT_LABELS } = require('./engine.js');
 
 const KIND_ICONS = {
   ok: 'circle-check',
@@ -18,13 +20,6 @@ const KIND_ICONS = {
 
 const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
 
-const SHORT_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 function icon(el, name, setIcon, cls) {
   const span = el.createSpan({
@@ -35,11 +30,11 @@ function icon(el, name, setIcon, cls) {
   return span;
 }
 
-/** Where a period's chip takes you: its folder box, or its switch while it is off. */
+/** Where a period's chip takes you: its switch while off, its format box when that cannot name a note, else its folder box. */
+const CHIP_ACTIONS = { off: 'turn-on', 'bad-format': 'set-format' };
+
 function chipAction(entry) {
-  return entry.state === 'off'
-    ? { id: 'turn-on', period: entry.period }
-    : { id: 'set-folder', period: entry.period };
+  return { id: CHIP_ACTIONS[entry.state] || 'set-folder', period: entry.period };
 }
 
 /**
@@ -92,7 +87,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
       attr: { type: 'button', 'aria-label': `${entry.label}: ${entry.text}. Edit.` },
     });
     icon(chip, CHIP_ICONS[entry.kind] || CHIP_ICONS.warn, setIcon);
-    chip.createSpan({ text: SHORT_LABELS[entry.period] || entry.period });
+    chip.createSpan({ text: PERIOD_SHORT_LABELS[entry.period] || entry.period });
     chip.addEventListener('click', () => run(chipAction(entry)));
   }
 

@@ -23,8 +23,8 @@ const {
   hasRenderableActivity,
 } = require('./render.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
+const { PERIOD_SHORT_LABELS } = require('./settings.js');
 const {
-  PERIOD_LABELS,
   describeReason,
   causeHint,
   RETRY_REPORT,
@@ -125,10 +125,6 @@ function groupByKey(moment, days, format) {
   return groups;
 }
 
-function notePath(folder, key) {
-  return periods.normalizePath(`${periods.normalizeFolder(folder)}/${key}.md`);
-}
-
 /**
  * Builds the plan. `write` is false for the read-only plan the modal shows and
  * true for execution, which persists the snapshot once before writing notes.
@@ -183,7 +179,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const row = {
         period,
-        label: PERIOD_LABELS[period],
+        label: PERIOD_SHORT_LABELS[period],
         usable,
         reason: null,
         reasonText: null,
@@ -196,7 +192,7 @@ async function computePlan(env, { write, calendar = null }) {
       if (!usable) {
         row.reason = status.reason;
 
-        // The same catalog prose the settings panel uses, so a disabled row
+        // The same catalog prose the settings tab uses, so a disabled row
         // here and a status row there can never describe the cause differently.
         row.reasonText = causeHint(describeReason(row.reason, { period }));
         plan.rows.push(row);
@@ -205,7 +201,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const groups = groupByKey(calendarConfig.moment, days, options.format);
       for (const key of groups.keys()) {
-        const path = notePath(options.folder, key);
+        const path = periods.notePathOf(options.folder, key);
         const note = { key, path, state: 'create', reason: null };
 
         const exists = await env.vault.exists(path);

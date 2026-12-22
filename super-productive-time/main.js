@@ -51,8 +51,8 @@ const {
   hasRenderableActivity,
 } = __require('./render.js');
 const { NOTICE_PREFIX } = __require('./decorate.js');
+const { PERIOD_SHORT_LABELS } = __require('./settings.js');
 const {
-  PERIOD_LABELS,
   describeReason,
   causeHint,
   RETRY_REPORT,
@@ -153,10 +153,6 @@ function groupByKey(moment, days, format) {
   return groups;
 }
 
-function notePath(folder, key) {
-  return periods.normalizePath(`${periods.normalizeFolder(folder)}/${key}.md`);
-}
-
 /**
  * Builds the plan. `write` is false for the read-only plan the modal shows and
  * true for execution, which persists the snapshot once before writing notes.
@@ -211,7 +207,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const row = {
         period,
-        label: PERIOD_LABELS[period],
+        label: PERIOD_SHORT_LABELS[period],
         usable,
         reason: null,
         reasonText: null,
@@ -224,7 +220,7 @@ async function computePlan(env, { write, calendar = null }) {
       if (!usable) {
         row.reason = status.reason;
 
-        // The same catalog prose the settings panel uses, so a disabled row
+        // The same catalog prose the settings tab uses, so a disabled row
         // here and a status row there can never describe the cause differently.
         row.reasonText = causeHint(describeReason(row.reason, { period }));
         plan.rows.push(row);
@@ -233,7 +229,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const groups = groupByKey(calendarConfig.moment, days, options.format);
       for (const key of groups.keys()) {
-        const path = notePath(options.folder, key);
+        const path = periods.notePathOf(options.folder, key);
         const note = { key, path, state: 'create', reason: null };
 
         const exists = await env.vault.exists(path);
@@ -1203,13 +1199,7 @@ __define("diagnosis.js", function (module, exports, __require) {
 // module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period is named by in a sentence. */
-const PERIOD_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
+const { PERIOD_SHORT_LABELS: PERIOD_LABELS } = __require('./settings.js');
 
 /** The standard closing sentence for an unexpected failure. */
 const RETRY_REPORT = 'Try again; if this keeps happening, report this message.';
@@ -1226,7 +1216,7 @@ const CHOOSE_BACKUP_FOLDER =
   'Choose your backup folder in Super Productive Time settings or use Detect.';
 
 /**
- * The short cause names used by backup discovery and the settings panel. The
+ * The short cause names used by backup discovery and setup health. The
  * no-backups-found row is deliberately short because both surfaces wrap it in
  * their own sentence ("no Super Productivity backups were found (...)" and
  * "Backups: not found (...)").
@@ -1306,34 +1296,6 @@ const DETECTION_FAILURE_HINT =
 /** Every prose value the Detect failure may safely display. */
 const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 
-/** How a phone gets the hours snapshot: sync delivers the plugin's folder. */
-const TURN_ON_PLUGIN_FOLDER_SYNC = 'turn on plugin-folder sync for this device';
-
-/** The row for a snapshot file that exists but cannot be read or parsed. */
-const SNAPSHOT_FILE_UNREADABLE = {
-  cause: 'the snapshot file could not be read',
-  hint:
-    `Refresh a periodic note on desktop to rebuild it; on mobile, ${TURN_ON_PLUGIN_FOLDER_SYNC} ` +
-    'and wait for sync.',
-};
-
-/** Snapshot rows for the settings panel; the mobile half of a hint matters. */
-const SNAPSHOT_UNAVAILABLE = {
-  'no-snapshot': {
-    cause: 'no snapshot has been written yet',
-    hint:
-      'Refresh a periodic note on desktop to create a snapshot; on mobile, ' +
-      `${TURN_ON_PLUGIN_FOLDER_SYNC}.`,
-  },
-  'invalid-snapshot': SNAPSHOT_FILE_UNREADABLE,
-  'snapshot-unreadable': SNAPSHOT_FILE_UNREADABLE,
-};
-
-const SNAPSHOT_UNAVAILABLE_FALLBACK = {
-  cause: 'the snapshot is unavailable',
-  hint: `Refresh a periodic note on desktop, or on mobile ${TURN_ON_PLUGIN_FOLDER_SYNC} and wait for sync.`,
-};
-
 /**
  * The prose a discovery failure carries. Unknown reasons fall back to a
  * generic sentence rather than the stable code.
@@ -1408,38 +1370,33 @@ function snapshotBuildFailureText(reason) {
   return parts ? causeHint(parts) : null;
 }
 
-/**
- * The cause and hint for an unavailable snapshot row in the settings panel.
- *
- * @param {string|null} reason
- * @returns {{cause: string, hint: string}}
- */
-function snapshotUnavailableText(reason) {
-  return SNAPSHOT_UNAVAILABLE[reason] || SNAPSHOT_UNAVAILABLE_FALLBACK;
-}
+/** Where every fix below is made, when said outside the settings tab. */
+const IN_SETTINGS = 'in Super Productive Time settings';
 
 /**
- * Cause and hint per stable reason code. `label` is the period label
- * already chosen by the caller (for example `Daily` or `Weekly`).
+ * Cause and fix per stable reason code. `label` is the period label already
+ * chosen by the caller (for example `Daily` or `Weekly`). The fix is said
+ * without where it is made; `describeReason` adds that for every surface but
+ * the settings tab itself.
  *
- * @type {Record<string, (context: {label: string}) => {cause: string, hint: string}>}
+ * @type {Record<string, (context: {label: string}) => {cause: string, fix: string}>}
  */
 const REASONS = {
   'disabled-in-settings': ({ label }) => ({
     cause: `${label} is switched off`,
-    hint: `Turn ${label} on in Super Productive Time settings.`,
+    fix: `Turn ${label} on`,
   }),
   'empty-folder': ({ label }) => ({
     cause: `no ${label} folder is set`,
-    hint: `Set the ${label} folder in Super Productive Time settings.`,
+    fix: `Set the ${label} folder`,
   }),
   'empty-format': ({ label }) => ({
     cause: `no ${label} filename format is set`,
-    hint: `Set a filename format for ${label} in Super Productive Time settings.`,
+    fix: `Set a filename format for ${label}`,
   }),
   'iso-weekly-format': ({ label }) => ({
     cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
-    hint: `Use gggg for the year and ww for the week in Super Productive Time settings.`,
+    fix: 'Use gggg for the year and ww for the week',
   }),
 };
 
@@ -1447,16 +1404,19 @@ const REASONS = {
 function unknownReason({ label }) {
   return {
     cause: `${label} is not configured as expected`,
-    hint: 'Check the period in Super Productive Time settings.',
+    fix: 'Check the period',
   };
 }
 
 /**
  * Cause and hint for a reason code. Unknown codes use the generic row.
+ * `cause` runs on inside a sentence and `causeSentence` stands alone; `hint`
+ * says where the fix is made and `hintHere` is the same fix said on the
+ * settings tab, where that goes without saying.
  *
  * @param {string|null} reason
  * @param {{period?: string, label?: string}} [context]
- * @returns {{cause: string, hint: string}}
+ * @returns {{cause: string, causeSentence: string, hint: string, hintHere: string}}
  */
 function describeReason(reason, context = {}) {
   const label =
@@ -1464,7 +1424,13 @@ function describeReason(reason, context = {}) {
     PERIOD_LABELS[context.period] ||
     'the period';
   const build = REASONS[reason] || unknownReason;
-  return build({ label });
+  const { cause, fix } = build({ label });
+  return {
+    cause,
+    causeSentence: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`,
+    hint: `${fix} ${IN_SETTINGS}.`,
+    hintHere: `${fix}.`,
+  };
 }
 
 /** The generic cause and hint for a note whose period kind cannot be inferred. */
@@ -1673,7 +1639,6 @@ function recognitionText(recognition) {
 }
 
 module.exports = {
-  PERIOD_LABELS,
   RETRY_REPORT,
   discoveryReasonText,
   candidateReasonText,
@@ -1681,7 +1646,6 @@ module.exports = {
   safeBackupCause,
   detectionFailureText,
   snapshotBuildFailureText,
-  snapshotUnavailableText,
   describeReason,
   noPeriodsReady,
   withConsequence,
@@ -1982,7 +1946,7 @@ function manualBackupsDir(env) {
 /**
  * The directory a build/render should read, honouring a manual setting before
  * detection. A manual directory is used even when detection would find
- * something else, but it is still validated here so the status panel can
+ * something else, but it is still validated here so setup health can
  * explain an unreadable or empty choice instead of silently replacing it.
  */
 async function backupsStatus(env) {
@@ -2178,18 +2142,6 @@ __define("engine.js", function (module, exports, __require) {
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
- * `status()`             fresh, read-only view for the settings page. Reads the
- *                        existing snapshot file only: it never builds one and
- *                        never asks the backups capability, so it is safe on
- *                        mobile and with no backups directory. Nothing is
- *                        cached; every call re-reads the plugin
- *                        settings and the snapshot. Resolves to
- *                        {snapshotPath, available, generatedAt, sourceBackup,
- *                         ageMs, age, trackedDays, activityDays, reason,
- *                         periods}. `activityDays` counts distinct days with
- *                        tracked hours, focus sessions or tasks done, and
- *                        falls back to `trackedDays` for a snapshot without
- *                        activity data.
  * `setupHealth()`        read-only setup health for the settings tab's
  *                        General page (src/setup-health.js): {kind ('ok' |
  *                        'warn' | 'error'), headline, snapshot, backups,
@@ -2197,8 +2149,30 @@ __define("engine.js", function (module, exports, __require) {
  *                        problem is {kind, text, action} with an action id
  *                        the view maps to rebuild, detect or navigation;
  *                        rebuild and detect only where a filesystem exists.
- *                        Never builds, detects or writes.
- * `discoverBackups()`   scans Super Productivity's known backup locations
+ *                        `snapshot` is {path, available, reason, ageMs, built,
+ *                        trackedDays, activityDays, kind}: `activityDays`
+ *                        counts distinct days with tracked hours, focus
+ *                        sessions or tasks done, and falls back to
+ *                        `trackedDays` for a snapshot without activity data.
+ *                        Reads the settings and the snapshot afresh on every
+ *                        call; never builds, detects or writes.
+ * `notePreview(period, view, {stillOn})`
+ *                        the note preview (src/preview.js): the hours block
+ *                        `period`'s note would get in `view` ('example',
+ *                        'last' or 'soFar'), with its title, path, the
+ *                        sections it shows and where each sits. Never writes.
+ * `notePreviews(period, {stillOn})`
+ *                        every view of that note at once, keyed by view, from
+ *                        one read of the hours snapshot.
+ * `sectionSamples(periods)`
+ *                        the sample line under each section of the settings
+ *                        tab's grid, rendered from the Example.
+ * `periodRow(period)`    the line under a period's row on the settings tab's
+ *                        Notes page, and whether it warns.
+ * `sectionBlocker(period, section)`
+ *                        why that grid box cannot be ticked now, as its hint,
+ *                        or null when it can.
+ * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
  *                        the automatic backup files it holds and picking the
@@ -2211,8 +2185,8 @@ __define("engine.js", function (module, exports, __require) {
  * `backupsStatus()`      the effective backups source: a manually configured
  *                        directory (`source: 'setting'`) wins over detection,
  *                        and an empty setting means auto-detect. Same shape as
- *                        `discoverBackups()`. The status panel uses this to
- *                        show the directory, its source and any failure.
+ *                        `discoverBackups()`. Setup health uses this to show
+ *                        the directory, its source and any failure.
  *
  * Snapshot building honours the same rule: a manual directory is read as-is,
  * an empty setting is detected, and a failed detection leaves any existing
@@ -2287,6 +2261,7 @@ const periods = __require('./periods.js');
 const settingsModule = __require('./settings.js');
 const snapshotModule = __require('./snapshot.js');
 const renderModule = __require('./render.js');
+const sectionsModule = __require('./sections.js');
 const discoverModule = __require('./discover.js');
 const backfillModule = __require('./backfill.js');
 const { decorateNote } = __require('./decorate.js');
@@ -2295,28 +2270,6 @@ const weekendModule = __require('./weekend.js');
 const { setupHealth } = __require('./setup-health.js');
 const previewModule = __require('./preview.js');
 const { DAY_NAMES } = __require('./weekdays.js');
-
-/**
- * Fresh status for the settings page. Deliberately backend-free: only the
- * existing snapshot file is read.
- */
-async function readStatus(env) {
-  const read = await snapshotModule.readSnapshot(env);
-  const snapshot = read.snapshot;
-
-  return {
-    snapshotPath: env.snapshotFile.path,
-    available: Boolean(snapshot),
-    generatedAt: snapshot ? snapshot.generatedAt : null,
-    sourceBackup: snapshot ? snapshot.sourceBackup : null,
-    ageMs: snapshot ? read.ageMs : null,
-    age: snapshot ? snapshotModule.formatAge(read.ageMs) : null,
-    trackedDays: snapshotModule.trackedDayCount(snapshot),
-    activityDays: snapshotModule.activityDayCount(snapshot),
-    reason: snapshot ? null : read.reason || 'no-snapshot',
-    periods: periods.periodStatus(env),
-  };
-}
 
 function createEngine(env) {
   return {
@@ -2330,10 +2283,6 @@ function createEngine(env) {
 
     applicableSections(period) {
       return renderModule.applicableSections(period);
-    },
-
-    status() {
-      return readStatus(env);
     },
 
     rebuildSnapshot() {
@@ -2388,12 +2337,20 @@ function createEngine(env) {
       return previewModule.notePreview(env, period, view, options);
     },
 
+    notePreviews(period, options) {
+      return previewModule.notePreviews(env, period, options);
+    },
+
     sectionSamples(periods) {
       return previewModule.sectionSamples(env, periods);
     },
 
     periodRow(period) {
       return periods.periodRow(env, period);
+    },
+
+    sectionBlocker(period, section) {
+      return sectionsModule.sectionBlocker(env.settings(), period, section);
     },
   };
 }
@@ -2404,9 +2361,14 @@ module.exports = {
   defaultSelection: backfillModule.defaultSelection,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
+  PERIOD_SHORT_LABELS: settingsModule.PERIOD_SHORT_LABELS,
+  PREVIEW_VIEWS: previewModule.PREVIEW_VIEWS,
+  periodsOn: settingsModule.periodsOn,
   DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
-  APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
-  SECTION_ADD_ONS: renderModule.SECTION_ADD_ONS,
+  APPLICABLE_SECTIONS: sectionsModule.APPLICABLE_SECTIONS,
+  SECTION_ADD_ONS: sectionsModule.SECTION_ADD_ONS,
+  SECTION_KEYS: sectionsModule.SECTION_KEYS,
+  SECTION_LABELS: sectionsModule.SECTION_LABELS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,
@@ -2544,11 +2506,10 @@ __define("note-preview-view.js", function (module, exports, __require) {
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS } = __require('./engine.js');
+const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
-const { PERIOD_SHORT, glow } = __require('./notes-page-view.js');
+const { glow } = __require('./notes-page-view.js');
 
-const VIEWS = ['example', 'last', 'soFar'];
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 const PILL_MS = 380;
 const SLIDE_MS = 400;
@@ -2584,13 +2545,11 @@ class NotePreviewView {
    * @param {object} options.settings  the live plugin settings
    * @param {{period: string|null, view: string}} options.state  what is picked; edited in place
    * @param {(markdown: string, el: HTMLElement) => Promise<void>} options.renderMarkdown  renders into `el`
-   * @param {Record<string, string>} options.sectionLabels  each section's visible name
    * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
    * @param {(period: string) => void} [options.onShow]  told which period's note is shown
    */
-  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, sectionLabels, setIcon, onShow = () => {} }) {
+  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, setIcon, onShow = () => {} }) {
     this.engine = engine;
-    this.sectionLabels = sectionLabels;
     this.setIcon = setIcon;
     this.settings = settings;
     this.state = state;
@@ -2603,6 +2562,8 @@ class NotePreviewView {
     this.block = null;
     // The last change's part, marked until the next change: {period, section}.
     this.marked = null;
+    // The section whose grid row the pointer or focus is on, lit in the note.
+    this.lit = null;
     this.pillAt = {};
 
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
@@ -2618,7 +2579,7 @@ class NotePreviewView {
 
   /** The periods that are on, in order: the period switch lists only these. */
   periods() {
-    return PERIODS.filter((period) => this.settings.periods[period].enabled === true);
+    return periodsOn(this.settings);
   }
 
   /**
@@ -2679,13 +2640,13 @@ class NotePreviewView {
    * The note shown cannot show `section` (own hours without it, such as no
    * focus sessions yesterday): switch to Example, say why, and redraw it (as
    * it was, for a cleared box). Returns whether the redrawn note is shown.
-   * Example itself has nowhere else to go; there the grid cell's glow is the
-   * only feedback (Share change with the share column hidden).
+   * Example itself shows every section that can be ticked, so it has nowhere
+   * else to go.
    */
   async cannotShow(period, section, on) {
     if (this.state.view === 'example' || !this.shown) return false;
     const from = this.shown.label;
-    const what = this.sectionLabels[section] || section;
+    const what = SECTION_LABELS[section] || section;
     this.state.view = 'example';
     this.say(
       on
@@ -2709,13 +2670,33 @@ class NotePreviewView {
     const block = this.block;
     if (!part || !block || typeof block.querySelectorAll !== 'function') return [];
     if (part.kind === 'stat') {
-      const stats = [...block.querySelectorAll('strong')].filter((el) => !el.closest('table'));
+      // Stats are the bold runs of the stat lines: never bold text in the
+      // heading or in a table.
+      const stats = [...block.querySelectorAll('strong')].filter(
+        (el) => !el.closest('table, h1, h2, h3, h4, h5, h6'),
+      );
       return stats[part.index] ? [stats[part.index]] : [];
     }
     const table = block.querySelectorAll('table')[part.index];
     if (!table) return [];
     if (part.kind === 'table') return [table];
     return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean);
+  }
+
+  /**
+   * Lights `section`'s part in the note shown while its grid row has the
+   * pointer or focus; `null` puts the light out. A redrawn note keeps it.
+   */
+  light(section) {
+    this.lit = section;
+    this.paintLight();
+  }
+
+  paintLight() {
+    const block = this.block;
+    if (!block || typeof block.querySelectorAll !== 'function') return;
+    for (const el of block.querySelectorAll('.spt-preview-lit')) el.removeClass('spt-preview-lit');
+    if (this.lit) for (const part of this.partsOf(this.lit)) part.addClass('spt-preview-lit');
   }
 
   /** Marks the last change's part until the next change. */
@@ -2778,8 +2759,7 @@ class NotePreviewView {
     if (!periods.includes(this.state.period)) this.state.period = periods[0];
     const period = this.state.period;
 
-    const previews = {};
-    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
+    const previews = await this.engine.notePreviews(period, { stillOn });
     if (generation !== this.generation) return false;
     if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = 'example';
     const preview = previews[this.state.view];
@@ -2787,21 +2767,23 @@ class NotePreviewView {
     this.drawSwitch(
       this.periodBar,
       'period',
-      periods.map((key) => [key, PERIOD_SHORT[key]]),
+      periods.map((key) => [key, PERIOD_SHORT_LABELS[key]]),
       period,
       (key) => this.pickPeriod(key),
     );
     this.drawSwitch(
       this.viewBar,
       'view',
-      VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
+      PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
       this.state.view,
       (key) => this.pickView(key),
     );
 
-    // The next note is built hidden beside the shown one, then swapped in, so
-    // the card never shows half a note; a newer draw drops this one.
-    const next = this.pageBox.createDiv({ cls: ['spt-preview-page', 'is-pending'] });
+    // The next note is built detached, off the page, and put in only if it is
+    // still the current draw, so the card never shows half a note; a newer
+    // draw drops this one.
+    const next = this.pageBox.ownerDocument.createElement('div');
+    next.addClass('spt-preview-page');
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
@@ -2810,22 +2792,20 @@ class NotePreviewView {
     } else {
       await this.renderMarkdown(preview.markdown, block);
     }
-    if (generation !== this.generation) {
-      next.remove();
-      return false;
-    }
+    if (generation !== this.generation) return false;
 
     const previous = this.shownPeriod;
     // The same note keeps its place; another note starts at its top.
     const keep = previous === period && this.page ? this.page.scrollTop : 0;
     if (this.page) this.page.remove();
-    next.removeClass('is-pending');
+    this.pageBox.appendChild(next);
     if (keep) next.scrollTop = keep;
     this.page = next;
     this.block = block;
     this.shown = preview;
     this.shownPeriod = period;
     if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
+    this.paintLight();
     this.footEl.setText(
       this.state.view === 'example'
         ? 'Example: a made-up full period, the same for everyone.'
@@ -2924,17 +2904,17 @@ __define("notes-page-view.js", function (module, exports, __require) {
 // which sections a period can have, which sections are add-ons and what each
 // sample shows all come from the engine.
 
-const { PERIODS, PERIOD_LABELS, DEFAULT_FORMATS, SECTION_ADD_ONS } = __require('./engine.js');
+const {
+  PERIODS,
+  PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  DEFAULT_FORMATS,
+  SECTION_ADD_ONS,
+  SECTION_KEYS,
+  SECTION_LABELS,
+  periodsOn,
+} = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
-
-/** Each period's column heading in the grid. */
-const PERIOD_SHORT = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 /** How long a change's glow holds at full strength, then how long it fades (#72). */
 const GLOW_HOLD_MS = 1600;
@@ -2942,12 +2922,27 @@ const GLOW_FADE_MS = 2000;
 const GLOW_ID = 'spt-glow';
 
 /**
- * Makes `el` glow in the accent colour at once, hold for about 1.6 s, then
- * fade over about 2 s into whatever its own style is then (a lasting mark, a
- * shown column's tint, or nothing). A glow already running on `el` starts
- * over. An element animation, not a class: no keyframes in styles.css and no
- * timers, and it never waits on a frame of the hidden main window. Colour
- * only, so it also runs with reduced motion.
+ * The glow's look, as styles.css defines it on the settings tab
+ * (`--spt-glow`, and `--spt-glow-ring` for a ring), or null where it is not
+ * defined.
+ */
+function glowLook(el, ring) {
+  const win = el.ownerDocument && el.ownerDocument.defaultView;
+  if (!win || typeof win.getComputedStyle !== 'function') return null;
+  const style = win.getComputedStyle(el);
+  const backgroundColor = style.getPropertyValue('--spt-glow').trim();
+  if (!backgroundColor) return null;
+  const boxShadow = ring ? style.getPropertyValue('--spt-glow-ring').trim() : '';
+  return boxShadow ? { backgroundColor, boxShadow } : { backgroundColor };
+}
+
+/**
+ * Makes `el` glow at once, hold for about 1.6 s, then fade over about 2 s
+ * into whatever its own style is then (a lasting mark, a shown column's tint,
+ * or nothing). A glow already running on `el` starts over. Its look lives in
+ * styles.css; its timing is an element animation here, so no timers and it
+ * never waits on a frame of the hidden main window. Colour only, so it also
+ * runs with reduced motion.
  *
  * @param {HTMLElement} el
  * @param {{ring?: boolean}} [options]  `ring` also draws a halo around `el` (a stat in running text)
@@ -2957,8 +2952,8 @@ function glow(el, { ring = false } = {}) {
   if (typeof el.getAnimations === 'function') {
     for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
   }
-  const strong = 'color-mix(in srgb, var(--interactive-accent) 45%, transparent)';
-  const lit = ring ? { backgroundColor: strong, boxShadow: `0 0 0 3px ${strong}` } : { backgroundColor: strong };
+  const lit = glowLook(el, ring);
+  if (!lit) return;
   const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
   // No last keyframe: the glow fades into the element's own style.
   const animation = el.animate(
@@ -2983,13 +2978,14 @@ function glow(el, { ring = false } = {}) {
  * @param {Function} options.SettingGroup  Obsidian's `SettingGroup`
  * @param {object} options.engine  the plugin's engine
  * @param {object} options.settings  the live plugin settings, edited in place
- * @param {Record<string, string>} options.sectionLabels  each section's visible name, in block order
  * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
+ * @param {(section: string|null) => void} [options.onSectionHover]  told which
+ *   section's grid row the pointer or focus is on, and `null` when it leaves
  * @returns {{showColumn: (period: string) => void}} tints the grid column of
  *   the period the note preview shows
  */
@@ -3029,7 +3025,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
             });
           if (folderEl) {
             folderEl.addClass('spt-period-folder');
-            folderEl.setAttr('aria-label', `${PERIOD_SHORT[period]} folder`);
+            folderEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} folder`);
             folderEl.setAttr('data-spt-folder', period);
           }
         });
@@ -3047,7 +3043,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
           if (text.inputEl) {
             text.inputEl.addClass('spt-period-format');
             text.inputEl.setAttr('data-spt-format', period);
-            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT[period]} filename format`);
+            text.inputEl.setAttr('aria-label', `${PERIOD_SHORT_LABELS[period]} filename format`);
           }
         });
       }
@@ -3072,8 +3068,11 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
   }
 }
 
-function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist, onSectionChange = () => {} }) {
-  const columns = PERIODS.filter((period) => settings.periods[period].enabled === true);
+function drawSectionsGrid(
+  body,
+  { SettingGroup, engine, settings, persist, onSectionChange = () => {}, onSectionHover = () => {} },
+) {
+  const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
     for (const [period, cells] of Object.entries(columnCells)) {
@@ -3083,7 +3082,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   if (columns.length === 0) return { showColumn };
 
   const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
-  const sections = Object.keys(sectionLabels).filter((section) =>
+  const sections = SECTION_KEYS.filter((section) =>
     columns.some((period) => applicable[period].includes(section)),
   );
   const samples = engine.sectionSamples(columns);
@@ -3097,27 +3096,31 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   const head = table.createEl('thead').createEl('tr');
   head.createEl('th', { text: 'Section', attr: { scope: 'col' } });
   for (const period of columns) {
-    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT[period], attr: { scope: 'col' } }));
+    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT_LABELS[period], attr: { scope: 'col' } }));
   }
 
   const boxes = [];
-  const paintAddOns = () => {
+  // A box that would show nothing is disabled, with the engine's hint: an
+  // add-on while what it adds to is off, Share change while the share column
+  // is hidden.
+  const paintBlocked = () => {
     for (const { box, cell, period, section } of boxes) {
-      const parent = SECTION_ADD_ONS[section];
-      if (!parent) continue;
-      // An add-on shows nothing while what it adds to is off.
-      const off = settings.periods[period].sections[parent] !== true;
-      cell.toggleClass('spt-grid-off', off);
-      box.disabled = off;
-      cell.setAttr('title', off ? `Turn on ${sectionLabels[parent]} first` : '');
+      const blocker = engine.sectionBlocker(period, section);
+      cell.toggleClass('spt-grid-off', blocker !== null);
+      box.disabled = blocker !== null;
+      cell.setAttr('title', blocker || '');
     }
   };
 
   const rows = table.createEl('tbody');
   for (const section of sections) {
     const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
+    row.addEventListener('mouseenter', () => onSectionHover(section));
+    row.addEventListener('mouseleave', () => onSectionHover(null));
+    row.addEventListener('focusin', () => onSectionHover(section));
+    row.addEventListener('focusout', () => onSectionHover(null));
     const name = row.createEl('th', { attr: { scope: 'row' } });
-    name.createDiv({ cls: 'spt-grid-name', text: sectionLabels[section] });
+    name.createDiv({ cls: 'spt-grid-name', text: SECTION_LABELS[section] });
     if (samples[section] && samples[section].text) {
       name.createEl('code', { cls: 'spt-grid-sample', text: samples[section].text });
     }
@@ -3134,7 +3137,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       const box = cell.createEl('input', {
         attr: {
           type: 'checkbox',
-          'aria-label': `${sectionLabels[section]} in ${period} notes`,
+          'aria-label': `${SECTION_LABELS[section]} in ${period} notes`,
           'data-spt-period': period,
           'data-spt-section': section,
         },
@@ -3148,7 +3151,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
         const saved = persist(() => {
           settings.periods[period].sections[section] = on;
         });
-        paintAddOns();
+        paintBlocked();
         // The cell answers the click at once; the preview follows in turn.
         glow(cell);
         onSectionChange(period, section, on);
@@ -3157,7 +3160,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       boxes.push({ box, cell, period, section });
     }
   }
-  paintAddOns();
+  paintBlocked();
 
   grid.group.listEl.createDiv({
     cls: 'spt-grid-note',
@@ -3167,7 +3170,6 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 }
 
 module.exports = {
-  PERIOD_SHORT,
   drawNotesPage,
   glow,
 };
@@ -3212,6 +3214,19 @@ function normalizePath(path) {
 
 function normalizeFolder(folder) {
   return normalizePath(folder).replace(/^\/+|\/+$/g, '');
+}
+
+/**
+ * The vault path of the note named `key` in `folder`: the one path rule
+ * refresh, backfill, the period rows and the note preview all share.
+ */
+function notePathOf(folder, key) {
+  return normalizePath(`${normalizeFolder(folder)}/${key}.md`);
+}
+
+/** The vault path of the note `format` names for `date` in `folder`. */
+function periodNotePath(folder, format, date) {
+  return notePathOf(folder, date.format(format));
 }
 
 function basenameOf(path) {
@@ -3367,7 +3382,7 @@ function titleFormatDiagnostics(candidates) {
  * One period's public status row: {period, usable, reason, reasonText}.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
- * cause followed by its fix; the settings panel prefixes the period label.
+ * cause followed by its fix; setup health prefixes the period label.
  */
 function statusRow(entry) {
   const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
@@ -3395,11 +3410,10 @@ function periodRow(env, period) {
     return { line: 'Set a folder, or no note is written.', warn: true, folderWarn: true };
   }
   if (entry.reason) {
-    const { cause } = describeReason(entry.reason, { period });
-    return { line: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`, warn: true, folderWarn: false };
+    return { line: describeReason(entry.reason, { period }).causeSentence, warn: true, folderWarn: false };
   }
-  const name = calendar.now().format(entry.format);
-  return { line: `Today's note: ${entry.folder}/${name}.md`, warn: false, folderWarn: false };
+  const path = periodNotePath(entry.folder, entry.format, calendar.now());
+  return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 
 function rangeDays(parsed, unit) {
@@ -3490,6 +3504,8 @@ module.exports = {
   UNIT_BY_PERIOD,
   normalizePath,
   normalizeFolder,
+  notePathOf,
+  periodNotePath,
   basenameOf,
   parentOf,
   effectiveFormat,
@@ -3541,9 +3557,9 @@ __define("preview.js", function (module, exports, __require) {
 
 const { readCalendarConfiguration } = __require('./calendar.js');
 const { readSnapshot } = __require('./snapshot.js');
-const { normalizeFolder, periodDaysAt } = __require('./periods.js');
+const { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = __require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = __require('./render.js');
-const { PERIODS, DEFAULT_FORMATS } = __require('./settings.js');
+const { PERIODS } = __require('./settings.js');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = __require('./example.js');
 
 /** The views of the note preview, in the order the data switch lists them. */
@@ -3557,8 +3573,6 @@ const OWN_VIEW_LABELS = {
   quarterly: { last: 'Last quarter', soFar: 'This quarter so far' },
   yearly: { last: 'Last year', soFar: 'This year so far' },
 };
-
-const UNIT_BY_PERIOD = { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
 
 /** What the data switch calls `view` on `period`'s note. */
 function viewLabel(period, view) {
@@ -3580,7 +3594,7 @@ function withStillOn(settings, period, section) {
 }
 
 /** The Example rendering of `period` under `settings`: {body, sections, date}. */
-function renderExample(env, calendar, settings, period) {
+function renderExample(calendar, settings, period) {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
   const rendered = renderBlockBody(
     { period, days: periodDaysAt(period, date) },
@@ -3591,13 +3605,34 @@ function renderExample(env, calendar, settings, period) {
   return { ...rendered, date };
 }
 
-/** The note a period's reference date names: its title and its path. */
+/**
+ * The note a period's reference date names, by the path a refresh writes:
+ * its title and its path. Without a filename format no note is named.
+ */
 function noteName(calendar, period, date) {
   const config = calendar.periods[period];
-  const formatted = date.format(config.format.trim() || DEFAULT_FORMATS[period]);
-  const title = formatted.split('/').pop() || formatted;
-  const folder = normalizeFolder(config.folder);
-  return { title, path: `${folder ? `${folder}/` : ''}${formatted}.md` };
+  if (!config.format.trim()) return { title: '', path: '' };
+  const path = periodNotePath(config.folder, config.format, date);
+  return { title: basenameOf(path).replace(/\.md$/i, ''), path };
+}
+
+/** One view of `period`'s note, from an already read snapshot (null when there is none). */
+function previewOf(calendar, settings, period, view, snapshot) {
+  const label = viewLabel(period, view);
+  if (view === 'example') {
+    const { body, sections, parts, date } = renderExample(calendar, settings, period);
+    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  }
+  if (!snapshot) {
+    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
+  }
+  const now = calendar.now();
+  const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
+  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+    calendar,
+    now,
+  });
+  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
 }
 
 /**
@@ -3622,32 +3657,37 @@ async function notePreview(env, period, view, { stillOn = null } = {}) {
   if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
   const calendar = readCalendarConfiguration(env);
   const settings = withStillOn(env.settings(), period, stillOn);
-  const label = viewLabel(period, view);
-  if (view === 'example') {
-    const { body, sections, parts, date } = renderExample(env, calendar, settings, period);
-    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
-  }
-
-  const { snapshot } = await readSnapshot(env);
-  if (!snapshot) {
-    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
-  }
-  const now = calendar.now();
-  const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
-    calendar,
-    now,
-  });
-  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  const snapshot = view === 'example' ? null : (await readSnapshot(env)).snapshot;
+  return previewOf(calendar, settings, period, view, snapshot);
 }
 
-/** The settings a sample needs: no heading, and only `section` (with what it rides on) on. */
+/**
+ * Every view of `period`'s note at once, keyed by view in `PREVIEW_VIEWS`
+ * order, from a single read of the hours snapshot: what the preview card
+ * draws each time. Same views and `stillOn` as `notePreview`.
+ *
+ * @returns {Promise<Record<string, object>>}
+ */
+async function notePreviews(env, period, { stillOn = null } = {}) {
+  if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
+  const calendar = readCalendarConfiguration(env);
+  const settings = withStillOn(env.settings(), period, stillOn);
+  const { snapshot } = await readSnapshot(env);
+  return Object.fromEntries(PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)]));
+}
+
+/**
+ * The settings a sample needs: no heading, and only `section` (with what it
+ * rides on) on. Share change is a column after the share it compares, so its
+ * sample shows the share column whatever the setting.
+ */
 function sampleSettings(settings, period, section) {
   const sections = {};
   for (const name of applicableSections(period)) sections[name] = false;
   sections[section] = true;
   if (SECTION_ADD_ONS[section]) sections[SECTION_ADD_ONS[section]] = true;
-  return withSections({ ...settings, heading: '' }, period, sections);
+  const showShare = section === 'shareChange' ? true : settings.showShare;
+  return withSections({ ...settings, heading: '', showShare }, period, sections);
 }
 
 /** A rendered sample: a stat line without its bold, or a table's header and first row. */
@@ -3676,7 +3716,7 @@ function sectionSamples(env, periods = []) {
   for (const period of order) {
     for (const section of applicableSections(period)) {
       if (samples[section]) continue;
-      const { body } = renderExample(env, calendar, sampleSettings(settings, period, section), period);
+      const { body } = renderExample(calendar, sampleSettings(settings, period, section), period);
       samples[section] = { period, text: sampleText(body) };
     }
   }
@@ -3686,6 +3726,7 @@ function sectionSamples(env, periods = []) {
 module.exports = {
   PREVIEW_VIEWS,
   notePreview,
+  notePreviews,
   sectionSamples,
 };
 });
@@ -3703,6 +3744,7 @@ const {
   usablePeriods,
   recognizeNote,
   normalizePath,
+  periodNotePath,
   basenameOf,
 } = __require('./periods.js');
 const { readCalendarConfiguration } = __require('./calendar.js');
@@ -3735,10 +3777,6 @@ function noPeriodOutcome() {
   };
 }
 
-/** The exact path of this period's note for a date. */
-function periodNotePath(entry, date) {
-  return normalizePath(`${entry.folder}/${date.format(entry.format)}.md`);
-}
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
 async function todayPaths(env, calendar, usable) {
@@ -3747,7 +3785,7 @@ async function todayPaths(env, calendar, usable) {
   const seen = new Set();
 
   for (const entry of usable) {
-    const path = periodNotePath(entry, today);
+    const path = periodNotePath(entry.folder, entry.format, today);
     if (seen.has(path)) continue;
     seen.add(path);
 
@@ -3942,7 +3980,7 @@ __define("render.js", function (module, exports, __require) {
 
 const { dayTotalMs } = __require('./snapshot.js');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = __require('./backups.js');
-const { sectionDefaults } = __require('./settings.js');
+const { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } = __require('./sections.js');
 const { hasWeekendShare } = __require('./weekdays.js');
 
 const MARKERS = {
@@ -4295,39 +4333,13 @@ function periodTotals(days, periodDays) {
   return { totalMs, trackedDays, projects, trackedByDay };
 }
 
-// A section belongs to exactly one period shape. The settings tab hides
-// inapplicable switches, and this table makes the same promise even when a
-// settings file is edited by hand: a daily note never grows a week table.
-const APPLICABLE_SECTIONS = {
-  daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable'],
-  weekly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange',
-  ],
-  monthly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange', 'weekTable', 'weekdayTable',
-  ],
-  quarterly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
-  ],
-  yearly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated',
-    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
-  ],
-};
-
-/**
- * Add-ons: a section that only ever adds to another shown section, keyed by
- * the add-on. Tasks created annotates Tasks done (ADR-0008) and Share change
- * is a column of the project table.
- */
-const SECTION_ADD_ONS = { tasksCreated: 'tasksDone', shareChange: 'projectTable' };
+// The sections table (sections.js) says which period shapes can have each
+// section; render honours it even when a settings file is edited by hand: a
+// daily note never grows a week table.
 
 /** The sections written as one bold stat each, and those written as a table of their own. */
-const STAT_SECTIONS = ['total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change'];
-const TABLE_SECTIONS = ['projectTable', 'weekTable', 'monthTable', 'weekdayTable'];
+const STAT_SECTIONS = sectionsOfKind('stat');
+const TABLE_SECTIONS = sectionsOfKind('table');
 
 /** Where Share change's Δ share column sits in the project table: after Project, Hours and Share. */
 const SHARE_CHANGE_COLUMN = 3;
@@ -4708,7 +4720,12 @@ function projectTable(projects, totalMs, settings, shareChange, eol = '\n') {
   return hoursTable('Project', rows, settings, { totalMs, extra, eol });
 }
 
-/** Renders the block body (between, not including, the markers). */
+/**
+ * Renders the block body (between, not including, the markers), and the
+ * sections it shows, in block order.
+ *
+ * @returns {{body: string, sections: string[]}}
+ */
 function renderBody({
   period,
   totals,
@@ -4721,8 +4738,8 @@ function renderBody({
   moment,
   now,
   eol = '\n',
-  shown = [],
 }) {
+  const shown = [];
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -4786,7 +4803,7 @@ function renderBody({
   if (stats.length > 0) chunks.push(stats.join(eol));
   // Project, week and month tables describe tracked hours; a zero-hour period
   // rendered for its activity details has none to show.
-  if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
+  if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
     // Without the share column there is no share to compare (hoursTable).
     const projectShareChange =
@@ -4817,7 +4834,7 @@ function renderBody({
     }
   }
 
-  return chunks.join(`${eol}${eol}`);
+  return { body: chunks.join(`${eol}${eol}`), sections: shown };
 }
 
 /**
@@ -4883,8 +4900,7 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     moment,
     now,
   });
-  const sections = [];
-  const body = renderBody({
+  const { body, sections } = renderBody({
     period: recognition.period,
     totals,
     activity: periodActivity(snapshot && snapshot.activity, recognition.days),
@@ -4903,7 +4919,6 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     moment,
     now,
     eol,
-    shown: sections,
   });
   return { body, sections, parts: sectionParts(sections) };
 }
@@ -5021,6 +5036,111 @@ module.exports = {
   insertBlock,
   applyBlock,
   reconcileLatestBlock,
+};
+});
+
+__define("sections.js", function (module, exports, __require) {
+'use strict';
+
+// The sections of an hours block, in one table.
+//
+// Every fact about a section lives in its row: its settings key, its visible
+// name, how it appears in the block, what it adds to, whether it is on by
+// default and which periods can have it. The rows are in block order, the
+// order sections appear in a note and in the settings tab's grid. The
+// renderer, the settings defaults and the settings tab all derive from it,
+// so adding a section is one row here plus its rendering.
+//
+// `kind`: `stat` is one bold stat in the block's stat lines, `table` a table of
+// its own, `column` a column of the table it adds to.
+// `addsTo`: an add-on only ever adds to another shown section (Tasks created
+// annotates Tasks done, ADR-0008; Share change is a project-table column).
+// `needsShare`: shown only beside the share column (Show share column).
+// `on`: the base default; a section defaulting off is strict opt-in.
+
+const ALL = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+const LONGER = ['weekly', 'monthly', 'quarterly', 'yearly'];
+
+const SECTIONS = [
+  { key: 'total', label: 'Total', kind: 'stat', on: true, periods: ALL },
+  { key: 'trackedDays', label: 'Tracked days', kind: 'stat', on: false, periods: LONGER },
+  { key: 'average', label: 'Average', kind: 'stat', on: false, periods: LONGER },
+  { key: 'weekendShare', label: 'Weekend', kind: 'stat', on: false, periods: LONGER },
+  { key: 'focusSessions', label: 'Focus', kind: 'stat', on: false, periods: ALL },
+  { key: 'tasksDone', label: 'Tasks done', kind: 'stat', on: false, periods: ALL },
+  { key: 'tasksCreated', label: 'Tasks created', kind: 'stat', addsTo: 'tasksDone', on: false, periods: ALL },
+  {
+    key: 'change',
+    label: 'Compared with last period',
+    kind: 'stat',
+    on: false,
+    periods: ['weekly', 'monthly', 'quarterly'],
+  },
+  { key: 'projectTable', label: 'Project table', kind: 'table', on: true, periods: ALL },
+  {
+    key: 'shareChange',
+    label: 'Share change',
+    kind: 'column',
+    addsTo: 'projectTable',
+    needsShare: true,
+    on: false,
+    periods: LONGER,
+  },
+  { key: 'weekTable', label: 'Week table', kind: 'table', on: false, periods: ['monthly'] },
+  { key: 'monthTable', label: 'Month table', kind: 'table', on: false, periods: ['quarterly', 'yearly'] },
+  { key: 'weekdayTable', label: 'Weekday table', kind: 'table', on: false, periods: ['monthly', 'quarterly', 'yearly'] },
+];
+
+/** Every section key, in block order. */
+const SECTION_KEYS = SECTIONS.map((section) => section.key);
+
+/** Each section's visible name, keyed in block order. */
+const SECTION_LABELS = Object.fromEntries(SECTIONS.map((section) => [section.key, section.label]));
+
+/** Each add-on, keyed by the add-on, naming the section it adds to. */
+const SECTION_ADD_ONS = Object.fromEntries(
+  SECTIONS.filter((section) => section.addsTo).map((section) => [section.key, section.addsTo]),
+);
+
+/** The sections each period can have, in block order. */
+const APPLICABLE_SECTIONS = Object.fromEntries(
+  ALL.map((period) => [period, SECTIONS.filter((section) => section.periods.includes(period)).map((section) => section.key)]),
+);
+
+/** The sections of `kind` (`stat`, `table` or `column`), in block order. */
+function sectionsOfKind(kind) {
+  return SECTIONS.filter((section) => section.kind === kind).map((section) => section.key);
+}
+
+/** Every section's base default; the ones defaulting off are strict opt-in. */
+function sectionDefaults() {
+  return Object.fromEntries(SECTIONS.map((section) => [section.key, section.on]));
+}
+
+/**
+ * Why `section` of `period` cannot be ticked under `settings`, as the hint the
+ * settings tab shows on its disabled box, or null when it can: an add-on
+ * while the section it adds to is off, Share change while the share column
+ * is hidden (the column it would add is not drawn).
+ */
+function sectionBlocker(settings, period, section) {
+  const row = SECTIONS.find((candidate) => candidate.key === section);
+  if (!row) return null;
+  const sections = ((settings.periods || {})[period] || {}).sections || {};
+  if (row.addsTo && sections[row.addsTo] !== true) return `Turn on ${SECTION_LABELS[row.addsTo]} first`;
+  if (row.needsShare && settings.showShare === false) return 'Turn on Show share column first';
+  return null;
+}
+
+module.exports = {
+  SECTIONS,
+  SECTION_KEYS,
+  SECTION_LABELS,
+  SECTION_ADD_ONS,
+  APPLICABLE_SECTIONS,
+  sectionsOfKind,
+  sectionDefaults,
+  sectionBlocker,
 };
 });
 
@@ -5216,6 +5336,7 @@ const {
   normalizeWeekStart,
   normalizeWeekendDays,
 } = __require('./weekdays.js');
+const { sectionDefaults } = __require('./sections.js');
 
 /** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
@@ -5229,23 +5350,18 @@ const PERIOD_LABELS = {
   yearly: 'Yearly notes',
 };
 
-/** Every section's base default; the ones defaulting off are strict opt-in. */
-function sectionDefaults() {
-  return {
-    total: true,
-    trackedDays: false,
-    average: false,
-    weekendShare: false,
-    focusSessions: false,
-    tasksDone: false,
-    tasksCreated: false,
-    change: false,
-    projectTable: true,
-    shareChange: false,
-    weekTable: false,
-    monthTable: false,
-    weekdayTable: false,
-  };
+/** The short name a period goes by: in a sentence, a grid column, a chip or a switch. */
+const PERIOD_SHORT_LABELS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+/** The periods that are on, in period order. */
+function periodsOn(settings) {
+  return PERIODS.filter((period) => ((settings.periods || {})[period] || {}).enabled === true);
 }
 
 /** The filename format a fresh install fills in for each period. */
@@ -5359,6 +5475,8 @@ function mergeSettings(stored = {}) {
 module.exports = {
   PERIODS,
   PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  periodsOn,
   DEFAULT_FORMATS,
   createDefaultSettings,
   mergeSettings,
@@ -5369,8 +5487,8 @@ module.exports = {
 __define("setup-health-view.js", function (module, exports, __require) {
 'use strict';
 
-// The setup health card (#69): the DOM half of `engine.setupHealth()`, drawn
-// first on the settings tab's General page as the lab's refined health card.
+// Setup health (#69): the DOM half of `engine.setupHealth()`, drawn first on
+// the settings tab's General page.
 // One headline with its icon, the snapshot's age and a Rebuild snapshot icon,
 // then the backups, snapshot and notes facts, then every problem with the
 // button that fixes it. Its look lives in styles.css (ADR-0003).
@@ -5378,6 +5496,8 @@ __define("setup-health-view.js", function (module, exports, __require) {
 // Part of the Obsidian adapter: it uses Obsidian's DOM helpers and is handed
 // `setIcon`, but it never imports `obsidian` itself. It never decides what an
 // action does: every button hands its action to `run`.
+
+const { PERIOD_SHORT_LABELS } = __require('./engine.js');
 
 const KIND_ICONS = {
   ok: 'circle-check',
@@ -5387,13 +5507,6 @@ const KIND_ICONS = {
 
 const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
 
-const SHORT_LABELS = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  yearly: 'Yearly',
-};
 
 function icon(el, name, setIcon, cls) {
   const span = el.createSpan({
@@ -5404,11 +5517,11 @@ function icon(el, name, setIcon, cls) {
   return span;
 }
 
-/** Where a period's chip takes you: its folder box, or its switch while it is off. */
+/** Where a period's chip takes you: its switch while off, its format box when that cannot name a note, else its folder box. */
+const CHIP_ACTIONS = { off: 'turn-on', 'bad-format': 'set-format' };
+
 function chipAction(entry) {
-  return entry.state === 'off'
-    ? { id: 'turn-on', period: entry.period }
-    : { id: 'set-folder', period: entry.period };
+  return { id: CHIP_ACTIONS[entry.state] || 'set-folder', period: entry.period };
 }
 
 /**
@@ -5461,7 +5574,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
       attr: { type: 'button', 'aria-label': `${entry.label}: ${entry.text}. Edit.` },
     });
     icon(chip, CHIP_ICONS[entry.kind] || CHIP_ICONS.warn, setIcon);
-    chip.createSpan({ text: SHORT_LABELS[entry.period] || entry.period });
+    chip.createSpan({ text: PERIOD_SHORT_LABELS[entry.period] || entry.period });
     chip.addEventListener('click', () => run(chipAction(entry)));
   }
 
@@ -5583,13 +5696,10 @@ function periodProblem(entry) {
       action: action('set-folder', { period: entry.period }),
     };
   }
-  const { cause, hint } = describeReason(entry.reason, { period: entry.period });
+  const { cause, hintHere } = describeReason(entry.reason, { period: entry.period });
   // Set format already says what to do about a missing format; any other
-  // cause keeps its hint, without sending the person to the page they are on.
-  const advice =
-    entry.reason === 'empty-format'
-      ? ''
-      : ` ${hint.replace(/ in Super Productive Time settings\./, '.')}`;
+  // cause keeps its fix, said as on the settings tab it is shown on.
+  const advice = entry.reason === 'empty-format' ? '' : ` ${hintHere}`;
   return {
     kind: 'warn',
     text: `${entry.label} are on but none is written: ${cause}.${advice}`,
@@ -5600,6 +5710,7 @@ function periodProblem(entry) {
 /**
  * The problem a missing snapshot is: a desktop with backups builds it on the
  * next refresh, so it only needs attention; anywhere else nothing is written.
+ * Rebuild is offered only where backups were found to build it from.
  */
 function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
   if (snapshot.available) return null;
@@ -5621,10 +5732,12 @@ function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
       action: action('rebuild'),
     };
   }
+  // A rebuild reads the backups, so without them it cannot help: the
+  // backups problem's Detect is the fix.
   return {
     kind: 'error',
     text: `${what}, so no note gets an hours block.`,
-    action: action('rebuild'),
+    action: null,
   };
 }
 
@@ -6341,6 +6454,7 @@ const {
   selectionSummary,
   defaultSelection,
   toggleWeekendDay,
+  periodsOn,
   DAY_NAMES,
 } = __require('./engine.js');
 const {
@@ -6376,21 +6490,6 @@ const BACKFILL_COMMAND_ID = 'backfill';
 // through the environment's `snapshotFile`.
 const SNAPSHOT_FILE_NAME = 'snapshot.json';
 
-const SECTION_LABELS = {
-  total: 'Total',
-  trackedDays: 'Tracked days',
-  average: 'Average',
-  weekendShare: 'Weekend',
-  focusSessions: 'Focus',
-  tasksDone: 'Tasks done',
-  tasksCreated: 'Tasks created',
-  change: 'Compared with last period',
-  projectTable: 'Project table',
-  shareChange: 'Share change',
-  weekTable: 'Week table',
-  monthTable: 'Month table',
-  weekdayTable: 'Weekday table',
-};
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -6455,7 +6554,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
   /**
    * The load-time rebuild. Having no backups is normal and stays quiet; only
-   * a failure the person can act on is reported, and the status panel always
+   * a failure the person can act on is reported, and setup health always
    * reflects whatever happened.
    */
   async rebuildSnapshotOnLoad() {
@@ -6767,7 +6866,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     await this.refreshSetupHealth();
   }
 
-  /** General: the setup health card, then the Backups and Weeks cards. */
+  /** General: setup health, then the Backups and Weeks cards. */
   renderGeneral(body) {
     this.healthEl = body.createDiv({ cls: 'spt-health-host' });
     this.renderBackups(body);
@@ -6891,7 +6990,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     });
   }
 
-  /** Display: the Hours block and Numbers cards, as in the lab. */
+  /** Display: the Hours block card (heading, level, insertion point) and the Numbers card (decimals, share column, zero rows). */
   renderDisplay(body) {
     const settings = this.plugin.settings;
 
@@ -6992,20 +7091,19 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
-      sectionLabels: SECTION_LABELS,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
+      onSectionHover: (section) => preview && preview.light(section),
     });
     // No card while every period is off: there is no note to preview.
-    if (!Object.values(this.plugin.settings.periods).some((config) => config.enabled === true)) return;
+    if (periodsOn(this.plugin.settings).length === 0) return;
     preview = new NotePreviewView(body, {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
       state: this.previewState,
       renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, '', this.plugin),
-      sectionLabels: SECTION_LABELS,
       setIcon,
       onShow: (period) => grid.showColumn(period),
     });

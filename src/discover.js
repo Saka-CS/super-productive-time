@@ -279,7 +279,7 @@ function manualBackupsDir(env) {
 /**
  * The directory a build/render should read, honouring a manual setting before
  * detection. A manual directory is used even when detection would find
- * something else, but it is still validated here so the status panel can
+ * something else, but it is still validated here so setup health can
  * explain an unreadable or empty choice instead of silently replacing it.
  */
 async function backupsStatus(env) {
