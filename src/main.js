@@ -33,16 +33,14 @@ const {
 } = require('./engine.js');
 const {
   RETRY_REPORT,
-  PERIOD_LABELS: PERIOD_KIND_LABELS,
   detectionFailureText,
-  safeBackupCause,
   snapshotBuildFailureText,
-  snapshotUnavailableText,
   withFullStop,
   noRenderableActivityToBackfillText,
 } = require('./diagnosis.js');
 const { desktopOnly } = require('./platform.js');
 const { WeekStripView } = require('./week-strip-view.js');
+const { drawSetupHealth, drawHealthBadge } = require('./setup-health-view.js');
 const { drawNotesPage } = require('./notes-page-view.js');
 const {
   FIRST_PAGE,
@@ -50,6 +48,7 @@ const {
   card,
   rememberFocus,
   restoreFocus,
+  focusSettingsField,
 } = require('./settings-frame-view.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
@@ -383,8 +382,11 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     // The page shown lives only here, never in the settings: Settings always
     // opens on General, and a redraw while it stays open keeps the page.
     this.page = FIRST_PAGE;
-    this.statusEl = null;
-    this.statusRequest = 0;
+    this.healthEl = null;
+    this.healthBadge = null;
+    this.healthRequest = 0;
+    // The Notes control a setup health action asked for, focused after the redraw.
+    this.pendingFocus = null;
     this.backupsDirText = null;
     this.weekStrip = null;
   }
@@ -394,7 +396,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     const focus = rememberFocus(containerEl);
     const scrollTop = containerEl.scrollTop;
     containerEl.empty();
-    this.statusEl = null;
+    this.healthEl = null;
     this.backupsDirText = null;
     this.weekStrip = null;
 
@@ -403,22 +405,26 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       pick: (page, options) => this.showPage(page, options),
       setIcon,
     });
+    this.healthBadge = frame.badge;
     if (this.page === 'notes') this.renderNotes(frame.body);
     else if (this.page === 'display') this.renderDisplay(frame.body);
     else this.renderGeneral(frame.body);
 
     containerEl.scrollTop = scrollTop;
+    const pending = this.pendingFocus;
+    this.pendingFocus = null;
     if (focusTab) frame.tabs[this.page].focus();
-    else restoreFocus(containerEl, focus);
+    else if (!(pending && focusSettingsField(containerEl, pending))) restoreFocus(containerEl, focus);
 
-    this.refreshStatus();
+    this.refreshSetupHealth();
   }
 
   /** Obsidian calls this when Settings closes or another tab is picked. */
   hide() {
     super.hide();
     this.page = FIRST_PAGE;
-    this.statusEl = null;
+    this.healthEl = null;
+    this.healthBadge = null;
     this.weekStrip = null;
   }
 
@@ -431,10 +437,9 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /**
-   * Applies `mutate` at once, saves, then refreshes the status so it never
+   * Applies `mutate` at once, saves, then refreshes setup health so it never
    * shows stale facts. Every settings change, including each keystroke in a
-   * Notes page folder or format box, goes through here: `refreshStatus` is
-   * the one place setup health (#69) is brought up to date.
+   * Notes page folder or format box, goes through here.
    */
   async persist(mutate) {
     mutate();
@@ -443,12 +448,12 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     } catch {
       new Notice(`Super Productive Time: the settings could not be saved. ${RETRY_REPORT}`);
     }
-    await this.refreshStatus();
+    await this.refreshSetupHealth();
   }
 
-  /** General: the status for now (#69 replaces it), then the Backups and Weeks cards. */
+  /** General: the setup health card, then the Backups and Weeks cards. */
   renderGeneral(body) {
-    this.statusEl = body.createDiv({ cls: 'spt-status' });
+    this.healthEl = body.createDiv({ cls: 'spt-health-host' });
     this.renderBackups(body);
     this.renderWeeks(body);
   }
@@ -503,90 +508,71 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       return;
     }
 
-    await this.refreshStatus();
+    await this.refreshSetupHealth();
     new Notice(`Super Productive Time: ${detectionFailureText(result)}`);
   }
 
-  async refreshStatus() {
-    const target = this.statusEl;
-    if (!target) return;
-    const request = (this.statusRequest += 1);
+  /** Setup health's Rebuild: builds the hours snapshot now and says how it went. */
+  async rebuildFromSettings() {
+    const result = await this.plugin.rebuildSnapshot();
+    await this.refreshSetupHealth();
+    if (result && result.ok) {
+      new Notice('Super Productive Time: rebuilt the hours snapshot.');
+      return;
+    }
+    const text = result && snapshotBuildFailureText(result.reason);
+    new Notice(
+      `Super Productive Time: ${
+        text || `the hours snapshot could not be rebuilt. ${RETRY_REPORT}`
+      }`,
+    );
+  }
 
-    let status = null;
-    let backups = null;
+  /** Does what a setup health action says: rebuild, detect, or go to a Notes control. */
+  runHealthAction(action) {
+    if (action.id === 'rebuild') return this.rebuildFromSettings();
+    if (action.id === 'detect') return this.detectBackups();
+    const field = { 'set-folder': 'folder', 'set-format': 'format', 'turn-on': 'enabled' }[
+      action.id
+    ];
+    if (!field) return undefined;
+    this.pendingFocus = { period: action.period || 'daily', field };
+    this.showPage('notes');
+    return undefined;
+  }
+
+  /**
+   * The one way setup health is brought up to date: the General card (when
+   * General shows) and the General tab's problem count. Call it after any
+   * setting that could change setup health; an older answer that arrives late
+   * is ignored.
+   */
+  async refreshSetupHealth() {
+    if (!this.healthEl && !this.healthBadge) return;
+    const request = (this.healthRequest += 1);
+
+    let health = null;
     try {
-      const [statusResult, backupsResult] = await Promise.allSettled([
-        this.plugin.engine.status(),
-        this.plugin.engine.backupsStatus(),
-      ]);
-      status = statusResult.status === 'fulfilled' ? statusResult.value : null;
-      backups = backupsResult.status === 'fulfilled' ? backupsResult.value : null;
+      health = await this.plugin.engine.setupHealth();
     } catch {
-      status = null;
-      backups = null;
+      health = null;
     }
-    if (request !== this.statusRequest || !this.statusEl) return;
+    if (request !== this.healthRequest) return;
 
-    target.empty();
-
-    new Setting(target).setName('Status').setHeading();
-
-    const paragraph = (text) => target.createEl('p', { text });
-
-    if (!status) {
-      paragraph(`The status is unavailable. ${RETRY_REPORT}`);
-    } else {
-      paragraph(`Snapshot: ${status.snapshotPath}`);
-      if (status.available) {
-        paragraph(`Snapshot age: ${status.age}`);
-      } else {
-        const { cause, hint } = snapshotUnavailableText(status.reason);
-        paragraph(`Snapshot age: not available (${cause}). ${hint}`);
-      }
-      paragraph(`Tracked days: ${status.trackedDays}`);
-      paragraph(`Activity days: ${status.activityDays}`);
+    if (this.healthBadge) drawHealthBadge(this.healthBadge, health);
+    if (!this.healthEl) return;
+    if (!health) {
+      this.healthEl.empty();
+      this.healthEl.createEl('p', {
+        cls: 'spt-health-unavailable',
+        text: `Setup health is unavailable. ${RETRY_REPORT}`,
+      });
+      return;
     }
-
-    if (!backups) {
-      paragraph(`Backups: the backups directory could not be checked. ${RETRY_REPORT}`);
-    } else if (backups.ok) {
-      paragraph(
-        `Backups: ${backups.directory} (${
-          backups.source === 'setting' ? 'set manually' : 'detected automatically'
-        }).`,
-      );
-    } else if (backups.reason === 'no-filesystem') {
-      paragraph(
-        'Backups: not available on this device; rendering uses the snapshot that sync delivers ' +
-          "to the plugin's folder.",
-      );
-    } else if (backups.directory) {
-      paragraph(
-        `Backups: ${backups.directory} could not be used ` +
-          `(${safeBackupCause(backups, 'the backups directory could not be used')}). ` +
-          'Use Detect or correct the backup folder in Super Productive Time settings.',
-      );
-    } else {
-      paragraph(
-        `Backups: not found (${safeBackupCause(
-          backups,
-          'no Super Productivity backups were found',
-        )}). Use Detect or enter the backup folder in Super Productive Time settings.`,
-      );
-    }
-
-    new Setting(target).setName('Periods').setHeading();
-
-    if (status) {
-      for (const period of status.periods) {
-        const label = PERIOD_KIND_LABELS[period.period] || period.period;
-        paragraph(
-          period.usable
-            ? `${label}: set up`
-            : `${label}: not set up — ${period.reasonText || 'not set up'}`,
-        );
-      }
-    }
+    drawSetupHealth(this.healthEl, health, {
+      run: (action) => this.runHealthAction(action),
+      setIcon,
+    });
   }
 
   /** Display: the Hours block and Numbers cards, as in the lab. */

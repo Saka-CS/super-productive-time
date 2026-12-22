@@ -546,7 +546,7 @@ async function scenarioA(runRoot) {
     for (const expectedText of [
       'Backups directory',
       'Detect',
-      `Snapshot: ${SNAPSHOT_PATH}`,
+      'Everything is set up',
       'Heading text',
       'Insertion point',
       'Where notes live',
@@ -1035,8 +1035,11 @@ async function scenarioE(runRoot) {
     assert.equal(status.reason, 'no-snapshot');
     assert.equal(status.snapshotPath, SNAPSHOT_PATH);
     const text = await panelText(ctx.plugin.settingTabs[0]);
-    assert.ok(text.includes(`Snapshot: ${SNAPSHOT_PATH}`));
-    assert.ok(text.some((line) => line.startsWith('Snapshot age: not available (no snapshot')));
+    assert.ok(
+      text.includes(
+        'There is no snapshot yet, so no note gets an hours block. It arrives through plugin-folder sync.',
+      ),
+    );
 
     ctx.clearNotices();
     const note = await createPeriodNote(ctx, 'daily', '2026-12-15');
@@ -1563,8 +1566,35 @@ async function allPagesText(tab) {
   return texts;
 }
 
+/** The setup health card's problem lines, as shown. */
+function healthProblems(tab) {
+  return tab.containerEl
+    .findAll((el) => el.hasClass('spt-health-problem-text'))
+    .map((el) => el.text);
+}
+
+/** The setup health card's headline, or null when General shows none. */
+function healthHeadline(tab) {
+  const [headline] = tab.containerEl.findAll((el) => el.hasClass('spt-health-headline'));
+  return headline ? headline.text : null;
+}
+
+/** Each period chip's accessible name, in order. */
+function healthChips(tab) {
+  return tab.containerEl
+    .findAll((el) => el.hasClass('spt-health-chip'))
+    .map((el) => el.getAttribute('aria-label'));
+}
+
+/** The setup health button labelled `label`, beside the problem it fixes. */
+function healthButton(tab, label) {
+  return tab.containerEl.findAll(
+        (el) => el.tagName === 'button' && el.hasClass('spt-health-problem-button') && el.text === label,
+      )[0];
+}
+
 async function scenarioJ(runRoot) {
-  group('Scenario J — actionable settings status panel');
+  group('Scenario J — the setup health card on General');
 
   const periods = fixture.periodSettings();
   periods.weekly.folder = '';
@@ -1572,34 +1602,40 @@ async function scenarioJ(runRoot) {
   periods.quarterly.enabled = false;
   periods.yearly.format = '';
 
-  const ctx = await setup({ runRoot, label: 'j-status-panel', periods });
+  const ctx = await setup({ runRoot, label: 'j-setup-health', periods });
   const tab = ctx.plugin.settingTabs[0];
 
-  await check('period rows name the cause and point to this plugin settings', async () => {
-    const text = await panelText(tab);
-    assert.ok(text.includes('Daily: set up'));
-    for (const row of [
-      'Weekly: not set up — no Weekly folder is set. ' +
-        'Set the Weekly folder in Super Productive Time settings.',
-      'Monthly: not set up — Monthly is switched off. ' +
-        'Turn Monthly on in Super Productive Time settings.',
-      'Quarterly: not set up — Quarterly is switched off. ' +
-        'Turn Quarterly on in Super Productive Time settings.',
-      'Yearly: not set up — no Yearly filename format is set. ' +
-        'Set a filename format for Yearly in Super Productive Time settings.',
-    ]) {
-      assert.ok(text.includes(row), row);
-    }
+  await check('every problem is listed with the action that fixes it, under one headline', async () => {
+    await panelText(tab);
+    assert.equal(healthHeadline(tab), '2 things need attention');
+    assert.deepEqual(healthProblems(tab), [
+      'Weekly notes are on but have no folder, so none is written.',
+      'Yearly notes are on but none is written: no Yearly filename format is set.',
+    ]);
+    assert.ok(healthButton(tab, 'Set folder'), 'Set folder sits beside the folder problem');
+    assert.ok(healthButton(tab, 'Set format'), 'Set format sits beside the format problem');
+    const badge = pageTab(tab, 'general').findAll((el) => el.hasClass('spt-page-tab-badge'))[0];
+    assert.equal(badge.text, '2', "General's tab counts the problems");
   });
 
-  await check('the panel lists exactly the five periods, with no second daily row', async () => {
-    const text = [].concat(await panelText(tab)).join('\n');
-    assert.equal(/Second daily/i.test(text), false, 'a second daily row is listed');
-    const rows = text.match(/\b(Daily|Weekly|Monthly|Quarterly|Yearly): (?:not )?set up\b/g) || [];
-    assert.deepEqual(
-      rows.map((row) => row.split(':')[0]),
-      ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'],
-    );
+  await check('each period shows as set up, off or without a folder', async () => {
+    await panelText(tab);
+    assert.deepEqual(healthChips(tab), [
+      'Daily notes: Set up. Edit.',
+      'Weekly notes: No folder. Edit.',
+      'Monthly notes: Off. Edit.',
+      'Quarterly notes: Off. Edit.',
+      'Yearly notes: Check format. Edit.',
+    ]);
+  });
+
+  await check('Set folder lands on Notes with that period\'s folder box focused', async () => {
+    await panelText(tab);
+    El.activeElement = null;
+    await healthButton(tab, 'Set folder').dispatch('click');
+    assert.equal(currentPage(tab), 'notes');
+    assert.ok(El.activeElement, 'a control has focus');
+    assert.equal(El.activeElement.getAttribute('data-spt-folder'), 'weekly');
   });
 
   await check('setting a folder in the tab applies to the next operation without reload', async () => {
@@ -1609,19 +1645,29 @@ async function scenarioJ(runRoot) {
     assert.equal(ctx.read(weeklyPath), '# Week 51\n', 'without a folder the note is left alone');
 
     await configurePeriods(ctx.plugin, { weekly: fixture.periodSettings().weekly });
-    const text = await panelText(tab);
-    assert.ok(text.includes('Weekly: set up'), 'the status panel follows the change');
+    await panelText(tab);
+    assert.ok(healthChips(tab).includes('Weekly notes: Set up. Edit.'), 'setup health follows the change');
 
     await refreshActiveNote(ctx, weeklyPath);
     assert.ok(ctx.read(weeklyPath).includes(START), 'the next refresh writes the block');
   });
 
-  await check('the valid backups row keeps its old wording', async () => {
-    const text = await panelText(tab);
-    assert.ok(text.includes(`Backups: ${ctx.backupsDir} (detected automatically).`));
+  await check('a saved setting change refreshes setup health', async () => {
+    await panelText(tab);
+    assert.equal(healthHeadline(tab), '1 thing needs attention');
+    await openSettings(tab, 'notes');
+    const [, yearlyFormat] = textsOf(periodRow(tab, 'yearly'));
+    await yearlyFormat.change('YYYY');
+    await pageTab(tab, 'general').dispatch('click');
+    await waitFor(() => healthHeadline(tab) === 'Everything is set up', 'the refreshed headline');
   });
 
-  await check('activity days follow tracked days in the status panel', async () => {
+  await check('the backups line names the folder and how it was found', async () => {
+    const text = await panelText(tab);
+    assert.ok(text.includes(`${ctx.backupsDir} · Detected automatically`));
+  });
+
+  await check('the snapshot line counts tracked days and activity days', async () => {
     ctx.write(
       SNAPSHOT_PATH,
       JSON.stringify({
@@ -1638,112 +1684,98 @@ async function scenarioJ(runRoot) {
       }),
     );
     const text = await panelText(tab);
-    const tracked = text.indexOf('Tracked days: 2');
-    assert.ok(tracked !== -1, 'the tracked days line is shown');
-    assert.equal(text[tracked + 1], 'Activity days: 3');
+    assert.ok(text.includes('2 tracked days · 3 activity days'), text.join('\n'));
   });
 
-  await check('a missing snapshot explains how to create one', async () => {
+  await check('a missing snapshot is offered Rebuild, and Rebuild builds it', async () => {
     ctx.gfs.rmSync(path.join(ctx.vaultRoot, SNAPSHOT_PATH));
     const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Snapshot age: not available (no snapshot has been written yet). ' +
-          'Refresh a periodic note on desktop to create a snapshot; on mobile, turn on ' +
-          'plugin-folder sync for this device.',
-      ),
-    );
-    assert.equal(text[text.indexOf('Tracked days: 0') + 1], 'Activity days: 0');
+    assert.ok(text.includes('No snapshot yet'));
+    assert.ok(text.includes('0 tracked days · 0 activity days'));
+    assert.deepEqual(healthProblems(tab), [
+      'There is no snapshot yet. Rebuild it now, or it is built when a note is refreshed.',
+    ]);
+    ctx.clearNotices();
+    await healthButton(tab, 'Rebuild').dispatch('click');
+    assert.equal(ctx.exists(SNAPSHOT_PATH), true, 'Rebuild wrote the snapshot');
+    assert.equal(ctx.lastNotice(), 'Super Productive Time: rebuilt the hours snapshot.');
+    assert.equal(healthHeadline(tab), 'Everything is set up');
   });
 
-  await check('an unreadable snapshot explains desktop rebuild versus mobile sync', async () => {
+  await check('an unreadable snapshot says so', async () => {
     ctx.write(SNAPSHOT_PATH, '{ not json');
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Snapshot age: not available (the snapshot file could not be read). ' +
-          'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder ' +
-          'sync for this device and wait for sync.',
-      ),
-    );
+    await panelText(tab);
+    assert.deepEqual(healthProblems(tab), [
+      'The snapshot file could not be read. Rebuild it now, or it is built when a note is refreshed.',
+    ]);
   });
 
-  await check('an invalid manual backups directory points at Detect and the setting', async () => {
+  await check('an invalid manual backups directory names it and offers Detect', async () => {
     ctx.plugin.settings.backupsDir = '/definitely/not/a/backups/folder';
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Backups: /definitely/not/a/backups/folder could not be used ' +
-          '(the configured backups directory does not exist). ' +
-          'Use Detect or correct the backup folder in Super Productive Time settings.',
-      ),
-    );
+    await panelText(tab);
+    assert.deepEqual(healthProblems(tab), [
+      'The backups folder /definitely/not/a/backups/folder could not be used ' +
+        '(the configured backups directory does not exist), so no snapshot can be built.',
+      'The snapshot file could not be read, so no note gets an hours block.',
+    ]);
+    assert.equal(healthHeadline(tab), 'Nothing is being written');
   });
 
-  await check('an unreadable manual backups directory uses the same guidance', async () => {
+  await check('an unreadable manual backups directory says why', async () => {
     const filePath = path.join(ctx.root, 'not-a-directory');
     ctx.gfs.writeFileSync(filePath, 'x');
     ctx.plugin.settings.backupsDir = filePath;
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        `Backups: ${filePath} could not be used ` +
-          '(the configured backups directory could not be read). ' +
-          'Use Detect or correct the backup folder in Super Productive Time settings.',
-      ),
+    await panelText(tab);
+    assert.equal(
+      healthProblems(tab)[0],
+      `The backups folder ${filePath} could not be used ` +
+        '(the configured backups directory could not be read), so no snapshot can be built.',
     );
   });
 
-  await check('no backups found points at Detect and entering the folder', async () => {
+  await check('Detect fills the Backups field and clears the problem', async () => {
+    await panelText(tab);
+    ctx.clearNotices();
+    await healthButton(tab, 'Detect').dispatch('click');
+    assert.equal(ctx.plugin.settings.backupsDir, ctx.backupsDir);
+    const field = cardSettings(tab.containerEl, 'Backups')[0].components[0];
+    assert.equal(field.value, ctx.backupsDir, 'the Backups field shows the detected folder');
+    assert.equal(
+      ctx.lastNotice(),
+      `Super Productive Time: found Super Productivity backups in ${ctx.backupsDir}.`,
+    );
+    await waitFor(() => !healthProblems(tab).some((line) => line.startsWith('The backups folder')), 'the backups problem to clear');
+  });
+
+  await check('no backups found offers Detect', async () => {
     ctx.plugin.settings.backupsDir = '';
     ctx.gfs.rmSync(path.join(ctx.backupsDir, fixture.BACKUP_NAMES.base));
-    const text = await panelText(tab);
-    assert.ok(
-      text.includes(
-        'Backups: not found (in the known locations). ' +
-          'Use Detect or enter the backup folder in Super Productive Time settings.',
-      ),
+    await panelText(tab);
+    assert.equal(
+      healthProblems(tab)[0],
+      'No Super Productivity backups were found in the known locations, so no snapshot can be built.',
     );
+    assert.ok(healthButton(tab, 'Detect'));
   });
 
-  await check('a backups check failure uses the standard retry and report sentence', async () => {
-    const original = ctx.plugin.engine.backupsStatus;
-    ctx.plugin.engine.backupsStatus = async () => {
+  await check('an unavailable setup health uses the standard retry and report sentence', async () => {
+    const original = ctx.plugin.engine.setupHealth;
+    ctx.plugin.engine.setupHealth = async () => {
       throw new Error('boom');
     };
     try {
       const text = await panelText(tab);
       assert.ok(
         text.includes(
-          'Backups: the backups directory could not be checked. ' +
-            'Try again; if this keeps happening, report this message.',
+          'Setup health is unavailable. Try again; if this keeps happening, report this message.',
         ),
       );
     } finally {
-      ctx.plugin.engine.backupsStatus = original;
+      ctx.plugin.engine.setupHealth = original;
     }
   });
 
-  await check('an unavailable status uses the standard retry and report sentence', async () => {
-    const original = ctx.plugin.engine.status;
-    ctx.plugin.engine.status = async () => {
-      throw new Error('boom');
-    };
-    try {
-      const text = await panelText(tab);
-      assert.ok(
-        text.includes(
-          'The status is unavailable. ' +
-            'Try again; if this keeps happening, report this message.',
-        ),
-      );
-      assert.equal(text.includes('Snapshot age:'), false);
-    } finally {
-      ctx.plugin.engine.status = original;
-    }
-  });
-
-  await check('the panel never exposes a raw reason code', async () => {
+  await check('the card never exposes a raw reason code', async () => {
     const text = await panelText(tab);
     assertNoRawCodes(
       text,
@@ -1751,7 +1783,7 @@ async function scenarioJ(runRoot) {
         'empty-folder',
         'empty-format',
         'disabled-in-settings',
-          'no-snapshot',
+        'no-snapshot',
         'invalid-snapshot',
         'no-backups-found',
         'backups-unreadable',
@@ -1761,38 +1793,30 @@ async function scenarioJ(runRoot) {
     facts.scenarioJ = { panel: 'no raw reason codes' };
   });
 
-  await check('an unknown backup reason falls back to safe prose in the panel', async () => {
-    const original = ctx.plugin.engine.backupsStatus;
-    ctx.plugin.engine.backupsStatus = async () => ({
-      ok: false,
-      directory: null,
-      candidates: [],
-      source: 'auto',
-      reason: 'future-unknown-reason',
-      reasonText: 'future-unknown-reason',
-    });
-    try {
-      const text = await panelText(tab);
-      assert.ok(
-        text.includes(
-          'Backups: not found (no Super Productivity backups were found). ' +
-            'Use Detect or enter the backup folder in Super Productive Time settings.',
-        ),
-      );
-      assert.equal(text.includes('future-unknown-reason'), false);
-    } finally {
-      ctx.plugin.engine.backupsStatus = original;
+  await check('nothing turned on is a warning that leads to Notes', async () => {
+    const off = {};
+    for (const period of Object.keys(fixture.periodSettings())) {
+      off[period] = { ...fixture.periodSettings()[period], enabled: false };
     }
+    await configurePeriods(ctx.plugin, off);
+    await panelText(tab);
+    assert.ok(healthProblems(tab).includes('No period is turned on, so no note gets an hours block.'));
+    await healthButton(tab, 'Turn one on').dispatch('click');
+    assert.equal(currentPage(tab), 'notes');
+    assert.equal(El.activeElement.getAttribute('data-spt-focus'), 'toggle:daily');
   });
 
-  const mobile = await setup({ runRoot, label: 'j-status-panel-mobile', desktop: false });
-  await check('on mobile the backup row stays as specified', async () => {
-    const text = await panelText(mobile.plugin.settingTabs[0]);
-    assert.ok(
-      text.includes(
-        'Backups: not available on this device; rendering uses the snapshot that sync delivers ' +
-          "to the plugin's folder.",
-      ),
+  const mobile = await setup({ runRoot, label: 'j-setup-health-mobile', desktop: false });
+  await check('on mobile the snapshot arrives through sync, and Rebuild and Detect are hidden', async () => {
+    const mobileTab = mobile.plugin.settingTabs[0];
+    const text = await panelText(mobileTab);
+    assert.ok(text.includes('Not used on this device · The snapshot arrives through plugin-folder sync'));
+    assert.equal(text.includes('Detect'), false, 'no Detect anywhere on General');
+    assert.equal(text.includes('Rebuild'), false, 'no Rebuild button');
+    assert.equal(
+      mobileTab.containerEl.findAll((el) => el.hasClass('spt-health-rebuild')).length,
+      0,
+      'no Rebuild snapshot icon',
     );
   });
 }
@@ -2378,11 +2402,13 @@ async function scenarioM(runRoot) {
     facts.scenarioM.bulk = { refreshed: 10, skipped: 2 };
   });
 
-  await check('the status panel shows activity days right after tracked days', async () => {
+  await check('setup health counts activity days beside tracked days', async () => {
     const text = await panelText(ctx.plugin.settingTabs[0]);
-    const tracked = text.indexOf(`Tracked days: ${expected.activity.trackedDays}`);
-    assert.notEqual(tracked, -1);
-    assert.equal(text[tracked + 1], `Activity days: ${expected.activity.activityDays}`);
+    assert.ok(
+      text.includes(
+        `${expected.activity.trackedDays} tracked days · ${expected.activity.activityDays} activity days`,
+      ),
+    );
   });
 
   await check('a desktop rebuild fills activity into an old snapshot without it', async () => {
@@ -2470,8 +2496,7 @@ async function scenarioN(runRoot) {
     assert.equal(custom.exists(OLD_VAULT_FOLDER), false, 'the load must not create a vault folder');
     const status = await custom.plugin.engine.status();
     assert.equal(status.snapshotPath, ownSnapshot);
-    const text = await panelText(custom.plugin.settingTabs[0]);
-    assert.ok(text.includes(`Snapshot: ${ownSnapshot}`));
+    assert.equal((await custom.plugin.engine.setupHealth()).snapshot.path, ownSnapshot);
   });
 
   await check('with a non-default config folder a new note renders from that snapshot', async () => {
@@ -2589,8 +2614,8 @@ async function scenarioO(runRoot) {
     const text = [].concat(await panelText(ctx.plugin.settingTabs[0])).join('\n');
     assert.ok(
       text.includes(
-        'Weekly: not set up — the Weekly filename format uses ISO week tokens (GGGG, WW, W or E), ' +
-          'which ignore the week start. Use gggg for the year and ww for the week in Super Productive Time settings.',
+        'Weekly notes are on but none is written: the Weekly filename format uses ISO week tokens ' +
+          '(GGGG, WW, W or E), which ignore the week start. Use gggg for the year and ww for the week.',
       ),
       text,
     );
@@ -2621,11 +2646,11 @@ async function scenarioQ(runRoot) {
     assert.deepEqual(tabs.map((button) => button.getAttribute('tabindex')), ['0', '-1', '-1']);
   });
 
-  await check('General holds the status, then a Backups card and a Weeks card', async () => {
+  await check('General holds setup health, then a Backups card and a Weeks card', async () => {
     await openSettings(tab);
     await sleep(25);
     const text = settingsText(tab.containerEl);
-    assert.ok(text.includes(`Snapshot: ${SNAPSHOT_PATH}`), 'the status block is on General');
+    assert.ok(text.includes('Everything is set up'), 'setup health is on General');
     assert.deepEqual(cardSettings(tab.containerEl, 'Backups').map((setting) => setting.name), ['Backups directory']);
     assert.ok(buttonOf(cardSettings(tab.containerEl, 'Backups')[0], 'Detect'), 'Detect sits beside the folder on desktop');
     assert.deepEqual(cardSettings(tab.containerEl, 'Weeks').map((setting) => setting.name), ['First day of the week', 'Weekend']);
@@ -2763,9 +2788,11 @@ async function scenarioR(runRoot) {
     assert.ok(!row.descEl.hasClass('spt-text-warn') && !folder.inputEl.hasClass('spt-input-warn'));
 
     await folder.change('');
-    const status = await panelText(tab);
+    const badge = pageTab(tab, 'general').findAll((el) => el.hasClass('spt-page-tab-badge'))[0];
+    assert.equal(badge.text, '1', "General's problem count follows while Notes stays open");
+    await panelText(tab);
     assert.ok(
-      status.some((line) => line.startsWith('Daily: not set up')),
+      healthChips(tab).includes('Daily notes: No folder. Edit.'),
       'setup health reflects the cleared folder',
     );
     await openSettings(tab, 'notes');

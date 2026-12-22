@@ -241,6 +241,222 @@
   margin-top: var(--size-4-6);
 }
 
+/* General's tab carries setup health's problem count; empty means no problems. */
+.spt-settings .spt-page-tab-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-bold);
+  line-height: 1;
+  color: var(--text-on-accent);
+  background-color: var(--color-orange);
+}
+
+.spt-settings .spt-page-tab-badge:empty {
+  display: none;
+}
+
+.spt-settings .spt-page-tab-badge.is-error {
+  background-color: var(--color-red);
+}
+
+/*
+ * The setup health card (#69), the lab's refined health card: a headline with
+ * its icon and the snapshot's age, the backups, snapshot and notes facts, then
+ * each problem with the button that fixes it.
+ */
+.spt-settings .spt-health {
+  padding: var(--size-4-4);
+  border-radius: var(--radius-l);
+  background-color: var(--background-secondary);
+  border: var(--border-width) solid var(--background-modifier-border);
+}
+
+.spt-settings .spt-health-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.spt-settings .spt-health-glyph svg {
+  width: 16px;
+  height: 16px;
+}
+
+.spt-settings .spt-health-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-3);
+}
+
+.spt-settings .spt-health-head > .spt-health-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.spt-settings .spt-health.is-ok .spt-health-icon {
+  color: var(--color-green);
+}
+
+.spt-settings .spt-health.is-warn .spt-health-icon {
+  color: var(--color-orange);
+}
+
+.spt-settings .spt-health.is-error .spt-health-icon {
+  color: var(--color-red);
+}
+
+.spt-settings .spt-health-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.spt-settings .spt-health-headline {
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+}
+
+.spt-settings .spt-health-sub {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.spt-settings .spt-health-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-4);
+  padding-top: var(--size-4-3);
+  border-top: var(--border-width) solid var(--background-modifier-border);
+}
+
+.spt-settings .spt-health-fact {
+  display: grid;
+  grid-template-columns: 18px 72px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--size-4-2);
+  font-size: var(--font-ui-small);
+}
+
+.spt-settings .spt-health-fact > .spt-health-glyph {
+  color: var(--text-muted);
+}
+
+.spt-settings .spt-health-fact.is-warn > .spt-health-glyph {
+  color: var(--color-orange);
+}
+
+.spt-settings .spt-health-fact.is-error > .spt-health-glyph {
+  color: var(--color-red);
+}
+
+.spt-settings .spt-health-fact-label {
+  color: var(--text-muted);
+}
+
+.spt-settings .spt-health-fact-value {
+  overflow-wrap: anywhere;
+}
+
+.spt-settings .spt-health-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+}
+
+.spt-settings button.spt-health-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  margin: 0;
+  padding: 0 var(--size-4-2);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  color: var(--text-normal);
+  background-color: var(--background-primary);
+  border: var(--border-width) solid var(--background-modifier-border);
+  box-shadow: none;
+  cursor: var(--cursor);
+}
+
+.spt-settings button.spt-health-chip:hover {
+  border-color: var(--background-modifier-border-hover);
+}
+
+.spt-settings button.spt-health-chip .spt-health-glyph svg {
+  width: 13px;
+  height: 13px;
+}
+
+.spt-settings button.spt-health-chip.is-ok .spt-health-glyph {
+  color: var(--color-green);
+}
+
+.spt-settings button.spt-health-chip.is-warn {
+  border-color: color-mix(in srgb, var(--color-orange) 60%, transparent);
+}
+
+.spt-settings button.spt-health-chip.is-warn .spt-health-glyph {
+  color: var(--color-orange);
+}
+
+.spt-settings button.spt-health-chip.is-off {
+  color: var(--text-faint);
+  background-color: transparent;
+}
+
+.spt-settings .spt-health-problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  margin-top: var(--size-4-3);
+}
+
+.spt-settings .spt-health-problem {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-1) var(--size-4-1) var(--size-4-2);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-small);
+  background-color: color-mix(in srgb, var(--color-orange) 10%, transparent);
+}
+
+.spt-settings .spt-health-problem.is-warn > .spt-health-glyph {
+  color: var(--color-orange);
+}
+
+.spt-settings .spt-health-problem.is-error {
+  background-color: color-mix(in srgb, var(--color-red) 10%, transparent);
+}
+
+.spt-settings .spt-health-problem.is-error > .spt-health-glyph {
+  color: var(--color-red);
+}
+
+.spt-settings .spt-health-problem-text {
+  flex: 1;
+}
+
+.spt-settings button.spt-health-problem-button {
+  height: 26px;
+  padding: 0 var(--size-4-3);
+  font-size: var(--font-ui-smaller);
+}
+
+.spt-settings .spt-health button:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 2px;
+}
+
 /*
  * The Notes page (#70): one native row per period, then the sections grid.
  * A row's line and its folder box warn while the period is on without a

@@ -145,7 +145,15 @@
  *                        tracked hours, focus sessions or tasks done, and
  *                        falls back to `trackedDays` for a snapshot without
  *                        activity data.
- * `discoverBackups()`    scans Super Productivity's known backup locations
+ * `setupHealth()`        read-only setup health for the settings tab's
+ *                        General page (src/setup-health.js): {kind ('ok' |
+ *                        'warn' | 'error'), headline, snapshot, backups,
+ *                        periods, problems, canRebuild, canDetect}. Each
+ *                        problem is {kind, text, action} with an action id
+ *                        the view maps to rebuild, detect or navigation;
+ *                        rebuild and detect only where a filesystem exists.
+ *                        Never builds, detects or writes.
+ * `discoverBackups()`   scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
  *                        the automatic backup files it holds and picking the
@@ -239,6 +247,7 @@ const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
 const weekendModule = require('./weekend.js');
+const { setupHealth } = require('./setup-health.js');
 const previewModule = require('./preview.js');
 const { DAY_NAMES } = require('./weekdays.js');
 
@@ -324,6 +333,10 @@ function createEngine(env) {
 
     weekendStrip() {
       return weekendModule.weekendStrip(env);
+    },
+
+    setupHealth() {
+      return setupHealth(env);
     },
 
     notePreview(period, view) {
