@@ -670,6 +670,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
+      onSectionHover: (section) => preview && preview.light(section),
     });
     // No card while every period is off: there is no note to preview.
     if (periodsOn(this.plugin.settings).length === 0) return;

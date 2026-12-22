@@ -2562,6 +2562,8 @@ class NotePreviewView {
     this.block = null;
     // The last change's part, marked until the next change: {period, section}.
     this.marked = null;
+    // The section whose grid row the pointer or focus is on, lit in the note.
+    this.lit = null;
     this.pillAt = {};
 
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
@@ -2668,13 +2670,33 @@ class NotePreviewView {
     const block = this.block;
     if (!part || !block || typeof block.querySelectorAll !== 'function') return [];
     if (part.kind === 'stat') {
-      const stats = [...block.querySelectorAll('strong')].filter((el) => !el.closest('table'));
+      // Stats are the bold runs of the stat lines: never bold text in the
+      // heading or in a table.
+      const stats = [...block.querySelectorAll('strong')].filter(
+        (el) => !el.closest('table, h1, h2, h3, h4, h5, h6'),
+      );
       return stats[part.index] ? [stats[part.index]] : [];
     }
     const table = block.querySelectorAll('table')[part.index];
     if (!table) return [];
     if (part.kind === 'table') return [table];
     return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean);
+  }
+
+  /**
+   * Lights `section`'s part in the note shown while its grid row has the
+   * pointer or focus; `null` puts the light out. A redrawn note keeps it.
+   */
+  light(section) {
+    this.lit = section;
+    this.paintLight();
+  }
+
+  paintLight() {
+    const block = this.block;
+    if (!block || typeof block.querySelectorAll !== 'function') return;
+    for (const el of block.querySelectorAll('.spt-preview-lit')) el.removeClass('spt-preview-lit');
+    if (this.lit) for (const part of this.partsOf(this.lit)) part.addClass('spt-preview-lit');
   }
 
   /** Marks the last change's part until the next change. */
@@ -2757,9 +2779,11 @@ class NotePreviewView {
       (key) => this.pickView(key),
     );
 
-    // The next note is built hidden beside the shown one, then swapped in, so
-    // the card never shows half a note; a newer draw drops this one.
-    const next = this.pageBox.createDiv({ cls: ['spt-preview-page', 'is-pending'] });
+    // The next note is built detached, off the page, and put in only if it is
+    // still the current draw, so the card never shows half a note; a newer
+    // draw drops this one.
+    const next = this.pageBox.ownerDocument.createElement('div');
+    next.addClass('spt-preview-page');
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
@@ -2768,22 +2792,20 @@ class NotePreviewView {
     } else {
       await this.renderMarkdown(preview.markdown, block);
     }
-    if (generation !== this.generation) {
-      next.remove();
-      return false;
-    }
+    if (generation !== this.generation) return false;
 
     const previous = this.shownPeriod;
     // The same note keeps its place; another note starts at its top.
     const keep = previous === period && this.page ? this.page.scrollTop : 0;
     if (this.page) this.page.remove();
-    next.removeClass('is-pending');
+    this.pageBox.appendChild(next);
     if (keep) next.scrollTop = keep;
     this.page = next;
     this.block = block;
     this.shown = preview;
     this.shownPeriod = period;
     if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
+    this.paintLight();
     this.footEl.setText(
       this.state.view === 'example'
         ? 'Example: a made-up full period, the same for everyone.'
@@ -2900,12 +2922,27 @@ const GLOW_FADE_MS = 2000;
 const GLOW_ID = 'spt-glow';
 
 /**
- * Makes `el` glow in the accent colour at once, hold for about 1.6 s, then
- * fade over about 2 s into whatever its own style is then (a lasting mark, a
- * shown column's tint, or nothing). A glow already running on `el` starts
- * over. An element animation, not a class: no keyframes in styles.css and no
- * timers, and it never waits on a frame of the hidden main window. Colour
- * only, so it also runs with reduced motion.
+ * The glow's look, as styles.css defines it on the settings tab
+ * (`--spt-glow`, and `--spt-glow-ring` for a ring), or null where it is not
+ * defined.
+ */
+function glowLook(el, ring) {
+  const win = el.ownerDocument && el.ownerDocument.defaultView;
+  if (!win || typeof win.getComputedStyle !== 'function') return null;
+  const style = win.getComputedStyle(el);
+  const backgroundColor = style.getPropertyValue('--spt-glow').trim();
+  if (!backgroundColor) return null;
+  const boxShadow = ring ? style.getPropertyValue('--spt-glow-ring').trim() : '';
+  return boxShadow ? { backgroundColor, boxShadow } : { backgroundColor };
+}
+
+/**
+ * Makes `el` glow at once, hold for about 1.6 s, then fade over about 2 s
+ * into whatever its own style is then (a lasting mark, a shown column's tint,
+ * or nothing). A glow already running on `el` starts over. Its look lives in
+ * styles.css; its timing is an element animation here, so no timers and it
+ * never waits on a frame of the hidden main window. Colour only, so it also
+ * runs with reduced motion.
  *
  * @param {HTMLElement} el
  * @param {{ring?: boolean}} [options]  `ring` also draws a halo around `el` (a stat in running text)
@@ -2915,8 +2952,8 @@ function glow(el, { ring = false } = {}) {
   if (typeof el.getAnimations === 'function') {
     for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
   }
-  const strong = 'color-mix(in srgb, var(--interactive-accent) 45%, transparent)';
-  const lit = ring ? { backgroundColor: strong, boxShadow: `0 0 0 3px ${strong}` } : { backgroundColor: strong };
+  const lit = glowLook(el, ring);
+  if (!lit) return;
   const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
   // No last keyframe: the glow fades into the element's own style.
   const animation = el.animate(
@@ -2947,6 +2984,8 @@ function glow(el, { ring = false } = {}) {
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
+ * @param {(section: string|null) => void} [options.onSectionHover]  told which
+ *   section's grid row the pointer or focus is on, and `null` when it leaves
  * @returns {{showColumn: (period: string) => void}} tints the grid column of
  *   the period the note preview shows
  */
@@ -3029,7 +3068,10 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
   }
 }
 
-function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSectionChange = () => {} }) {
+function drawSectionsGrid(
+  body,
+  { SettingGroup, engine, settings, persist, onSectionChange = () => {}, onSectionHover = () => {} },
+) {
   const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
@@ -3073,6 +3115,10 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
   const rows = table.createEl('tbody');
   for (const section of sections) {
     const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
+    row.addEventListener('mouseenter', () => onSectionHover(section));
+    row.addEventListener('mouseleave', () => onSectionHover(null));
+    row.addEventListener('focusin', () => onSectionHover(section));
+    row.addEventListener('focusout', () => onSectionHover(null));
     const name = row.createEl('th', { attr: { scope: 'row' } });
     name.createDiv({ cls: 'spt-grid-name', text: SECTION_LABELS[section] });
     if (samples[section] && samples[section].text) {
@@ -7048,6 +7094,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
+      onSectionHover: (section) => preview && preview.light(section),
     });
     // No card while every period is off: there is no note to preview.
     if (periodsOn(this.plugin.settings).length === 0) return;

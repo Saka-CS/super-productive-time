@@ -150,7 +150,8 @@ Markdown. With the hours snapshot the load-time rebuild wrote, the data switch o
 14 December), and switching to Weekly keeps Last picked, now labelled `Last week` beside
 `This week so far`. A redraw while Settings stays open keeps both picks; closing and reopening
 Settings goes back to the Example. Ticking Daily Tasks done redraws the note with the tasks line,
-clearing it removes the line (the glow, mark and strike-out of #72 are checked by hand). A period with every section off shows `Nothing is turned on, so
+clearing it removes the line (the glow, mark, strike-out and a hovered row's light of #72 are
+checked by hand). A period with every section off shows `Nothing is turned on, so
 this note gets no block.`; with every period off there is no card. On mobile, with no snapshot,
 only Example is offered.
 
@@ -531,8 +532,10 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     did not slide.*
 18. **Preview change feedback (#72).** On the **Notes** page, tick a grid box: its cell glows at
     once, the preview switches to that period, scrolls to the added part, and the part glows
-    (holds about 1.6 s, fades over about 2 s) into a lasting mark (tint, and an outline on a table)
-    that stays until the next change. Clear a box: the part is struck through in red at once and
+    (holds about 1.6 s, fades over about 2 s) into a lasting mark (tint, and an outline on a table
+    or around the Δ share column) that stays until the next change. Hover a grid row, or put focus
+    in it: its section's part lights up in the preview and goes out when the pointer or focus
+    leaves. Clear a box: the part is struck through in red at once and
     only fades (about 0.9 s) before the note is redrawn without it; clearing one in another
     period's column first shows that note as it was. No "removed" marker. Sweep every applicable
     cell (tick each, then clear each, in the Example), including the last section on a note. Click

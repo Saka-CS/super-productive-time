@@ -82,6 +82,8 @@ class NotePreviewView {
     this.block = null;
     // The last change's part, marked until the next change: {period, section}.
     this.marked = null;
+    // The section whose grid row the pointer or focus is on, lit in the note.
+    this.lit = null;
     this.pillAt = {};
 
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
@@ -201,6 +203,22 @@ class NotePreviewView {
     return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean);
   }
 
+  /**
+   * Lights `section`'s part in the note shown while its grid row has the
+   * pointer or focus; `null` puts the light out. A redrawn note keeps it.
+   */
+  light(section) {
+    this.lit = section;
+    this.paintLight();
+  }
+
+  paintLight() {
+    const block = this.block;
+    if (!block || typeof block.querySelectorAll !== 'function') return;
+    for (const el of block.querySelectorAll('.spt-preview-lit')) el.removeClass('spt-preview-lit');
+    if (this.lit) for (const part of this.partsOf(this.lit)) part.addClass('spt-preview-lit');
+  }
+
   /** Marks the last change's part until the next change. */
   mark(parts) {
     for (const part of parts) part.addClass('spt-preview-mark');
@@ -307,6 +325,7 @@ class NotePreviewView {
     this.shown = preview;
     this.shownPeriod = period;
     if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
+    this.paintLight();
     this.footEl.setText(
       this.state.view === 'example'
         ? 'Example: a made-up full period, the same for everyone.'

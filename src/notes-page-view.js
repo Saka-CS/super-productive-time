@@ -90,6 +90,8 @@ function glow(el, { ring = false } = {}) {
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
+ * @param {(section: string|null) => void} [options.onSectionHover]  told which
+ *   section's grid row the pointer or focus is on, and `null` when it leaves
  * @returns {{showColumn: (period: string) => void}} tints the grid column of
  *   the period the note preview shows
  */
@@ -172,7 +174,10 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
   }
 }
 
-function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSectionChange = () => {} }) {
+function drawSectionsGrid(
+  body,
+  { SettingGroup, engine, settings, persist, onSectionChange = () => {}, onSectionHover = () => {} },
+) {
   const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
@@ -216,6 +221,10 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
   const rows = table.createEl('tbody');
   for (const section of sections) {
     const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
+    row.addEventListener('mouseenter', () => onSectionHover(section));
+    row.addEventListener('mouseleave', () => onSectionHover(null));
+    row.addEventListener('focusin', () => onSectionHover(section));
+    row.addEventListener('focusout', () => onSectionHover(null));
     const name = row.createEl('th', { attr: { scope: 'row' } });
     name.createDiv({ cls: 'spt-grid-name', text: SECTION_LABELS[section] });
     if (samples[section] && samples[section].text) {
