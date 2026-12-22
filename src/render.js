@@ -748,7 +748,12 @@ function projectTable(projects, totalMs, settings, shareChange, eol = '\n') {
   return hoursTable('Project', rows, settings, { totalMs, extra, eol });
 }
 
-/** Renders the block body (between, not including, the markers). */
+/**
+ * Renders the block body (between, not including, the markers), and the
+ * sections it shows, in block order.
+ *
+ * @returns {{body: string, sections: string[]}}
+ */
 function renderBody({
   period,
   totals,
@@ -761,8 +766,8 @@ function renderBody({
   moment,
   now,
   eol = '\n',
-  shown = [],
 }) {
+  const shown = [];
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
@@ -826,7 +831,7 @@ function renderBody({
   if (stats.length > 0) chunks.push(stats.join(eol));
   // Project, week and month tables describe tracked hours; a zero-hour period
   // rendered for its activity details has none to show.
-  if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
+  if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
     // Without the share column there is no share to compare (hoursTable).
     const projectShareChange =
@@ -857,7 +862,7 @@ function renderBody({
     }
   }
 
-  return chunks.join(`${eol}${eol}`);
+  return { body: chunks.join(`${eol}${eol}`), sections: shown };
 }
 
 /**
@@ -923,8 +928,7 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     moment,
     now,
   });
-  const sections = [];
-  const body = renderBody({
+  const { body, sections } = renderBody({
     period: recognition.period,
     totals,
     activity: periodActivity(snapshot && snapshot.activity, recognition.days),
@@ -943,7 +947,6 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     moment,
     now,
     eol,
-    shown: sections,
   });
   return { body, sections, parts: sectionParts(sections) };
 }
