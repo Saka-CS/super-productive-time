@@ -110,13 +110,18 @@ async function notePreview(env, period, view, { stillOn = null } = {}) {
   return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
 }
 
-/** The settings a sample needs: no heading, and only `section` (with what it rides on) on. */
+/**
+ * The settings a sample needs: no heading, and only `section` (with what it
+ * rides on) on. Share change is a column after the share it compares, so its
+ * sample shows the share column whatever the setting.
+ */
 function sampleSettings(settings, period, section) {
   const sections = {};
   for (const name of applicableSections(period)) sections[name] = false;
   sections[section] = true;
   if (SECTION_ADD_ONS[section]) sections[SECTION_ADD_ONS[section]] = true;
-  return withSections({ ...settings, heading: '' }, period, sections);
+  const showShare = section === 'shareChange' ? true : settings.showShare;
+  return withSections({ ...settings, heading: '', showShare }, period, sections);
 }
 
 /** A rendered sample: a stat line without its bold, or a table's header and first row. */

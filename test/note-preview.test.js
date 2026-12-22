@@ -186,6 +186,9 @@ test('samples follow the decimals and share column, whatever sections are on', a
   assert.equal(samples.average.text, 'Average: 5.7 h');
   assert.equal(samples.weekendShare.text, 'Weekend: 4.3 h (11%)');
   assert.equal(samples.projectTable.text, '| Project | Hours |\n| Writing | 16.5 h |');
+  // Share change is a column of the share it compares, so its sample shows
+  // that column even while the share column is hidden.
+  assert.equal(samples.shareChange.text, '| Project | Hours | Share | Δ share |\n| Writing | 16.5 h | 41% | ±0 pp |');
 });
 
 // Last and So far: the person's own hours, read from the hours snapshot. The
