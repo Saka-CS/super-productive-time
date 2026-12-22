@@ -134,6 +134,13 @@ has no data for the section just changed, with a warning saying so.
 
 ## Setup
 
+**Import** — A one-time copy of period settings, week start and weekend days from an import
+source into this plugin's settings, made when the person asks and confirms. Nothing stays linked
+afterwards. Never "sync" or "migration".
+
+**Import source** — Another tool whose saved settings can be imported: Calendar Plus, Calendar,
+Periodic Notes or Daily notes. It is never required.
+
 **Setup health** — Whether the plugin can do its job: backups found, an hours snapshot built, and
 at least one period turned on with a folder. It lists each problem with an action that fixes it.
 Never "status" or "health card".
