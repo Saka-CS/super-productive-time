@@ -188,7 +188,11 @@ class NotePreviewView {
     const block = this.block;
     if (!part || !block || typeof block.querySelectorAll !== 'function') return [];
     if (part.kind === 'stat') {
-      const stats = [...block.querySelectorAll('strong')].filter((el) => !el.closest('table'));
+      // Stats are the bold runs of the stat lines: never bold text in the
+      // heading or in a table.
+      const stats = [...block.querySelectorAll('strong')].filter(
+        (el) => !el.closest('table, h1, h2, h3, h4, h5, h6'),
+      );
       return stats[part.index] ? [stats[part.index]] : [];
     }
     const table = block.querySelectorAll('table')[part.index];
