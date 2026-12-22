@@ -9,6 +9,13 @@
 
 const { PERIODS, PERIOD_SHORT_LABELS, DEFAULT_FORMATS } = require('./settings.js');
 const { normalizeFolder } = require('./periods.js');
+const { weekendInWords, weekOrder } = require('./weekend.js');
+const {
+  DAY_NAMES,
+  isWeekday,
+  normalizeWeekStart,
+  normalizeWeekendDays,
+} = require('./weekdays.js');
 
 const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
 
@@ -30,12 +37,51 @@ function parseDailyNotes(saved) {
 }
 
 /**
+ * A week start saved as a weekday name, as our weekday number; undefined for
+ * "locale default" or anything else, which leaves the week start unchanged.
+ */
+function parseWeekStart(value) {
+  const day = DAY_NAMES.findIndex((name) => name.toLowerCase() === value);
+  return day === -1 ? undefined : day;
+}
+
+/** Saved weekend weekday numbers, or undefined when missing or unreadable. */
+function parseWeekendDays(value) {
+  return Array.isArray(value) && value.every(isWeekday) ? normalizeWeekendDays(value) : undefined;
+}
+
+/**
+ * Calendar Plus saves a switch, folder and format per period, a week start and
+ * the weekend days. Its second daily series and its templates are not read.
+ */
+function parseCalendarPlus(saved) {
+  const periods = {};
+  for (const period of PERIODS) {
+    const config = saved[period];
+    if (!config || config.enabled !== true) continue;
+    periods[period] = {
+      folder: normalizeFolder(textOf(config.folder)),
+      format: textOf(config.format) || DEFAULT_FORMATS[period],
+    };
+  }
+  const weekStart = parseWeekStart(saved.weekStart);
+  const weekendDays = parseWeekendDays(saved.weekendDays);
+  const nothing = Object.keys(periods).length === 0 && weekStart === undefined && !weekendDays;
+  return nothing ? null : { periods, weekStart, weekendDays };
+}
+
+/**
  * Every import source, in the order their buttons show. `parse` turns the
  * saved object into what there is to import, or null when there is nothing:
  * `periods` holds only the periods that are on in the source, each with its
  * folder ('' for the vault root) and its filename format, defaults filled in.
+ * A source with a week start or weekend adds `weekStart` (a weekday number) and
+ * `weekendDays`, each only when it is to be imported.
  */
-const SOURCES = [{ id: 'daily-notes', label: 'Daily notes', parse: parseDailyNotes }];
+const SOURCES = [
+  { id: 'calendar-plus', label: 'Calendar Plus', parse: parseCalendarPlus },
+  { id: 'daily-notes', label: 'Daily notes', parse: parseDailyNotes },
+];
 
 /** What `source` has to import now, or null when it is not to be offered. */
 async function readSource(env, source) {
@@ -74,6 +120,15 @@ function changesOf(offer, settings) {
       add(`${name} folder`, normalizeFolder(current.folder) || 'no folder', source.folder);
     }
     add(`${name} filename format`, current.format || 'no format', source.format);
+  }
+  const weekStart = normalizeWeekStart(settings.weekStart);
+  const newWeekStart = offer.weekStart ?? weekStart;
+  add('First day of the week', DAY_NAMES[weekStart], DAY_NAMES[newWeekStart]);
+  if (offer.weekendDays) {
+    // Both sides in the order of the week as it will be, so only the days differ.
+    const order = weekOrder(newWeekStart);
+    const current = normalizeWeekendDays(settings.weekendDays);
+    add('Weekend', weekendInWords(order, current), weekendInWords(order, offer.weekendDays));
   }
   return changes;
 }
@@ -116,6 +171,8 @@ function applyImport(env, plan) {
     if (source.folder) config.folder = source.folder;
     config.format = source.format;
   }
+  if (plan.offer.weekStart !== undefined) settings.weekStart = plan.offer.weekStart;
+  if (plan.offer.weekendDays) settings.weekendDays = [...plan.offer.weekendDays];
 }
 
 module.exports = {

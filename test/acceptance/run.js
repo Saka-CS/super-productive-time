@@ -3349,7 +3349,7 @@ const dialogButton = (modal, text) =>
   modal.contentEl.settings.flatMap(buttonsOf).find((button) => button.text === text);
 
 async function scenarioU(runRoot) {
-  group('Scenario U — import from Daily notes');
+  group('Scenario U — import from Daily notes and Calendar Plus');
 
   // A config folder of its own: the adapter must follow it.
   const configDir = '.config-u';
@@ -3415,6 +3415,31 @@ async function scenarioU(runRoot) {
     ctx.gfs.rmSync(path.join(ctx.vaultRoot, source));
     await openSettings(tab, 'notes');
     await waitFor(() => !importRow(tab), 'the import row to go');
+  });
+
+  await check('Calendar Plus is imported from its plugin folder, with week start and weekend', async () => {
+    const plus = `${configDir}/plugins/calendar-plus/data.json`;
+    const off = { enabled: false, format: '', folder: '', template: '' };
+    const saved = JSON.stringify({
+      weekStart: 'monday',
+      weekendDays: [5, 6],
+      daily: { enabled: true, format: 'DD.MM.YYYY', folder: 'Journal', template: '' },
+      weekly: off,
+    });
+    ctx.write(plus, saved);
+    await openSettings(tab, 'notes');
+    await waitFor(() => importRow(tab), 'the import row');
+    assert.deepEqual(buttonsOf(importRow(tab)).map((button) => button.text), ['Calendar Plus']);
+
+    const modal = await openDialog();
+    assert.deepEqual(dialogChanges(modal), [
+      ['First day of the week', 'Sunday → Monday'],
+      ['Weekend', 'Saturday and Sunday → Friday and Saturday'],
+    ]);
+    await dialogButton(modal, 'Import').click();
+    await waitFor(() => JSON.parse(dataJson()).weekStart === 1, 'the saved week start');
+    assert.deepEqual(JSON.parse(dataJson()).weekendDays, [5, 6]);
+    assert.equal(ctx.read(plus), saved);
   });
 }
 

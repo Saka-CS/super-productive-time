@@ -22,6 +22,16 @@ function listInWords(names) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** The weekend days named, in the order of `order`; 'Every day' and 'No weekend days' at the ends. */
+function weekendInWords(order, weekendDays) {
+  if (weekendDays.length === 0) return 'No weekend days';
+  if (weekendDays.length >= 7) return 'Every day';
+  return listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES[day]));
+}
+
+/** The seven weekdays from `weekStart`. */
+const weekOrder = (weekStart) => Array.from({ length: 7 }, (_, index) => (weekStart + index) % 7);
+
 /**
  * The weekend in words. It stays English while the cells use Obsidian's display
  * language: the plugin's settings text is English throughout, and localised
@@ -29,11 +39,7 @@ function listInWords(names) {
  * read worse than either language alone.
  */
 function describe(order, weekendDays) {
-  let days;
-  if (weekendDays.length === 0) days = 'No weekend days';
-  else if (weekendDays.length >= 7) days = 'Every day';
-  else days = listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES[day]));
-  return `${days}. Used for the weekend share.`;
+  return `${weekendInWords(order, weekendDays)}. Used for the weekend share.`;
 }
 
 /**
@@ -55,7 +61,7 @@ function describe(order, weekendDays) {
 function weekendStrip(env) {
   const calendar = readCalendarConfiguration(env);
   const { weekStart, weekendDays } = calendar;
-  const order = Array.from({ length: 7 }, (_, index) => (weekStart + index) % 7);
+  const order = weekOrder(weekStart);
   const sunday = calendar.moment(A_SUNDAY, 'YYYY-MM-DD', true);
   const isWeekend = (index) => index >= 0 && index < 7 && weekendDays.includes(order[index]);
 
@@ -109,4 +115,4 @@ function weekStripKey(index, key, { rtl = false } = {}) {
   }
 }
 
-module.exports = { weekendStrip, toggleWeekendDay, weekStripKey };
+module.exports = { weekendInWords, weekOrder, weekendStrip, toggleWeekendDay, weekStripKey };

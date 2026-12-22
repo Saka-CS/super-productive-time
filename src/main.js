@@ -341,7 +341,10 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    */
   createImportSourceReader() {
     const { adapter, configDir } = this.app.vault;
-    const files = { 'daily-notes': 'daily-notes.json' };
+    const files = {
+      'calendar-plus': 'plugins/calendar-plus/data.json',
+      'daily-notes': 'daily-notes.json',
+    };
     return async (id) => {
       if (!Object.hasOwn(files, id)) return null;
       const filePath = normalizePath(`${configDir}/${files[id]}`);
