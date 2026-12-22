@@ -828,6 +828,28 @@
   outline-offset: 2px;
 }
 
+/* A marked column (Share change) is outlined as one column, not cell by cell. */
+.spt-settings .spt-preview-block :is(td, th).spt-preview-mark {
+  border-radius: 0;
+  box-shadow:
+    inset 2px 0 0 var(--interactive-accent),
+    inset -2px 0 0 var(--interactive-accent);
+}
+
+.spt-settings .spt-preview-block th.spt-preview-mark {
+  box-shadow:
+    inset 2px 0 0 var(--interactive-accent),
+    inset -2px 0 0 var(--interactive-accent),
+    inset 0 2px 0 var(--interactive-accent);
+}
+
+.spt-settings .spt-preview-block tr:last-child > td.spt-preview-mark {
+  box-shadow:
+    inset 2px 0 0 var(--interactive-accent),
+    inset -2px 0 0 var(--interactive-accent),
+    inset 0 -2px 0 var(--interactive-accent);
+}
+
 .spt-settings .spt-preview-block .spt-preview-gone,
 .spt-settings .spt-preview-block .spt-preview-gone * {
   text-decoration: line-through;
