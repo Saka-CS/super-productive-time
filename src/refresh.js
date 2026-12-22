@@ -20,6 +20,7 @@ const {
   noPeriodsReady,
   withConsequence,
   noRenderableActivitySkippedClause,
+  logFailure,
 } = require('./diagnosis.js');
 
 function plural(count, singular, many) {
@@ -166,8 +167,9 @@ async function refreshPaths(env, calendar, paths, scope) {
         failed: !success,
         notice: outcome.notice,
       });
-    } catch {
+    } catch (error) {
       // decorateNote already catches, but a bulk refresh must survive anything.
+      logFailure('refreshing a periodic note', error);
       failed += 1;
       results.push({
         path,

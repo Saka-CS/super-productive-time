@@ -714,7 +714,8 @@ test('a create never lands on a path that became occupied during execution', asy
   assert.deepEqual(writesTo(MONTHLY_DECEMBER), []);
 });
 
-test('a write failure is reported per note without aborting the rest', async () => {
+test('a write failure is reported per note without aborting the rest', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
   const { env } = createEnv({
     now: NOW,
     calendar: fivePeriodConfig(),
@@ -739,6 +740,8 @@ test('a write failure is reported per note without aborting the rest', async () 
   assert.equal(result.failed, 1);
   assert.equal(result.created, 1);
   assert.equal(result.errors[0].reason, 'write-failed');
+  assert.equal(logged.mock.calls[0].arguments[0], 'Super Productive Time: writing a backfill note');
+  assert.equal(logged.mock.calls[0].arguments[1].message, 'disk full');
   assert.equal(
     result.notice,
     'Super Productive Time: backfill created 1 note, modified 0 notes, skipped 0 notes ' +

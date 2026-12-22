@@ -11,6 +11,7 @@
 // The catalog is internal: it is not exported from the engine and it is not a
 // public API. Surfaces ask it for a cause and a hint, then add their own
 // consequence (`nothing was written`, `the note was left unchanged`, ...).
+// `logFailure` is here too: it keeps the error those sentences leave out.
 //
 // A missing mapping must never expose a raw reason code. Every lookup in this
 // module therefore falls back to understandable prose for unknown keys.
