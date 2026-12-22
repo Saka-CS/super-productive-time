@@ -1030,10 +1030,10 @@ async function scenarioE(runRoot) {
         days: { '2026-12-15': { 'Draw A Box': 7200000 } },
       })}\n`,
     );
-    const status = await ctx.plugin.engine.status();
+    const { snapshot: status } = await ctx.plugin.engine.setupHealth();
     assert.equal(status.available, false);
     assert.equal(status.reason, 'no-snapshot');
-    assert.equal(status.snapshotPath, SNAPSHOT_PATH);
+    assert.equal(status.path, SNAPSHOT_PATH);
     const text = await panelText(ctx.plugin.settingTabs[0]);
     assert.ok(
       text.includes(
@@ -2507,8 +2507,6 @@ async function scenarioN(runRoot) {
     assert.equal(JSON.parse(custom.read(ownSnapshot)).sourceBackup, fixture.BACKUP_NAMES.base);
     assert.equal(custom.exists('.obsidian'), false, 'nothing may be written under a pinned .obsidian');
     assert.equal(custom.exists(OLD_VAULT_FOLDER), false, 'the load must not create a vault folder');
-    const status = await custom.plugin.engine.status();
-    assert.equal(status.snapshotPath, ownSnapshot);
     assert.equal((await custom.plugin.engine.setupHealth()).snapshot.path, ownSnapshot);
   });
 
@@ -2544,8 +2542,7 @@ async function scenarioN(runRoot) {
     await legacy.plugin.rebuildSnapshot();
     assert.equal(JSON.parse(legacy.read(SNAPSHOT_PATH)).sourceBackup, fixture.BACKUP_NAMES.moreMonday);
 
-    const status = await legacy.plugin.engine.status();
-    assert.equal(status.snapshotPath, SNAPSHOT_PATH);
+    assert.equal((await legacy.plugin.engine.setupHealth()).snapshot.path, SNAPSHOT_PATH);
 
     assert.ok(legacy.harness.vault.reads.includes(SNAPSHOT_PATH), 'the read log sees snapshot reads');
     assert.deepEqual(

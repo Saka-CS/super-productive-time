@@ -1,8 +1,8 @@
 'use strict';
 
-// The read-only status the settings page shows: what snapshot exists, how old
-// it is, how many days it holds, and which periods can be decorated. Nothing
-// here builds a snapshot or reads Super Productivity's backups.
+// Setup health's snapshot facts and the period status: what snapshot exists,
+// how old it is, how many days it holds, and which periods can be decorated.
+// Nothing here builds a snapshot or writes anything.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,10 +10,9 @@ const assert = require('node:assert/strict');
 const { createEngine } = require('../src/engine.js');
 const { createDefaultSettings } = require('../src/settings.js');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
-const { snapshotUnavailableText } = require('../src/diagnosis.js');
 
 const NOW = '2026-12-20T10:00:00+03:00';
-// Wherever the environment's snapshot file says it lives is what status shows.
+// Wherever the environment's snapshot file says it lives is what setup health shows.
 const SNAPSHOT_PATH = '.config-profile/plugins/super-productive-time/snapshot.json';
 
 function snapshot(overrides = {}) {
@@ -29,7 +28,7 @@ function snapshot(overrides = {}) {
   });
 }
 
-test('status reports the snapshot path, age, tracked-day count and every period', async () => {
+test('setup health reports the snapshot path, age and tracked-day count, and the period status every period', async () => {
   const { env, writes } = createEnv({
     now: NOW,
     calendar: fivePeriodConfig(),
@@ -39,21 +38,21 @@ test('status reports the snapshot path, age, tracked-day count and every period'
     snapshot: snapshot(),
   });
 
-  const status = await createEngine(env).status();
+  const engine = createEngine(env);
+  const { snapshot: facts } = await engine.setupHealth();
 
-  assert.equal(status.snapshotPath, SNAPSHOT_PATH);
-  assert.equal(status.available, true);
-  assert.equal(status.generatedAt, '2026-12-20T08:00:00+03:00');
-  assert.equal(status.sourceBackup, '2026-12-20_080000.json');
-  assert.equal(status.ageMs, 2 * 60 * 60 * 1000);
-  assert.equal(status.age, '2 hours old');
-  assert.equal(status.trackedDays, 2);
-  assert.equal(status.reason, null);
+  assert.equal(facts.path, SNAPSHOT_PATH);
+  assert.equal(facts.available, true);
+  assert.equal(facts.ageMs, 2 * 60 * 60 * 1000);
+  assert.equal(facts.built, 'Snapshot built 2 hours ago');
+  assert.equal(facts.trackedDays, 2);
+  assert.equal(facts.reason, null);
 
-  const periods = Object.fromEntries(status.periods.map((entry) => [entry.period, entry]));
+  const status = engine.periodStatus();
+  const periods = Object.fromEntries(status.map((entry) => [entry.period, entry]));
   assert.equal(periods.daily.usable, true);
   assert.equal(periods.daily.reason, null);
-  for (const entry of status.periods) {
+  for (const entry of status) {
     assert.equal(
       Object.hasOwn(entry, 'enabled'),
       false,
@@ -121,7 +120,7 @@ test('period status rows carry the shared cause and hint with their period label
       backups: null,
     });
 
-    const entry = (await createEngine(env).status()).periods.find(
+    const entry = createEngine(env).periodStatus().find(
       (candidate) => candidate.period === item.period,
     );
 
@@ -132,7 +131,7 @@ test('period status rows carry the shared cause and hint with their period label
   }
 });
 
-test('with no snapshot, status says so and never builds one or touches the backups', async () => {
+test('with no snapshot, setup health says so and never builds one or touches the backups', async () => {
   let backupsAsked = false;
   const { env, writes, snapshotWrites } = createEnv({
     now: NOW,
@@ -150,16 +149,14 @@ test('with no snapshot, status says so and never builds one or touches the backu
     return null;
   };
 
-  const status = await createEngine(env).status();
+  const { snapshot: facts } = await createEngine(env).setupHealth();
 
-  assert.equal(status.snapshotPath, SNAPSHOT_PATH);
-  assert.equal(status.available, false);
-  assert.equal(status.generatedAt, null);
-  assert.equal(status.sourceBackup, null);
-  assert.equal(status.ageMs, null);
-  assert.equal(status.age, null);
-  assert.equal(status.trackedDays, 0);
-  assert.equal(status.reason, 'no-snapshot');
+  assert.equal(facts.path, SNAPSHOT_PATH);
+  assert.equal(facts.available, false);
+  assert.equal(facts.ageMs, null);
+  assert.equal(facts.built, 'No snapshot yet');
+  assert.equal(facts.trackedDays, 0);
+  assert.equal(facts.reason, 'no-snapshot');
   assert.equal(backupsAsked, false);
   assert.deepEqual(writes, []);
   assert.deepEqual(snapshotWrites, []);
@@ -173,42 +170,14 @@ test('an unreadable snapshot is reported without counting any days', async () =>
     snapshot: '{ not json',
   });
 
-  const status = await createEngine(env).status();
+  const { snapshot: facts } = await createEngine(env).setupHealth();
 
-  assert.equal(status.available, false);
-  assert.equal(status.reason, 'invalid-snapshot');
-  assert.equal(status.trackedDays, 0);
+  assert.equal(facts.available, false);
+  assert.equal(facts.reason, 'invalid-snapshot');
+  assert.equal(facts.trackedDays, 0);
 });
 
-test('the no-snapshot row tells a phone to turn on plugin-folder sync as well as desktop refresh', async () => {
-  const { env } = createEnv({ now: NOW, calendar: fivePeriodConfig(), backups: null });
-  const status = await createEngine(env).status();
-
-  assert.deepEqual(snapshotUnavailableText(status.reason), {
-    cause: 'no snapshot has been written yet',
-    hint:
-      'Refresh a periodic note on desktop to create a snapshot; on mobile, turn on ' +
-      'plugin-folder sync for this device.',
-  });
-});
-
-test('the unreadable-snapshot row tells a phone to turn on plugin-folder sync as well as desktop rebuild', async () => {
-  const { env } = createEnv({ now: NOW, calendar: fivePeriodConfig(), backups: null, snapshot: '{ not json' });
-  const status = await createEngine(env).status();
-  const unreadable =
-    'Refresh a periodic note on desktop to rebuild it; on mobile, turn on plugin-folder sync ' +
-    'for this device and wait for sync.';
-
-  assert.equal(snapshotUnavailableText(status.reason).hint, unreadable);
-  assert.equal(snapshotUnavailableText('snapshot-unreadable').hint, unreadable);
-  assert.equal(
-    snapshotUnavailableText('some-future-reason').hint,
-    'Refresh a periodic note on desktop, or on mobile turn on plugin-folder sync for this ' +
-      'device and wait for sync.',
-  );
-});
-
-test('status reads the settings and the snapshot afresh on every call', async () => {
+test('setup health and the period status read the settings and the snapshot afresh on every call', async () => {
   const settings = createDefaultSettings();
   for (const [period, config] of Object.entries(fivePeriodConfig())) {
     Object.assign(settings.periods[period], config);
@@ -221,24 +190,24 @@ test('status reads the settings and the snapshot afresh on every call', async ()
   });
   const engine = createEngine(env);
 
-  const before = await engine.status();
+  const before = engine.periodStatus();
   assert.equal(
-    before.periods.find((entry) => entry.period === 'weekly').usable,
+    before.find((entry) => entry.period === 'weekly').usable,
     true,
   );
 
   // The settings tab mutates the live settings object; nothing may be cached.
   settings.periods.weekly.folder = '';
-  const afterConfig = await engine.status();
+  const afterConfig = engine.periodStatus();
   assert.equal(
-    afterConfig.periods.find((entry) => entry.period === 'weekly').reason,
+    afterConfig.find((entry) => entry.period === 'weekly').reason,
     'empty-folder',
   );
 
   settings.periods.daily.enabled = false;
-  const afterSettings = await engine.status();
+  const afterSettings = engine.periodStatus();
   assert.equal(
-    afterSettings.periods.find((entry) => entry.period === 'daily').reason,
+    afterSettings.find((entry) => entry.period === 'daily').reason,
     'disabled-in-settings',
   );
 
@@ -248,8 +217,8 @@ test('status reads the settings and the snapshot afresh on every call', async ()
       days: { '2026-12-01': { Inbox: 3600000 } },
     }),
   );
-  const afterSnapshot = await engine.status();
-  assert.equal(afterSnapshot.age, '1 day old');
+  const { snapshot: afterSnapshot } = await engine.setupHealth();
+  assert.equal(afterSnapshot.built, 'Snapshot built 1 day ago');
   assert.equal(afterSnapshot.trackedDays, 1);
 });
 
@@ -272,7 +241,7 @@ test('activity days count the union of tracked, focus and tasks-done days', asyn
     }),
   });
 
-  const status = await createEngine(env).status();
+  const { snapshot: status } = await createEngine(env).setupHealth();
 
   assert.equal(status.trackedDays, 2);
   assert.equal(status.activityDays, 4);
@@ -293,7 +262,7 @@ test('activity days count only valid YYYY-MM-DD day keys', async () => {
     }),
   });
 
-  const status = await createEngine(env).status();
+  const { snapshot: status } = await createEngine(env).setupHealth();
 
   // 2026-12-13 and 2026-12-14 (tracked) plus 2026-12-15 (focus).
   assert.equal(status.activityDays, 3);
@@ -307,7 +276,7 @@ test('without an activity object, activity days fall back to tracked days', asyn
     snapshot: snapshot(),
   });
 
-  const status = await createEngine(env).status();
+  const { snapshot: status } = await createEngine(env).setupHealth();
 
   assert.equal(status.activityDays, 2);
 });
@@ -315,7 +284,7 @@ test('without an activity object, activity days fall back to tracked days', asyn
 test('with no snapshot, activity days are zero', async () => {
   const { env } = createEnv({ now: NOW, calendar: fivePeriodConfig(), backups: null });
 
-  const status = await createEngine(env).status();
+  const { snapshot: status } = await createEngine(env).setupHealth();
 
   assert.equal(status.activityDays, 0);
 });

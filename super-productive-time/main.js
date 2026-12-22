@@ -1296,34 +1296,6 @@ const DETECTION_FAILURE_HINT =
 /** Every prose value the Detect failure may safely display. */
 const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 
-/** How a phone gets the hours snapshot: sync delivers the plugin's folder. */
-const TURN_ON_PLUGIN_FOLDER_SYNC = 'turn on plugin-folder sync for this device';
-
-/** The row for a snapshot file that exists but cannot be read or parsed. */
-const SNAPSHOT_FILE_UNREADABLE = {
-  cause: 'the snapshot file could not be read',
-  hint:
-    `Refresh a periodic note on desktop to rebuild it; on mobile, ${TURN_ON_PLUGIN_FOLDER_SYNC} ` +
-    'and wait for sync.',
-};
-
-/** Snapshot rows for the settings panel; the mobile half of a hint matters. */
-const SNAPSHOT_UNAVAILABLE = {
-  'no-snapshot': {
-    cause: 'no snapshot has been written yet',
-    hint:
-      'Refresh a periodic note on desktop to create a snapshot; on mobile, ' +
-      `${TURN_ON_PLUGIN_FOLDER_SYNC}.`,
-  },
-  'invalid-snapshot': SNAPSHOT_FILE_UNREADABLE,
-  'snapshot-unreadable': SNAPSHOT_FILE_UNREADABLE,
-};
-
-const SNAPSHOT_UNAVAILABLE_FALLBACK = {
-  cause: 'the snapshot is unavailable',
-  hint: `Refresh a periodic note on desktop, or on mobile ${TURN_ON_PLUGIN_FOLDER_SYNC} and wait for sync.`,
-};
-
 /**
  * The prose a discovery failure carries. Unknown reasons fall back to a
  * generic sentence rather than the stable code.
@@ -1396,16 +1368,6 @@ function detectionFailureText(result) {
 function snapshotBuildFailureText(reason) {
   const parts = SNAPSHOT_BUILD_FAILURES[reason];
   return parts ? causeHint(parts) : null;
-}
-
-/**
- * The cause and hint for an unavailable snapshot row in the settings panel.
- *
- * @param {string|null} reason
- * @returns {{cause: string, hint: string}}
- */
-function snapshotUnavailableText(reason) {
-  return SNAPSHOT_UNAVAILABLE[reason] || SNAPSHOT_UNAVAILABLE_FALLBACK;
 }
 
 /** Where every fix below is made, when said outside the settings tab. */
@@ -1684,7 +1646,6 @@ module.exports = {
   safeBackupCause,
   detectionFailureText,
   snapshotBuildFailureText,
-  snapshotUnavailableText,
   describeReason,
   noPeriodsReady,
   withConsequence,
@@ -2181,18 +2142,6 @@ __define("engine.js", function (module, exports, __require) {
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
- * `status()`             fresh, read-only view for the settings page. Reads the
- *                        existing snapshot file only: it never builds one and
- *                        never asks the backups capability, so it is safe on
- *                        mobile and with no backups directory. Nothing is
- *                        cached; every call re-reads the plugin
- *                        settings and the snapshot. Resolves to
- *                        {snapshotPath, available, generatedAt, sourceBackup,
- *                         ageMs, age, trackedDays, activityDays, reason,
- *                         periods}. `activityDays` counts distinct days with
- *                        tracked hours, focus sessions or tasks done, and
- *                        falls back to `trackedDays` for a snapshot without
- *                        activity data.
  * `setupHealth()`        read-only setup health for the settings tab's
  *                        General page (src/setup-health.js): {kind ('ok' |
  *                        'warn' | 'error'), headline, snapshot, backups,
@@ -2200,8 +2149,27 @@ __define("engine.js", function (module, exports, __require) {
  *                        problem is {kind, text, action} with an action id
  *                        the view maps to rebuild, detect or navigation;
  *                        rebuild and detect only where a filesystem exists.
- *                        Never builds, detects or writes.
- * `discoverBackups()`   scans Super Productivity's known backup locations
+ *                        `snapshot` is {path, available, reason, ageMs, built,
+ *                        trackedDays, activityDays, kind}: `activityDays`
+ *                        counts distinct days with tracked hours, focus
+ *                        sessions or tasks done, and falls back to
+ *                        `trackedDays` for a snapshot without activity data.
+ *                        Reads the settings and the snapshot afresh on every
+ *                        call; never builds, detects or writes.
+ * `notePreview(period, view, {stillOn})`
+ *                        the note preview (src/preview.js): the hours block
+ *                        `period`'s note would get in `view` ('example',
+ *                        'last' or 'soFar'), with its title, path, the
+ *                        sections it shows and where each sits. Never writes.
+ * `sectionSamples(periods)`
+ *                        the sample line under each section of the settings
+ *                        tab's grid, rendered from the Example.
+ * `periodRow(period)`    the line under a period's row on the settings tab's
+ *                        Notes page, and whether it warns.
+ * `sectionBlocker(period, section)`
+ *                        why that grid box cannot be ticked now, as its hint,
+ *                        or null when it can.
+ * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
  *                        the automatic backup files it holds and picking the
@@ -2214,8 +2182,8 @@ __define("engine.js", function (module, exports, __require) {
  * `backupsStatus()`      the effective backups source: a manually configured
  *                        directory (`source: 'setting'`) wins over detection,
  *                        and an empty setting means auto-detect. Same shape as
- *                        `discoverBackups()`. The status panel uses this to
- *                        show the directory, its source and any failure.
+ *                        `discoverBackups()`. Setup health uses this to show
+ *                        the directory, its source and any failure.
  *
  * Snapshot building honours the same rule: a manual directory is read as-is,
  * an empty setting is detected, and a failed detection leaves any existing
@@ -2300,28 +2268,6 @@ const { setupHealth } = __require('./setup-health.js');
 const previewModule = __require('./preview.js');
 const { DAY_NAMES } = __require('./weekdays.js');
 
-/**
- * Fresh status for the settings page. Deliberately backend-free: only the
- * existing snapshot file is read.
- */
-async function readStatus(env) {
-  const read = await snapshotModule.readSnapshot(env);
-  const snapshot = read.snapshot;
-
-  return {
-    snapshotPath: env.snapshotFile.path,
-    available: Boolean(snapshot),
-    generatedAt: snapshot ? snapshot.generatedAt : null,
-    sourceBackup: snapshot ? snapshot.sourceBackup : null,
-    ageMs: snapshot ? read.ageMs : null,
-    age: snapshot ? snapshotModule.formatAge(read.ageMs) : null,
-    trackedDays: snapshotModule.trackedDayCount(snapshot),
-    activityDays: snapshotModule.activityDayCount(snapshot),
-    reason: snapshot ? null : read.reason || 'no-snapshot',
-    periods: periods.periodStatus(env),
-  };
-}
-
 function createEngine(env) {
   return {
     recognizeNote(path) {
@@ -2334,10 +2280,6 @@ function createEngine(env) {
 
     applicableSections(period) {
       return renderModule.applicableSections(period);
-    },
-
-    status() {
-      return readStatus(env);
     },
 
     rebuildSnapshot() {

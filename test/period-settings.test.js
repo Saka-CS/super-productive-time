@@ -22,7 +22,7 @@ function snapshot() {
 }
 
 function statusByPeriod(status) {
-  return Object.fromEntries(status.periods.map((entry) => [entry.period, entry]));
+  return Object.fromEntries(status.map((entry) => [entry.period, entry]));
 }
 
 test('a fresh install has the standard formats, empty folders, and only daily and weekly on', () => {
@@ -45,11 +45,11 @@ test('a fresh install has the standard formats, empty folders, and only daily an
   );
 });
 
-test('on a fresh install the status asks for the daily and weekly folders in this plugin', async () => {
+test('on a fresh install the period status asks for the daily and weekly folders in this plugin', async () => {
   const { env } = createEnv({ now: NOW, snapshot: snapshot() });
   assert.equal(Object.hasOwn(env, 'calendarPlus'), false);
 
-  const periods = statusByPeriod(await createEngine(env).status());
+  const periods = statusByPeriod(createEngine(env).periodStatus());
 
   assert.equal(periods.daily.usable, false);
   assert.equal(periods.daily.reason, 'empty-folder');
@@ -71,7 +71,7 @@ test('a period that is on with a folder but no format is not set up', async () =
   settings.periods.daily.format = '  ';
   const { env } = createEnv({ now: NOW, settings, snapshot: snapshot() });
 
-  const { daily } = statusByPeriod(await createEngine(env).status());
+  const { daily } = statusByPeriod(createEngine(env).periodStatus());
 
   assert.equal(daily.reason, 'empty-format');
   assert.equal(

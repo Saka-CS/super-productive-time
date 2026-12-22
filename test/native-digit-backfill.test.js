@@ -172,7 +172,7 @@ test('the renderable-activity gate and activity-day reporting match the English 
 
   const englishEngine = createEngine(fixture({ snapshot, settings }).env);
   const englishPlan = await englishEngine.planBackfill();
-  const englishStatus = await englishEngine.status();
+  const { snapshot: englishStatus } = await englishEngine.setupHealth();
   assert.deepEqual(
     englishPlan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
     [
@@ -202,7 +202,7 @@ test('the renderable-activity gate and activity-day reporting match the English 
         ],
         locale,
       );
-      const status = await engine.status();
+      const { snapshot: status } = await engine.setupHealth();
       assert.equal(status.trackedDays, englishStatus.trackedDays, locale);
       assert.equal(status.activityDays, englishStatus.activityDays, locale);
     },

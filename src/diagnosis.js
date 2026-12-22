@@ -113,34 +113,6 @@ const DETECTION_FAILURE_HINT =
 /** Every prose value the Detect failure may safely display. */
 const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 
-/** How a phone gets the hours snapshot: sync delivers the plugin's folder. */
-const TURN_ON_PLUGIN_FOLDER_SYNC = 'turn on plugin-folder sync for this device';
-
-/** The row for a snapshot file that exists but cannot be read or parsed. */
-const SNAPSHOT_FILE_UNREADABLE = {
-  cause: 'the snapshot file could not be read',
-  hint:
-    `Refresh a periodic note on desktop to rebuild it; on mobile, ${TURN_ON_PLUGIN_FOLDER_SYNC} ` +
-    'and wait for sync.',
-};
-
-/** Snapshot rows for the settings panel; the mobile half of a hint matters. */
-const SNAPSHOT_UNAVAILABLE = {
-  'no-snapshot': {
-    cause: 'no snapshot has been written yet',
-    hint:
-      'Refresh a periodic note on desktop to create a snapshot; on mobile, ' +
-      `${TURN_ON_PLUGIN_FOLDER_SYNC}.`,
-  },
-  'invalid-snapshot': SNAPSHOT_FILE_UNREADABLE,
-  'snapshot-unreadable': SNAPSHOT_FILE_UNREADABLE,
-};
-
-const SNAPSHOT_UNAVAILABLE_FALLBACK = {
-  cause: 'the snapshot is unavailable',
-  hint: `Refresh a periodic note on desktop, or on mobile ${TURN_ON_PLUGIN_FOLDER_SYNC} and wait for sync.`,
-};
-
 /**
  * The prose a discovery failure carries. Unknown reasons fall back to a
  * generic sentence rather than the stable code.
@@ -213,16 +185,6 @@ function detectionFailureText(result) {
 function snapshotBuildFailureText(reason) {
   const parts = SNAPSHOT_BUILD_FAILURES[reason];
   return parts ? causeHint(parts) : null;
-}
-
-/**
- * The cause and hint for an unavailable snapshot row in the settings panel.
- *
- * @param {string|null} reason
- * @returns {{cause: string, hint: string}}
- */
-function snapshotUnavailableText(reason) {
-  return SNAPSHOT_UNAVAILABLE[reason] || SNAPSHOT_UNAVAILABLE_FALLBACK;
 }
 
 /** Where every fix below is made, when said outside the settings tab. */
@@ -501,7 +463,6 @@ module.exports = {
   safeBackupCause,
   detectionFailureText,
   snapshotBuildFailureText,
-  snapshotUnavailableText,
   describeReason,
   noPeriodsReady,
   withConsequence,
