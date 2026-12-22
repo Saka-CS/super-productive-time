@@ -137,6 +137,21 @@ renderer: `Total: 6.50 h`, `Tracked days: 6 / 7` for a Sunday week, the project 
 first row; after Decimal places 1 and Show share column off, `Total: 6.5 h` and
 `| Project | Hours |` / `| Writing | 2.5 h |`.
 
+## Note preview card (scenario S)
+
+Under the grid, the **Preview** card opens on the Example of the first period that is on: the
+period switch in its header lists Daily, Weekly, Monthly, Quarterly and Yearly (only the periods
+that are on; turning Monthly off drops it), Example is pressed, and the note is
+`<daily folder>/2025-06-18.md`, titled `2025-06-18`, with `**Total: 6.50 h**` rendered as
+Markdown. With the hours snapshot the load-time rebuild wrote, the data switch offers
+`Example`, `Yesterday`, `Today`; picking Yesterday shows `2026-12-13` (the frozen clock is
+14 December), and switching to Weekly keeps Last picked, now labelled `Last week` beside
+`This week so far`. A redraw while Settings stays open keeps both picks; closing and reopening
+Settings goes back to the Example. Ticking Daily Tasks done redraws the note with the tasks line,
+clearing it removes the line. A period with every section off shows `Nothing is turned on, so
+this note gets no block.`; with every period off there is no card. On mobile, with no snapshot,
+only Example is offered.
+
 ## Load time
 
 Enabling the plugin on desktop ran the real `onLayoutReady` path, which rebuilt the derived snapshot
@@ -487,6 +502,27 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     (`/tmp/opencode/review-vault`, Obsidian 1.15.1, Hyprland) with real mouse clicks and uinput
     keys, in Moonstone (light) and Obsidian (dark): all of the above passed except mobile, which
     was not run on hardware.*
+17. **Note preview card (#71).** On the **Notes** page, under the grid, the Preview card matches
+    the lab's card under the grid: the period switch in the card header (only periods that are on),
+    the data switch with Example pressed, the note's path and title, and its block rendered as
+    Markdown with an accent bar; the grid column of the shown period is tinted. Click another
+    period: the switch's highlight slides to it and the new note slides in from that side. Click
+    Yesterday (or Last week, …): the highlight slides and the note shows your own hours; Today/So
+    far likewise. Without an hours snapshot only Example is offered. Tick a grid box: the note is
+    redrawn with the change. Repeat with the main Obsidian window hidden (moved to another
+    workspace) and with reduced motion on (highlight and note jump, no animation). Repeat in a
+    light and a dark theme. — *automated: card, switches, labels, picks, redraw on tick, the
+    nothing-on line and the no-snapshot case through the stub (scenario S), and `notePreview()`
+    through `createEngine`; checked by hand on 2026-12-22 in `/tmp/opencode/review-vault`
+    (Obsidian 1.15.1, Hyprland) with real mouse clicks, in Moonstone (light) and Obsidian (dark):
+    clicking Weekly and Daily slid the pill (380 ms) and slid the note in from the right and left,
+    focus stayed on the clicked option, Yesterday showed 2026-12-21 from the snapshot, ticking
+    Daily Tasks done redrew the note (the Example shows `Tasks done: 2`; Yesterday had no tasks
+    to show, which is #73's fallback), and with the snapshot moved aside only Example was offered.
+    With the main window moved to a hidden special workspace (its `requestAnimationFrame` never
+    fired) both animations still ran and the pill ended on the picked option. Reduced motion was
+    emulated by stubbing the Settings window's `matchMedia`: the pill jumped (0 ms) and the note
+    did not slide.*
 
 ## Gaps and notes
 

@@ -609,7 +609,7 @@
  * data switch above the note, then the note's path, title and hours block
  * (with an accent bar), as the lab's "card under the grid".
  */
-.spt-settings .spt-preview-card .setting-group-heading {
+.spt-settings .spt-preview-card .setting-item-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
