@@ -2312,7 +2312,7 @@ async function scenarioL(runRoot) {
 // Scenario M — activity values
 // ---------------------------------------------------------------------------
 
-const ACTIVITY_SECTIONS = ['average', 'focusSessions', 'tasksDone', 'change'];
+const ACTIVITY_SECTIONS = ['average', 'focusSessions', 'tasksDone', 'tasksCreated', 'change'];
 
 /** Switches every new section on, plus two the renderer must ignore. */
 function enableActivitySections(ctx) {
@@ -2357,7 +2357,7 @@ async function scenarioM(runRoot) {
   const dailyPath = ctx.periodPath('daily');
   let dailyBefore = null;
 
-  await check('with default settings only tasks done and created are on', async () => {
+  await check('with default settings tasks done and created are the only activity sections on', async () => {
     const note = await createPeriodNote(ctx, 'daily');
     dailyBefore = note.text;
     assert.equal(parts(note.text).inside, `\n${blocks.dailyDefaults.body}\n`);
@@ -3032,10 +3032,10 @@ async function scenarioS(runRoot) {
     assert.deepEqual(shown.periods.map((option) => option.key), ['daily', 'weekly', 'quarterly', 'yearly']);
     await toggleOf(periodRow(tab, 'monthly')).change(true);
 
-    await setGridBox(tab, 'daily', 'tasksDone', true);
-    shown = await previewShows(tab, (card) => /Tasks done/.test(card.block), 'the tasks line');
     await setGridBox(tab, 'daily', 'tasksDone', false);
     await previewShows(tab, (card) => !/Tasks done/.test(card.block), 'the tasks line gone');
+    await setGridBox(tab, 'daily', 'tasksDone', true);
+    await previewShows(tab, (card) => /Tasks done/.test(card.block), 'the tasks line back');
   });
 
   await check('a period with nothing turned on says so', async () => {

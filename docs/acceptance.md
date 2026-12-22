@@ -151,8 +151,8 @@ Markdown. With the hours snapshot the load-time rebuild wrote, the data switch o
 `Example`, `Yesterday`, `Today`; picking Yesterday shows `2026-12-13` (the frozen clock is
 14 December), and switching to Weekly keeps Last picked, now labelled `Last week` beside
 `This week so far`. A redraw while Settings stays open keeps both picks; closing and reopening
-Settings goes back to the Example. Ticking Daily Tasks done redraws the note with the tasks line,
-clearing it removes the line (the glow, mark, strike-out and a hovered row's light of #72 are
+Settings goes back to the Example. Clearing Daily Tasks done redraws the note without the tasks line,
+ticking it brings the line back (the glow, mark, strike-out and a hovered row's light of #72 are
 checked by hand). A period with every section off shows `Nothing is turned on, so
 this note gets no block.`; with every period off there is no card. On mobile, with no snapshot,
 only Example is offered.
@@ -472,8 +472,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     real-hardware sync is manual.*
 12. On the **Notes** page, confirm Daily offers only Total, Focus, Tasks done, Tasks created and Project table,
     Yearly has no Compared with last period, Tasks done and Tasks created start on, and Average,
-    Focus and Compared with last period start off. Turn those three on for Weekly and refresh the weekly note: the block gains a second bold stat
-    line (`Focus` - `Tasks done` - `vs last week …`) and the first line gains `Average`. —
+    Focus and Compared with last period start off. Turn those three on for Weekly
+    and refresh the weekly note: its second bold stat line reads `Focus` - `Tasks done` -
+    `vs last week …` and the first line gains `Average`. —
     *automated except the toggle clicks; the harness sets the same settings directly.*
 13. On a day with focus sessions or completed tasks but no tracked time, with Daily Focus
     or Tasks done on, create the daily note and confirm it shows `Total: 0.00 h` plus those

@@ -27,7 +27,7 @@ function storedSnapshot({ days = {}, activity } = {}) {
 }
 
 /** Settings showing only the named activity sections, whatever the defaults are. */
-function withSections(sectionsByPeriod) {
+function withOnlySections(sectionsByPeriod) {
   const settings = createDefaultSettings();
   for (const period of Object.values(settings.periods)) {
     Object.assign(period.sections, { focusSessions: false, tasksDone: false, tasksCreated: false });
@@ -80,7 +80,7 @@ test('with default settings a tasks-done day is planned for every period, a focu
 
 test('a focus-only day is planned only for the period whose focus section is enabled', async () => {
   const { env: e, writes } = env({
-    settings: withSections({ weekly: ['focusSessions'] }),
+    settings: withOnlySections({ weekly: ['focusSessions'] }),
     snapshot: storedSnapshot({
       activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
     }),
@@ -98,7 +98,7 @@ test('a focus-only day is planned only for the period whose focus section is ena
 
 test('a completion-only day is planned only where the tasks-done section is enabled', async () => {
   const { env: e } = env({
-    settings: withSections({ monthly: ['tasksDone'], weekly: ['focusSessions'] }),
+    settings: withOnlySections({ monthly: ['tasksDone'], weekly: ['focusSessions'] }),
     snapshot: storedSnapshot({
       activity: { '2026-07-03': { focusSessions: 0, tasksDone: 4 } },
     }),
@@ -112,7 +112,7 @@ test('a completion-only day is planned only where the tasks-done section is enab
 
 test('each period gates on its own switches, while tracked-hour days qualify everywhere', async () => {
   const { env: e } = env({
-    settings: withSections({
+    settings: withOnlySections({
       weekly: ['focusSessions'],
       monthly: ['tasksDone'],
       yearly: ['focusSessions', 'tasksDone'],
@@ -143,7 +143,7 @@ test('each period gates on its own switches, while tracked-hour days qualify eve
 
 test('with both detail sections off, backfill stays hours-only', async () => {
   const { env: e } = env({
-    settings: withSections({}),
+    settings: withOnlySections({}),
     snapshot: storedSnapshot({
       days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
       activity: {
@@ -165,7 +165,7 @@ test('with both detail sections off, backfill stays hours-only', async () => {
 
 test('activity with every detail section off is nothing to backfill', async () => {
   const { env: e, writes } = env({
-    settings: withSections({}),
+    settings: withOnlySections({}),
     snapshot: storedSnapshot({
       activity: { '2026-12-14': { focusSessions: 5, tasksDone: 3 } },
     }),
@@ -192,7 +192,7 @@ test('activity-only keys keep the existing modify and skip decisions', async () 
   const complete = '<!-- sp-hours:start -->\n## Tracked hours\n\nold\n<!-- sp-hours:end -->\n';
   const malformed = '<!-- sp-hours:start -->\nno end marker\n';
   const { env: e, writes } = env({
-    settings: withSections({ weekly: ['focusSessions'], monthly: ['focusSessions'] }),
+    settings: withOnlySections({ weekly: ['focusSessions'], monthly: ['focusSessions'] }),
     snapshot: storedSnapshot({
       activity: { '2026-12-14': { focusSessions: 2, tasksDone: 0 } },
     }),
@@ -217,7 +217,7 @@ test('execution writes only eligible keys, rendering the activity they were plan
   const weekly = `${ROOT}/Weekly/2026-W51.md`;
   const monthly = `${ROOT}/Monthly/2026-12.md`;
   const { env: e, writtenPaths, readFile } = env({
-    settings: withSections({ weekly: ['focusSessions'] }),
+    settings: withOnlySections({ weekly: ['focusSessions'] }),
     snapshot: storedSnapshot({
       activity: { '2026-12-14': { focusSessions: 2, tasksDone: 1 } },
     }),
@@ -250,7 +250,7 @@ test('execution writes only eligible keys, rendering the activity they were plan
 
 test('execution never creates a note for a key that stopped being renderable', async () => {
   const weekly = `${ROOT}/Weekly/2026-W51.md`;
-  const settings = withSections({ weekly: ['focusSessions'] });
+  const settings = withOnlySections({ weekly: ['focusSessions'] });
   const { env: e, writes } = env({
     settings,
     snapshot: storedSnapshot({

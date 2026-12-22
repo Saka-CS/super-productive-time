@@ -115,7 +115,7 @@ installing the update rewrites no note until a person enables one.
 - Upgrading does not churn notes: old `No tracked time.` blocks and notes with nothing to show are
   left alone, and the new sections are off until chosen.
 - A period with no tracked hours and no enabled detail now leaves a note without a block. A person
-  who relied on an empty block appearing must enable a detail section or wait for tracked hours.
+  who relied on an empty block appearing needs an enabled detail section with something to show, or tracked hours.
 - Tasks done is a lower bound: a deleted task leaves no record to count.
 - The snapshot grows by one small object per activity day. Counts are not sliced by project, so a
   per-project activity view would need another decision.

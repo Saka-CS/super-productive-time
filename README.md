@@ -58,7 +58,7 @@ You choose the sections for each kind of note on the **Notes** page, which also 
 - **On by default:** total hours, tasks done, tasks created and hours per project. Longer periods also show tracked days, and monthly, quarterly and yearly notes add a table by week or month.
 - **Off by default:** average per tracked day, weekend share, focus sessions, comparison with the last period, change in each project's share, and hours by weekday.
 
-The images on this page have some of the optional sections switched on. The heading, decimal places and position of the block are on the **Display** page.
+The images on this page show a customized setup, not the defaults. The heading, decimal places and position of the block are on the **Display** page.
 
 ## Sync and phones
 

@@ -32,7 +32,7 @@ __define("backfill.js", function (module, exports, __require) {
 //
 // Planning is derived entirely from the live snapshot and the operation's
 // calendar configuration. It counts what would happen to every period key that
-// carries tracked hours and writes nothing but the refreshed derived snapshot
+// has renderable activity and writes nothing but the refreshed derived snapshot
 // on desktop. Execution writes exactly the rows a person selected, never
 // rewriting a note that already has a complete hours block. A note backfill
 // creates holds only the hours block: no template is ever read or applied.
@@ -293,7 +293,7 @@ async function computePlan(env, { write, calendar = null }) {
 /**
  * The read-only plan for the backfill modal.
  *
- * One row per period that has tracked hours. Rows carry
+ * One row per period that has renderable activity. Rows carry
  * `{period, label, usable, reason, reasonText, create, modify, skip,
  * notes}`; `notes` is the per-key detail used
  * by execution. Periods that are not set up appear with zero counts and a

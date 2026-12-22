@@ -239,6 +239,17 @@ test('tasks created is on by default, and turning it off leaves the plain Tasks 
   assert.match(off.content, /^\*\*Tasks done: 3\*\*$/m);
 });
 
+test('a missing or invalid saved value for tasks done or tasks created counts as on', async () => {
+  for (const name of ['tasksDone', 'tasksCreated']) {
+    for (const value of ['true', 1, null, undefined]) {
+      const settings = createDefaultSettings();
+      settings.periods.weekly.sections[name] = value;
+      const { content } = await render(NOTES.weekly, { settings });
+      assert.match(content, /^\*\*Tasks done: 3 \(6 created\)\*\*$/m, `${name}: ${value}`);
+    }
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Created counts never make a period renderable.
 
