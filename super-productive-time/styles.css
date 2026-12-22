@@ -382,3 +382,180 @@
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
+
+/* The grid column of the note the preview shows (#71). */
+.spt-settings .spt-grid .is-shown {
+  background-color: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+}
+
+/*
+ * The note preview card (#71): the period switch in the card's header, the
+ * data switch above the note, then the note's path, title and hours block
+ * (with an accent bar), as the lab's "card under the grid".
+ */
+.spt-settings .spt-preview-card .setting-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.spt-settings .spt-preview-periods {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.spt-settings .spt-preview {
+  padding: var(--size-4-3);
+}
+
+.spt-settings .spt-preview-views {
+  margin-bottom: var(--size-4-2);
+}
+
+/* A segmented switch; the pill slides under the picked option. */
+.spt-settings .spt-switch {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: var(--radius-m);
+  background-color: var(--background-modifier-hover);
+}
+
+.spt-settings .spt-switch button.spt-switch-option {
+  position: relative;
+  z-index: 1;
+  height: auto;
+  padding: 3px 10px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  background-color: transparent;
+  border-radius: var(--radius-s);
+  box-shadow: none;
+  cursor: var(--cursor);
+}
+
+.spt-settings .spt-switch button.spt-switch-option.is-active {
+  color: var(--text-normal);
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s);
+}
+
+.spt-settings .spt-switch.is-pill-ready button.spt-switch-option.is-active {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.spt-settings .spt-switch button.spt-switch-option:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 1px;
+}
+
+.spt-settings .spt-switch-pill {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s);
+}
+
+.spt-settings .spt-switch.is-pill-ready .spt-switch-pill {
+  display: block;
+}
+
+.spt-settings .spt-preview-pagebox {
+  overflow: hidden;
+}
+
+.spt-settings .spt-preview-page {
+  max-height: 460px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--size-4-4) var(--size-4-6);
+  background-color: var(--background-primary);
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.spt-settings .spt-preview-page.is-pending {
+  display: none;
+}
+
+.spt-settings .spt-preview-path {
+  margin-bottom: 2px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
+.spt-settings .spt-preview-title {
+  margin-bottom: var(--size-4-3);
+  font-size: 1.5em;
+  font-weight: var(--font-bold);
+  color: var(--text-normal);
+}
+
+.spt-settings .spt-preview-block {
+  margin-left: calc(-1 * var(--size-4-3) - 2px);
+  padding-left: var(--size-4-3);
+  border-left: 2px solid var(--interactive-accent);
+  font-size: var(--font-ui-medium);
+  user-select: text;
+}
+
+.spt-settings .spt-preview-block > :first-child {
+  margin-top: 0;
+}
+
+.spt-settings .spt-preview-block table {
+  margin: var(--size-4-2) 0;
+}
+
+.spt-settings .spt-preview-block h1,
+.spt-settings .spt-preview-block h2,
+.spt-settings .spt-preview-block h3,
+.spt-settings .spt-preview-block h4,
+.spt-settings .spt-preview-block h5,
+.spt-settings .spt-preview-block h6 {
+  margin: 0 0 var(--size-4-2);
+  padding: 0;
+  border: 0;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  line-height: 1.3;
+}
+
+.spt-settings .spt-preview-block h1 {
+  font-size: 1.35em;
+}
+
+.spt-settings .spt-preview-block h2 {
+  font-size: 1.2em;
+}
+
+.spt-settings .spt-preview-block h3 {
+  font-size: 1.1em;
+}
+
+.spt-settings .spt-preview-block h4,
+.spt-settings .spt-preview-block h5,
+.spt-settings .spt-preview-block h6 {
+  font-size: 1em;
+}
+
+.spt-settings .spt-preview-empty {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+.spt-settings .spt-preview-foot {
+  margin-top: var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}

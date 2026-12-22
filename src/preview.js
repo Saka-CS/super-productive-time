@@ -9,12 +9,30 @@
 // clock, so it is independent of the person's own hours and of today.
 
 const { readCalendarConfiguration } = require('./calendar.js');
+const { readSnapshot } = require('./snapshot.js');
 const { normalizeFolder, periodDaysAt } = require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = require('./render.js');
 const { PERIODS, DEFAULT_FORMATS } = require('./settings.js');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = require('./example.js');
 
-const VIEW_LABELS = { example: 'Example' };
+/** The views of the note preview, in the order the data switch lists them. */
+const PREVIEW_VIEWS = ['example', 'last', 'soFar'];
+
+/** Each period's labels for Last and So far. */
+const OWN_VIEW_LABELS = {
+  daily: { last: 'Yesterday', soFar: 'Today' },
+  weekly: { last: 'Last week', soFar: 'This week so far' },
+  monthly: { last: 'Last month', soFar: 'This month so far' },
+  quarterly: { last: 'Last quarter', soFar: 'This quarter so far' },
+  yearly: { last: 'Last year', soFar: 'This year so far' },
+};
+
+const UNIT_BY_PERIOD = { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
+
+/** What the data switch calls `view` on `period`'s note. */
+function viewLabel(period, view) {
+  return view === 'example' ? 'Example' : OWN_VIEW_LABELS[period][view];
+}
 
 /** The settings with `period`'s sections replaced by `sections` (others untouched). */
 function withSections(settings, period, sections) {
@@ -45,24 +63,37 @@ function noteName(calendar, period, date) {
 }
 
 /**
- * What `period`'s note would get under the current settings, in `view`.
- * Only the Example view exists so far; Last and So far arrive with the
- * preview card (#71) and read as unavailable until then.
+ * What `period`'s note would get under the current settings, in `view`:
+ * `example` (the shipped Example at its reference date), `last` (the period
+ * before the current one) or `soFar` (the current period up to now). Last and
+ * So far read the hours snapshot and are unavailable without one.
  *
- * @returns {{period: string, view: string, label: string, available: boolean,
- *   title: string, path: string, markdown: string, sections: string[]}}
+ * @returns {Promise<{period: string, view: string, label: string, available: boolean,
+ *   title: string, path: string, markdown: string, sections: string[]}>}
  *   `markdown` is the block without its markers; `sections` are the sections
  *   that actually appear in it, in block order.
  */
-function notePreview(env, period, view) {
+async function notePreview(env, period, view) {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
+  if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
   const calendar = readCalendarConfiguration(env);
   const settings = env.settings();
-  const label = VIEW_LABELS[view] || view;
-  if (view !== 'example') {
+  const label = viewLabel(period, view);
+  if (view === 'example') {
+    const { body, sections, date } = renderExample(env, calendar, settings, period);
+    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections };
+  }
+
+  const { snapshot } = await readSnapshot(env);
+  if (!snapshot) {
     return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [] };
   }
-  const { body, sections, date } = renderExample(env, calendar, settings, period);
+  const now = calendar.now();
+  const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
+  const { body, sections } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+    calendar,
+    now,
+  });
   return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections };
 }
 
@@ -109,6 +140,7 @@ function sectionSamples(env, periods = []) {
 }
 
 module.exports = {
+  PREVIEW_VIEWS,
   notePreview,
   sectionSamples,
 };

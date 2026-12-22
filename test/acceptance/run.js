@@ -2847,6 +2847,120 @@ async function scenarioR(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario S — the note preview card under the sections grid (#71)
+// ---------------------------------------------------------------------------
+
+/** The note preview card's parts, or undefined when there is no card. */
+function previewCard(tab) {
+  const groupEl = tab.containerEl.findAll((el) => el.hasClass('spt-preview-card'))[0];
+  if (!groupEl) return undefined;
+  const one = (cls) => groupEl.findAll((el) => el.hasClass(cls))[0];
+  const options = (cls) =>
+    one(cls).findAll((el) => el.hasClass('spt-switch-option')).map((el) => ({
+      key: el.getAttribute('data-spt-option'),
+      label: el.text,
+      pressed: el.getAttribute('aria-pressed') === 'true',
+      el,
+    }));
+  const page = groupEl.findAll((el) => el.hasClass('spt-preview-page') && !el.hasClass('is-pending'))[0];
+  return {
+    periods: options('spt-preview-periods'),
+    views: options('spt-preview-views'),
+    path: page ? page.findAll((el) => el.hasClass('spt-preview-path'))[0].text : null,
+    title: page ? page.findAll((el) => el.hasClass('spt-preview-title'))[0].text : null,
+    block: page ? settingsText(page.findAll((el) => el.hasClass('spt-preview-block'))[0]).join('\n') : null,
+  };
+}
+
+/** Waits until the card shows a note matching `predicate`. */
+async function previewShows(tab, predicate, what) {
+  await waitFor(() => {
+    const shown = previewCard(tab);
+    return Boolean(shown && shown.title && predicate(shown));
+  }, what);
+  return previewCard(tab);
+}
+
+async function scenarioS(runRoot) {
+  group('Scenario S — the note preview card');
+
+  const ctx = await setup({ runRoot, label: 's-note-preview' });
+  const tab = ctx.plugin.settingTabs[0];
+  const settings = ctx.plugin.settings;
+
+  await check('the card opens on the Example of the first period that is on, rendered as Markdown', async () => {
+    await openSettings(tab, 'notes');
+    const shown = await previewShows(tab, (card) => card.title === '2025-06-18', 'the Example daily note');
+    assert.deepEqual(shown.periods.map((option) => option.label), ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    assert.equal(shown.periods.find((option) => option.pressed).key, 'daily');
+    assert.equal(shown.views.find((option) => option.pressed).key, 'example');
+    assert.equal(shown.path, `${FOLDER.daily}/2025-06-18.md`);
+    assert.match(shown.block, /\*\*Total: 6\.50 h\*\*/);
+  });
+
+  await check('with an hours snapshot the data switch offers Example, Last and So far, labelled for the period', async () => {
+    await openSettings(tab, 'notes');
+    let shown = await previewShows(tab, (card) => card.views.length === 3, 'three views');
+    assert.deepEqual(shown.views.map((option) => option.label), ['Example', 'Yesterday', 'Today']);
+    await shown.views[1].el.dispatch('click');
+    shown = await previewShows(tab, (card) => card.title === '2026-12-13', 'yesterday');
+    assert.equal(shown.views.find((option) => option.pressed).key, 'last');
+
+    await shown.periods.find((option) => option.key === 'weekly').el.dispatch('click');
+    shown = await previewShows(tab, (card) => card.periods.find((option) => option.pressed).key === 'weekly', 'the weekly note');
+    assert.deepEqual(shown.views.map((option) => option.label), ['Example', 'Last week', 'This week so far']);
+    assert.equal(shown.views.find((option) => option.pressed).key, 'last', 'the view stays picked');
+  });
+
+  await check('the picks survive a redraw while Settings stays open and reset when it closes', async () => {
+    tab.display();
+    let shown = await previewShows(tab, () => true, 'a note');
+    assert.equal(shown.periods.find((option) => option.pressed).key, 'weekly');
+    await openSettings(tab, 'notes');
+    shown = await previewShows(tab, (card) => card.title === '2025-06-18', 'the Example daily note again');
+    assert.equal(shown.views.find((option) => option.pressed).key, 'example');
+  });
+
+  await check('the period switch lists only periods that are on, and a grid tick redraws the note', async () => {
+    await openSettings(tab, 'notes');
+    await toggleOf(periodRow(tab, 'monthly')).change(false);
+    let shown = await previewShows(tab, () => true, 'a note');
+    assert.deepEqual(shown.periods.map((option) => option.key), ['daily', 'weekly', 'quarterly', 'yearly']);
+    await toggleOf(periodRow(tab, 'monthly')).change(true);
+
+    await setGridBox(tab, 'daily', 'tasksDone', true);
+    shown = await previewShows(tab, (card) => /Tasks done/.test(card.block), 'the tasks line');
+    await setGridBox(tab, 'daily', 'tasksDone', false);
+    await previewShows(tab, (card) => !/Tasks done/.test(card.block), 'the tasks line gone');
+  });
+
+  await check('a period with nothing turned on says so', async () => {
+    const before = { ...settings.periods.daily.sections };
+    for (const name of Object.keys(settings.periods.daily.sections)) settings.periods.daily.sections[name] = false;
+    await openSettings(tab, 'notes');
+    const shown = await previewShows(tab, (card) => card.title === '2025-06-18', 'the daily note');
+    assert.equal(shown.block, 'Nothing is turned on, so this note gets no block.');
+    Object.assign(settings.periods.daily.sections, before);
+  });
+
+  await check('with every period off there is no card', async () => {
+    const before = PERIODS.filter((period) => settings.periods[period].enabled);
+    for (const period of before) settings.periods[period].enabled = false;
+    await openSettings(tab, 'notes');
+    assert.equal(previewCard(tab), undefined);
+    for (const period of before) settings.periods[period].enabled = true;
+  });
+
+  const phone = await setup({ runRoot, label: 's-note-preview-mobile', desktop: false });
+  await check('without an hours snapshot only Example is offered', async () => {
+    const phoneTab = phone.plugin.settingTabs[0];
+    await openSettings(phoneTab, 'notes');
+    const shown = await previewShows(phoneTab, (card) => card.title === '2025-06-18', 'the Example daily note');
+    assert.deepEqual(shown.views.map((option) => option.key), ['example']);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Scenario P — the weekend from the plugin's settings, chosen with the week strip
 // ---------------------------------------------------------------------------
 
@@ -3062,6 +3176,7 @@ async function main() {
     await scenarioP(runRoot);
     await scenarioQ(runRoot);
     await scenarioR(runRoot);
+    await scenarioS(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);

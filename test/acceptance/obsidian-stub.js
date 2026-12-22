@@ -132,6 +132,12 @@ class El {
     El.activeElement = this;
   }
 
+  /** Takes this element out of its parent. */
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+    this.parent = null;
+  }
+
   /** Test-only: every descendant (depth first) matching `predicate`. */
   findAll(predicate) {
     const found = [];
@@ -354,6 +360,13 @@ class SettingGroup {
     return this;
   }
 }
+
+/** Obsidian's `MarkdownRenderer`: the stub keeps the Markdown as the element's text, one child per line. */
+const MarkdownRenderer = {
+  async render(app, markdown, el) {
+    for (const line of String(markdown).split('\n')) el.createDiv({ text: line });
+  },
+};
 
 /** Obsidian's `setIcon`: the stub records the icon's name. */
 function setIcon(el, name) {
@@ -805,6 +818,7 @@ function createObsidian({ vaultRoot, fakeHome, desktop = true, configDir, fs, la
     Setting,
     SettingGroup,
     setIcon,
+    MarkdownRenderer,
     Modal,
     Notice,
     TFile,

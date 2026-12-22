@@ -14,6 +14,7 @@ const {
   Setting,
   SettingGroup,
   setIcon,
+  MarkdownRenderer,
   Modal,
   Platform,
   TFile,
@@ -44,6 +45,7 @@ const {
 const { desktopOnly } = require('./platform.js');
 const { WeekStripView } = require('./week-strip-view.js');
 const { drawNotesPage } = require('./notes-page-view.js');
+const { NotePreviewView, createPreviewState } = require('./note-preview-view.js');
 const {
   FIRST_PAGE,
   drawSettingsFrame,
@@ -383,6 +385,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     // The page shown lives only here, never in the settings: Settings always
     // opens on General, and a redraw while it stays open keeps the page.
     this.page = FIRST_PAGE;
+    // Likewise the note preview's picks: Example again each time Settings opens.
+    this.previewState = createPreviewState();
     this.statusEl = null;
     this.statusRequest = 0;
     this.backupsDirText = null;
@@ -418,6 +422,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   hide() {
     super.hide();
     this.page = FIRST_PAGE;
+    this.previewState = createPreviewState();
     this.statusEl = null;
     this.weekStrip = null;
   }
@@ -680,16 +685,29 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       );
   }
 
-  /** Notes: the period rows and the sections grid (#70). */
+  /** Notes: the period rows and the sections grid (#70), then the note preview (#71). */
   renderNotes(body) {
-    drawNotesPage(body, {
+    let preview = null;
+    const grid = drawNotesPage(body, {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
       sectionLabels: SECTION_LABELS,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
+      onSectionChange: () => preview && preview.draw(),
     });
+    // No card while every period is off: there is no note to preview.
+    if (!Object.values(this.plugin.settings.periods).some((config) => config.enabled === true)) return;
+    preview = new NotePreviewView(body, {
+      SettingGroup,
+      engine: this.plugin.engine,
+      settings: this.plugin.settings,
+      state: this.previewState,
+      renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, '', this.plugin),
+      onShow: (period) => grid.showColumn(period),
+    });
+    preview.draw();
   }
 
   /** The Weeks card: first day of the week, then the weekend's week strip (#49). */
