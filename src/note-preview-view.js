@@ -92,7 +92,15 @@ class NotePreviewView {
     // The card's header and body are keyboard blocks (#74), so Escape from a
     // switch or the note lands on the card.
     group.headerEl.setAttr('tabindex', '-1');
-    const wrap = navBlock(group.listEl).createDiv({ cls: 'spt-preview' });
+    const bodyBlock = navBlock(group.listEl);
+    const wrap = bodyBlock.createDiv({ cls: 'spt-preview' });
+    // The card is no up or down arrow stop (#74), but Obsidian would send the
+    // down arrow from it to the page's first row.
+    for (const block of [group.headerEl, bodyBlock]) {
+      block.addEventListener('keydown', (event) => {
+        if (event.target === block && ['ArrowDown', 'j'].includes(event.key)) event.preventDefault();
+      });
+    }
     this.viewBar = wrap.createDiv({ cls: 'spt-preview-views' });
     this.whyEl = wrap.createDiv({ cls: 'spt-preview-why', attr: { role: 'status', 'aria-live': 'polite' } });
     this.pageBox = wrap.createDiv({ cls: 'spt-preview-pagebox' });

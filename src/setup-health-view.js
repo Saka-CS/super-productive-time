@@ -21,7 +21,6 @@ const KIND_ICONS = {
 
 const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
 
-
 function icon(el, name, setIcon, cls) {
   const span = el.createSpan({
     cls: cls ? ['spt-health-glyph', cls] : ['spt-health-glyph'],
@@ -30,8 +29,10 @@ function icon(el, name, setIcon, cls) {
   setIcon(span, name);
   return span;
 }
-/** The focus key of the headline's row, where focus goes when its button is gone. */
+
+/** The focus keys of the headline's and the Notes line's rows. */
 const HEAD_KEY = 'health:head';
+const NOTES_KEY = 'health:notes';
 
 /** A keyboard row (#74) under `el`, found again by `key` after a redraw. */
 function healthRow(el, key) {
@@ -49,7 +50,8 @@ function chipAction(entry) {
 
 /**
  * Draws `health` into `host`, replacing what was there. Focus stays on the
- * control that had it, or moves to the headline's row when that is gone.
+ * control that had it, or moves to the headline's row when that is gone (the
+ * Notes line's where the headline has nothing to click).
  *
  * @param {HTMLElement} host
  * @param {object} health  what `engine.setupHealth()` resolved to
@@ -94,7 +96,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
     cls: 'spt-health-fact-value',
     text: `${health.snapshot.trackedDays} tracked days · ${health.snapshot.activityDays} activity days`,
   });
-  const notes = health.periods.length > 0 ? healthRow(facts, 'health:notes') : facts;
+  const notes = health.periods.length > 0 ? healthRow(facts, NOTES_KEY) : facts;
   const chips = fact('notebook-pen', 'Notes', 'ok', notes).createDiv({ cls: 'spt-health-chips' });
   for (const entry of health.periods) {
     const chip = chips.createEl('button', {
@@ -108,7 +110,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
 
   drawProblems(el, health.problems, { run, setIcon });
 
-  if (focus && !restoreFocus(host, focus)) restoreFocus(host, { ...focus, key: HEAD_KEY, index: -1 });
+  restoreFocus(host, focus, health.canRebuild ? HEAD_KEY : NOTES_KEY);
 }
 
 function drawProblems(el, problems, { run, setIcon }) {
@@ -120,13 +122,13 @@ function drawProblems(el, problems, { run, setIcon }) {
     const row = under.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
     icon(row, KIND_ICONS[problem.kind], setIcon);
     row.createSpan({ cls: 'spt-health-problem-text', text: problem.text });
-    if (problem.action) {
+    if (action) {
       const button = row.createEl('button', {
         cls: 'spt-health-problem-button',
-        text: problem.action.label,
+        text: action.label,
         attr: { type: 'button' },
       });
-      button.addEventListener('click', () => run(problem.action));
+      button.addEventListener('click', () => run(action));
     }
   }
 }

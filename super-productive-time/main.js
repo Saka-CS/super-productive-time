@@ -2589,7 +2589,15 @@ class NotePreviewView {
     // The card's header and body are keyboard blocks (#74), so Escape from a
     // switch or the note lands on the card.
     group.headerEl.setAttr('tabindex', '-1');
-    const wrap = navBlock(group.listEl).createDiv({ cls: 'spt-preview' });
+    const bodyBlock = navBlock(group.listEl);
+    const wrap = bodyBlock.createDiv({ cls: 'spt-preview' });
+    // The card is no up or down arrow stop (#74), but Obsidian would send the
+    // down arrow from it to the page's first row.
+    for (const block of [group.headerEl, bodyBlock]) {
+      block.addEventListener('keydown', (event) => {
+        if (event.target === block && ['ArrowDown', 'j'].includes(event.key)) event.preventDefault();
+      });
+    }
     this.viewBar = wrap.createDiv({ cls: 'spt-preview-views' });
     this.whyEl = wrap.createDiv({ cls: 'spt-preview-why', attr: { role: 'status', 'aria-live': 'polite' } });
     this.pageBox = wrap.createDiv({ cls: 'spt-preview-pagebox' });
@@ -5311,31 +5319,28 @@ function rememberFocus(containerEl) {
   const marked = active.closest('[data-spt-focus]');
   if (!marked) return null;
   const key = marked.getAttribute('data-spt-focus');
-  // A row can be focusable itself (Obsidian gives rows a tabindex for its
-  // keyboard model), so remember whether the row or a control in it had focus.
   // Whether the focus ring showed, so putting focus back never adds one after a click.
   const visible = typeof active.matches === 'function' ? active.matches(':focus-visible') : undefined;
+  // A row can be focusable itself (Obsidian gives rows a tabindex for its
+  // keyboard model), so remember whether the row or a control in it had focus.
   if (active === marked) return { key, index: -1, visible };
   return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)), visible };
 }
 
 /**
- * Focuses the control `memory` names after a redraw, without scrolling.
- * Returns whether something took focus.
+ * Focuses the control `memory` names after a redraw, without scrolling. When
+ * it is gone, focuses the element marked `fallbackKey`, if one is given.
  */
-function restoreFocus(containerEl, memory) {
-  if (!memory || typeof containerEl.querySelector !== 'function') return false;
-  const marked = [...containerEl.querySelectorAll('[data-spt-focus]')].find(
-    (el) => el.getAttribute('data-spt-focus') === memory.key,
-  );
-  if (!marked) return false;
-  const target =
-    memory.index < 0
-      ? marked
-      : marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
-  if (!target) return false;
-  target.focus({ preventScroll: true, focusVisible: memory.visible });
-  return true;
+function restoreFocus(containerEl, memory, fallbackKey) {
+  if (!memory || typeof containerEl.querySelector !== 'function') return;
+  const find = (key) =>
+    [...containerEl.querySelectorAll('[data-spt-focus]')].find((el) => el.getAttribute('data-spt-focus') === key);
+  const marked = find(memory.key);
+  let target = null;
+  if (!marked) target = fallbackKey && find(fallbackKey);
+  else if (memory.index < 0) target = marked;
+  else target = marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
+  if (target) target.focus({ preventScroll: true, focusVisible: memory.visible });
 }
 
 /** How the Notes page marks each period's controls (#70). */
@@ -5563,7 +5568,6 @@ const KIND_ICONS = {
 
 const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
 
-
 function icon(el, name, setIcon, cls) {
   const span = el.createSpan({
     cls: cls ? ['spt-health-glyph', cls] : ['spt-health-glyph'],
@@ -5572,8 +5576,10 @@ function icon(el, name, setIcon, cls) {
   setIcon(span, name);
   return span;
 }
-/** The focus key of the headline's row, where focus goes when its button is gone. */
+
+/** The focus keys of the headline's and the Notes line's rows. */
 const HEAD_KEY = 'health:head';
+const NOTES_KEY = 'health:notes';
 
 /** A keyboard row (#74) under `el`, found again by `key` after a redraw. */
 function healthRow(el, key) {
@@ -5591,7 +5597,8 @@ function chipAction(entry) {
 
 /**
  * Draws `health` into `host`, replacing what was there. Focus stays on the
- * control that had it, or moves to the headline's row when that is gone.
+ * control that had it, or moves to the headline's row when that is gone (the
+ * Notes line's where the headline has nothing to click).
  *
  * @param {HTMLElement} host
  * @param {object} health  what `engine.setupHealth()` resolved to
@@ -5636,7 +5643,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
     cls: 'spt-health-fact-value',
     text: `${health.snapshot.trackedDays} tracked days · ${health.snapshot.activityDays} activity days`,
   });
-  const notes = health.periods.length > 0 ? healthRow(facts, 'health:notes') : facts;
+  const notes = health.periods.length > 0 ? healthRow(facts, NOTES_KEY) : facts;
   const chips = fact('notebook-pen', 'Notes', 'ok', notes).createDiv({ cls: 'spt-health-chips' });
   for (const entry of health.periods) {
     const chip = chips.createEl('button', {
@@ -5650,7 +5657,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
 
   drawProblems(el, health.problems, { run, setIcon });
 
-  if (focus && !restoreFocus(host, focus)) restoreFocus(host, { ...focus, key: HEAD_KEY, index: -1 });
+  restoreFocus(host, focus, health.canRebuild ? HEAD_KEY : NOTES_KEY);
 }
 
 function drawProblems(el, problems, { run, setIcon }) {
@@ -5662,13 +5669,13 @@ function drawProblems(el, problems, { run, setIcon }) {
     const row = under.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
     icon(row, KIND_ICONS[problem.kind], setIcon);
     row.createSpan({ cls: 'spt-health-problem-text', text: problem.text });
-    if (problem.action) {
+    if (action) {
       const button = row.createEl('button', {
         cls: 'spt-health-problem-button',
-        text: problem.action.label,
+        text: action.label,
         attr: { type: 'button' },
       });
-      button.addEventListener('click', () => run(problem.action));
+      button.addEventListener('click', () => run(action));
     }
   }
 }

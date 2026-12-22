@@ -139,31 +139,28 @@ function rememberFocus(containerEl) {
   const marked = active.closest('[data-spt-focus]');
   if (!marked) return null;
   const key = marked.getAttribute('data-spt-focus');
-  // A row can be focusable itself (Obsidian gives rows a tabindex for its
-  // keyboard model), so remember whether the row or a control in it had focus.
   // Whether the focus ring showed, so putting focus back never adds one after a click.
   const visible = typeof active.matches === 'function' ? active.matches(':focus-visible') : undefined;
+  // A row can be focusable itself (Obsidian gives rows a tabindex for its
+  // keyboard model), so remember whether the row or a control in it had focus.
   if (active === marked) return { key, index: -1, visible };
   return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)), visible };
 }
 
 /**
- * Focuses the control `memory` names after a redraw, without scrolling.
- * Returns whether something took focus.
+ * Focuses the control `memory` names after a redraw, without scrolling. When
+ * it is gone, focuses the element marked `fallbackKey`, if one is given.
  */
-function restoreFocus(containerEl, memory) {
-  if (!memory || typeof containerEl.querySelector !== 'function') return false;
-  const marked = [...containerEl.querySelectorAll('[data-spt-focus]')].find(
-    (el) => el.getAttribute('data-spt-focus') === memory.key,
-  );
-  if (!marked) return false;
-  const target =
-    memory.index < 0
-      ? marked
-      : marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
-  if (!target) return false;
-  target.focus({ preventScroll: true, focusVisible: memory.visible });
-  return true;
+function restoreFocus(containerEl, memory, fallbackKey) {
+  if (!memory || typeof containerEl.querySelector !== 'function') return;
+  const find = (key) =>
+    [...containerEl.querySelectorAll('[data-spt-focus]')].find((el) => el.getAttribute('data-spt-focus') === key);
+  const marked = find(memory.key);
+  let target = null;
+  if (!marked) target = fallbackKey && find(fallbackKey);
+  else if (memory.index < 0) target = marked;
+  else target = marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
+  if (target) target.focus({ preventScroll: true, focusVisible: memory.visible });
 }
 
 /** How the Notes page marks each period's controls (#70). */
