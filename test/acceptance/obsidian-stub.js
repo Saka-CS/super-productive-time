@@ -169,8 +169,20 @@ class El {
     return child;
   }
 
-  /** Takes this element out of its parent. */
+  /** Puts `child` first; a setting row moves to the front of its list. */
+  prepend(child) {
+    const at = this.settings.findIndex((setting) => setting.settingEl === child);
+    if (at >= 0) this.settings.unshift(...this.settings.splice(at, 1));
+    else {
+      this.appendChild(child);
+      this.children.unshift(this.children.pop());
+    }
+  }
+
+  /** Takes this element out of its parent, or a setting row out of its list. */
   remove() {
+    if (this.list) this.list.splice(this.list.findIndex((setting) => setting.settingEl === this), 1);
+    this.list = null;
     if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
     this.parent = null;
   }
@@ -311,7 +323,10 @@ class Setting {
     this.nameEl = this.infoEl.createDiv({ cls: 'setting-item-name' });
     this.descEl = this.infoEl.createDiv({ cls: 'setting-item-description' });
     this.controlEl = this.settingEl.createDiv({ cls: 'setting-item-control' });
-    if (containerEl && Array.isArray(containerEl.settings)) containerEl.settings.push(this);
+    if (containerEl && Array.isArray(containerEl.settings)) {
+      containerEl.settings.push(this);
+      this.settingEl.list = containerEl.settings;
+    }
   }
 
   setName(name) {
@@ -353,6 +368,7 @@ class Setting {
       inputEl.addEventListener('input', () => component.change(inputEl.value));
       component.inputEl = inputEl;
     }
+    if (kind === 'button') component.buttonEl = this.controlEl.createEl('button');
     if (kind === 'toggle') component.toggleEl = this.controlEl.createDiv({ cls: 'checkbox-container' });
     this.components.push(component);
     return component;

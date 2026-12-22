@@ -173,7 +173,7 @@
  *                        (src/import.js): those whose saved settings can be
  *                        read and hold something to import.
  * `importPlan(id)`       reads that source afresh: {title, changes ({label,
- *                        from, to}), notes, message, offer}. `message` is set
+ *                        from, to}), notes, message, values}. `message` is set
  *                        when there is nothing to change. Never writes.
  * `applyImport(plan)`    copies what the plan showed into the settings object;
  *                        the caller saves.

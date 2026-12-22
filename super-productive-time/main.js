@@ -2199,7 +2199,7 @@ __define("engine.js", function (module, exports, __require) {
  *                        (src/import.js): those whose saved settings can be
  *                        read and hold something to import.
  * `importPlan(id)`       reads that source afresh: {title, changes ({label,
- *                        from, to}), notes, message, offer}. `message` is set
+ *                        from, to}), notes, message, values}. `message` is set
  *                        when there is nothing to change. Never writes.
  * `applyImport(plan)`    copies what the plan showed into the settings object;
  *                        the caller saves.
@@ -2541,7 +2541,30 @@ const {
   normalizeWeekendDays,
 } = __require('./weekdays.js');
 
-const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
+/**
+ * A saved folder or format: '' when there is none, undefined when it is not
+ * text, which is not imported.
+ */
+function textOf(value) {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * One period's offered {folder, format}. An empty folder ('') is the vault
+ * root; an empty or blank format is the default, and any other is copied as
+ * written. A value that is not text is left out.
+ */
+function offeredFor(period, folder, format) {
+  const offered = {};
+  const folderText = textOf(folder);
+  const formatText = textOf(format);
+  if (folderText !== undefined) offered.folder = normalizeFolder(folderText.trim());
+  if (formatText !== undefined) {
+    offered.format = formatText.trim() ? formatText : DEFAULT_FORMATS[period];
+  }
+  return offered;
+}
 
 /**
  * Daily notes (core) saves `folder`, `format` and `template`, only once one of
@@ -2550,14 +2573,7 @@ const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
 function parseDailyNotes(saved) {
   const { folder, format } = saved;
   if (typeof folder !== 'string' && typeof format !== 'string') return null;
-  return {
-    periods: {
-      daily: {
-        folder: normalizeFolder(textOf(folder)),
-        format: textOf(format) || DEFAULT_FORMATS.daily,
-      },
-    },
-  };
+  return { periods: { daily: offeredFor('daily', folder, format) } };
 }
 
 /**
@@ -2580,10 +2596,7 @@ function periodsSwitchedOn(saved) {
   for (const period of PERIODS) {
     const config = saved[period];
     if (!config || config.enabled !== true) continue;
-    periods[period] = {
-      folder: normalizeFolder(textOf(config.folder)),
-      format: textOf(config.format) || DEFAULT_FORMATS[period],
-    };
+    periods[period] = offeredFor(period, config.folder, config.format);
   }
   return periods;
 }
@@ -2616,14 +2629,11 @@ function parseCalendarPlus(saved) {
  * a folder and a format. Any of the three means weekly is on.
  */
 function parseCalendar(saved) {
-  const folder = textOf(saved.weeklyNoteFolder);
-  const format = textOf(saved.weeklyNoteFormat);
+  const { showWeeklyNote, weeklyNoteFolder: folder, weeklyNoteFormat: format } = saved;
+  const filled = (value) => typeof value === 'string' && value.trim() !== '';
   const periods = {};
-  if (saved.showWeeklyNote === true || folder || format) {
-    periods.weekly = {
-      folder: normalizeFolder(folder),
-      format: format || DEFAULT_FORMATS.weekly,
-    };
+  if (showWeeklyNote === true || filled(folder) || filled(format)) {
+    periods.weekly = offeredFor('weekly', folder, format);
   }
   const weekStart = parseWeekStart(saved.weekStart);
   const nothing = !periods.weekly && weekStart === undefined;
@@ -2633,8 +2643,8 @@ function parseCalendar(saved) {
 /**
  * Every import source, in the order their buttons show. `parse` turns the
  * saved object into what there is to import, or null when there is nothing:
- * `periods` holds only the periods that are on in the source, each with its
- * folder ('' for the vault root) and its filename format, defaults filled in.
+ * `periods` holds only the periods that are on in the source, each as
+ * `offeredFor` builds it.
  * A source with a week start or weekend adds `weekStart` (a weekday number) and
  * `weekendDays`, each only when it is to be imported.
  */
@@ -2666,38 +2676,59 @@ async function importSources(env) {
   return SOURCES.filter((_source, index) => found[index]).map(({ id, label }) => ({ id, label }));
 }
 
-/** The settings values an offer would set, against the current `settings`. */
-function changesOf(offer, settings) {
+/**
+ * The settings values an offer sets: only what `applyImport` copies, so what
+ * the dialog lists and what Import does cannot differ.
+ */
+function valuesOf(offer) {
+  const periods = {};
+  for (const [period, offered] of Object.entries(offer.periods)) {
+    const values = { enabled: true };
+    // The vault root leaves the folder here as it is.
+    if (offered.folder) values.folder = offered.folder;
+    if (offered.format !== undefined) values.format = offered.format;
+    periods[period] = values;
+  }
+  const values = { periods };
+  if (offer.weekStart !== undefined) values.weekStart = offer.weekStart;
+  if (offer.weekendDays) values.weekendDays = offer.weekendDays;
+  return values;
+}
+
+/** Where `values` differ from the current `settings`, as the dialog lists it. */
+function changesOf(values, settings) {
   const changes = [];
   const add = (label, from, to) => {
     if (from !== to) changes.push({ label, from, to });
   };
   for (const period of PERIODS) {
-    const source = offer.periods[period];
-    if (!source) continue;
+    const next = values.periods[period];
+    if (!next) continue;
     const current = settings.periods[period];
     const name = PERIOD_SHORT_LABELS[period];
     add(name, current.enabled ? 'On' : 'Off', 'On');
-    if (source.folder) {
-      add(`${name} folder`, normalizeFolder(current.folder) || 'no folder', source.folder);
+    if (next.folder !== undefined) {
+      add(`${name} folder`, normalizeFolder(current.folder) || 'no folder', next.folder);
     }
-    add(`${name} filename format`, current.format || 'no format', source.format);
+    if (next.format !== undefined) {
+      add(`${name} filename format`, current.format || 'no format', next.format);
+    }
   }
   const weekStart = normalizeWeekStart(settings.weekStart);
-  const newWeekStart = offer.weekStart ?? weekStart;
+  const newWeekStart = values.weekStart ?? weekStart;
   add('First day of the week', DAY_NAMES[weekStart], DAY_NAMES[newWeekStart]);
-  if (offer.weekendDays) {
+  if (values.weekendDays) {
     // Both sides in the order of the week as it will be, so only the days differ.
     const order = weekOrder(newWeekStart);
     const current = normalizeWeekendDays(settings.weekendDays);
-    add('Weekend', weekendInWords(order, current), weekendInWords(order, offer.weekendDays));
+    add('Weekend', weekendInWords(order, current), weekendInWords(order, values.weekendDays));
   }
   return changes;
 }
 
 /** What an offer leaves out, said in words. */
 function notesOf(offer, label) {
-  return PERIODS.filter((period) => offer.periods[period] && !offer.periods[period].folder).map(
+  return PERIODS.filter((period) => offer.periods[period]?.folder === '').map(
     (period) =>
       `${label} keeps ${period} notes in the vault root, so the ` +
       `${PERIOD_SHORT_LABELS[period]} folder here is left as it is.`,
@@ -2706,18 +2737,20 @@ function notesOf(offer, label) {
 
 /**
  * The import dialog's content, read from the source now: {title, changes,
- * notes, message, offer}. `offer` is what `applyImport` copies.
+ * notes, message, values}. `values` is what `applyImport` copies, or null
+ * when the source has nothing to import any more.
  */
 async function importPlan(env, id) {
   const source = SOURCES.find((candidate) => candidate.id === id);
   const offer = source ? await readSource(env, source) : null;
   const label = source ? source.label : id;
-  const plan = { title: `Import from ${label}`, changes: [], notes: [], message: null, offer };
+  const plan = { title: `Import from ${label}`, changes: [], notes: [], message: null, values: null };
   if (!offer) {
-    plan.message = `The saved settings of ${label} can no longer be read.`;
+    plan.message = `There is nothing to import from ${label} now.`;
     return plan;
   }
-  plan.changes = changesOf(offer, env.settings());
+  plan.values = valuesOf(offer);
+  plan.changes = changesOf(plan.values, env.settings());
   plan.notes = notesOf(offer, label);
   if (plan.changes.length === 0) plan.message = `Your settings already match ${label}.`;
   return plan;
@@ -2725,16 +2758,14 @@ async function importPlan(env, id) {
 
 /** Copies what `plan` showed into the plugin's settings; the caller saves. */
 function applyImport(env, plan) {
-  if (!plan.offer) return;
+  if (!plan.values) return;
   const settings = env.settings();
-  for (const [period, source] of Object.entries(plan.offer.periods)) {
-    const config = settings.periods[period];
-    config.enabled = true;
-    if (source.folder) config.folder = source.folder;
-    config.format = source.format;
+  const { periods, weekStart, weekendDays } = plan.values;
+  for (const [period, values] of Object.entries(periods)) {
+    Object.assign(settings.periods[period], values);
   }
-  if (plan.offer.weekStart !== undefined) settings.weekStart = plan.offer.weekStart;
-  if (plan.offer.weekendDays) settings.weekendDays = [...plan.offer.weekendDays];
+  if (weekStart !== undefined) settings.weekStart = weekStart;
+  if (weekendDays) settings.weekendDays = [...weekendDays];
 }
 
 module.exports = {
@@ -3179,9 +3210,10 @@ __define("notes-page-view.js", function (module, exports, __require) {
 'use strict';
 
 // The settings tab's Notes page (#70): the import row (#48) while there is a
-// source, one native row per period (switch, folder, filename format), then the sections grid, sections as rows and only
-// the periods that are on as columns, with a grey sample under each section.
-// Its look lives in styles.css (ADR-0003).
+// source, one native row per period (switch, folder, filename format), then the
+// sections grid, sections as rows and only the periods that are on as columns,
+// with a grey sample under each section. Its look lives in styles.css
+// (ADR-0003).
 //
 // Part of the Obsidian adapter: it is handed `SettingGroup` and uses
 // Obsidian's DOM helpers, but never imports `obsidian` itself. What a row says,
@@ -3275,29 +3307,44 @@ function glow(el, { ring = false } = {}) {
  *   and the box's cell has started to glow
  * @param {(section: string|null) => void} [options.onSectionHover]  told which
  *   section's grid row the pointer or focus is on, and `null` when it leaves
- * @returns {{showColumn: (period: string) => void}} tints the grid column of
- *   the period the note preview shows
+ * @returns {{showColumn: (period: string) => void,
+ *   showImportSources: (sources: {id: string, label: string}[]) => void}}
+ *   `showColumn` tints the grid column of the period the note preview shows;
+ *   `showImportSources` redraws the import row alone
  */
 function drawNotesPage(body, options) {
-  drawPeriodRows(body, options);
-  return drawSectionsGrid(body, options);
+  const showImportSources = drawPeriodRows(body, options);
+  return { ...drawSectionsGrid(body, options), showImportSources };
 }
 
-/** The import row (#48): one button per source offered; no row when there is none. */
+/**
+ * The import row (#48) at the top of `rows`: one button per source offered; no
+ * row when there is none. Returns a function that draws it again for another
+ * list of sources, leaving the other rows as they are.
+ */
 function drawImportRow(rows, { importSources = [], openImport }) {
-  if (importSources.length === 0) return;
-  rows.add((setting) => {
-    setting.setName('Import settings from');
-    for (const { id, label } of importSources) {
-      setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
-    }
-  }, 'import');
+  let rowEl = null;
+  const show = (sources) => {
+    if (rowEl) rowEl.remove();
+    rowEl = null;
+    if (sources.length === 0) return;
+    rows.add((setting) => {
+      setting.setName('Import settings from');
+      for (const { id, label } of sources) {
+        setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
+      }
+      rowEl = setting.settingEl;
+    }, 'import');
+    rows.group.listEl.prepend(rowEl);
+  };
+  show(importSources);
+  return show;
 }
 
 function drawPeriodRows(body, options) {
   const { SettingGroup, engine, settings, persist, redraw, suggestFolders } = options;
   const rows = card(SettingGroup, body, 'Where notes live', 'periods');
-  drawImportRow(rows, options);
+  const showImportSources = drawImportRow(rows, options);
   for (const period of PERIODS) {
     const config = settings.periods[period];
     rows.add((setting) => {
@@ -3369,6 +3416,7 @@ function drawPeriodRows(body, options) {
       refresh();
     });
   }
+  return showImportSources;
 }
 
 function drawSectionsGrid(
@@ -7264,6 +7312,12 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     // The import sources last listed, drawn at once and then listed again.
     this.importSources = [];
     this.importRequest = 0;
+    // The Notes page as drawn, while it shows.
+    this.notesPage = null;
+    // Counts each leaving of a page or of Settings, so a late answer for an
+    // import dialog is dropped; `importOpening` is the visit one is being read in.
+    this.visit = 0;
+    this.importOpening = null;
   }
 
   display({ focusTab = false } = {}) {
@@ -7274,6 +7328,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.healthEl = null;
     this.backupsDirText = null;
     this.weekStrip = null;
+    this.notesPage = null;
 
     const frame = drawSettingsFrame(containerEl, {
       page: this.page,
@@ -7303,14 +7358,19 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.healthEl = null;
     this.healthBadge = null;
     this.weekStrip = null;
+    this.notesPage = null;
     this.importRequest += 1;
+    this.visit += 1;
   }
 
   /** Shows `page` from its top; `focusTab` puts focus on its tab (keyboard). */
   showPage(page, { focusTab = false } = {}) {
     const changed = page !== this.page;
     this.page = page;
-    if (changed) this.containerEl.scrollTop = 0;
+    if (changed) {
+      this.containerEl.scrollTop = 0;
+      this.visit += 1;
+    }
     this.display({ focusTab });
   }
 
@@ -7332,7 +7392,9 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
   /**
    * Lists the import sources again and, when the list has changed, redraws
-   * the Notes page with it. An older answer that arrives late is ignored.
+   * the Notes page's import row alone, so the rest of the page keeps its caret,
+   * folder list and scroll position. An older answer that arrives late is
+   * ignored.
    */
   async refreshImportSources() {
     const request = (this.importRequest += 1);
@@ -7341,17 +7403,30 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     const ids = (list) => list.map((source) => source.id).join();
     if (ids(sources) === ids(this.importSources)) return;
     this.importSources = sources;
-    if (this.page === 'notes') this.display();
+    if (this.notesPage) this.notesPage.showImportSources(sources);
   }
 
-  /** Reads the source afresh and shows what importing it would change. */
+  /**
+   * Reads the source afresh and shows what importing it would change. One read
+   * at a time, and no dialog once its page has been left.
+   */
   async openImport(id) {
     const { engine } = this.plugin;
-    const plan = await engine.importPlan(id);
-    new ImportModal(this.app, plan, async () => {
-      await this.persist(() => engine.applyImport(plan));
-      this.display();
-    }).open();
+    const { visit } = this;
+    if (this.importOpening === visit) return;
+    this.importOpening = visit;
+    try {
+      const plan = await engine.importPlan(id);
+      if (visit !== this.visit) return;
+      new ImportModal(this.app, plan, async () => {
+        await this.persist(() => engine.applyImport(plan));
+        this.display();
+      }).open();
+      // The source holds nothing now: its button goes.
+      if (!plan.values) await this.refreshImportSources();
+    } finally {
+      if (this.importOpening === visit) this.importOpening = null;
+    }
   }
 
   /** General: setup health, then the Backups and Weeks cards. */
@@ -7588,6 +7663,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
       onSectionHover: (section) => preview && preview.light(section),
     });
+    this.notesPage = grid;
     // No card while every period is off: there is no note to preview.
     if (periodsOn(this.plugin.settings).length === 0) return;
     preview = new NotePreviewView(body, {

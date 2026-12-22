@@ -7,11 +7,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 
 const { createEngine, createDefaultSettings } = require('../src/engine.js');
 const { drawSettingsFrame } = require('../src/settings-frame-view.js');
 const { drawNotesPage } = require('../src/notes-page-view.js');
-const { El, SettingGroup, setIcon } = require('./acceptance/obsidian-stub.js');
+const { El, SettingGroup, setIcon, createObsidian, requirePlugin } = require('./acceptance/obsidian-stub.js');
 const { createEnv } = require('./helpers.js');
 
 /** The frame on the Notes page, with an element of class `cls` in its body. */
@@ -75,4 +76,55 @@ test('a held Enter ticks a grid box only once', async () => {
   await box.dispatch('keydown', { key: 'Enter', repeat: true });
 
   assert.equal(daily.sections.total, true);
+});
+
+/** The settings tab's Notes page with one import source, and the modals it opens. */
+async function tabWithSource() {
+  const obsidian = createObsidian({ vaultRoot: '/nonexistent', fakeHome: '/nonexistent', fs: {} });
+  const { SuperProductiveTimeSettingTab } = requirePlugin(path.join(__dirname, '..', 'src'), obsidian.module);
+  const settings = createDefaultSettings();
+  const importSources = { 'daily-notes': '{"folder":"Journal"}' };
+  const { env } = createEnv({ settings, weekStart: null, importSources, now: '2026-12-20T10:00:00+03:00' });
+  const tab = new SuperProductiveTimeSettingTab(obsidian.app, {
+    engine: createEngine(env),
+    settings,
+    saveSettings: async () => {},
+  });
+  tab.showPage('notes');
+  await new Promise((resolve) => setImmediate(resolve));
+  return { tab, modals: obsidian.app.__modals };
+}
+
+/** A button Tab reaches and Enter or Space presses: a native one, left in the Tab order. */
+function assertNativeButton(button) {
+  assert.equal(button.buttonEl.tagName, 'button');
+  assert.equal(button.buttonEl.getAttribute('tabindex'), null);
+  assert.equal(button.disabled, false);
+}
+
+test('the import buttons are in a row of the keyboard model, and Escape leaves it for the tab', async () => {
+  const { tab } = await tabWithSource();
+  const [body] = tab.containerEl.findAll((el) => el.hasClass('spt-page-body'));
+  const [notesTab] = tab.containerEl.findAll((el) => el.getAttribute('data-spt-page') === 'notes');
+  const [card] = body.findAll((el) => el.group && el.group.heading === 'Where notes live');
+  const [row] = card.group.listEl.settings;
+
+  assert.equal(row.name, 'Import settings from');
+  assert.equal(row.settingEl.hasClass('setting-item'), true);
+  assert.equal(row.settingEl.hasClass('setting-item-heading'), false);
+  row.components.forEach(assertNativeButton);
+
+  El.activeElement = null;
+  await body.dispatch('keydown', { key: 'Escape', target: row.settingEl });
+  assert.equal(El.activeElement, notesTab);
+});
+
+test("the import dialog's Import and Cancel are native buttons", async () => {
+  const { tab, modals } = await tabWithSource();
+
+  await tab.openImport('daily-notes');
+
+  const buttons = modals[0].contentEl.settings.flatMap((setting) => setting.components);
+  assert.deepEqual(buttons.map((button) => button.text), ['Import', 'Cancel']);
+  buttons.forEach(assertNativeButton);
 });

@@ -455,6 +455,12 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     // The import sources last listed, drawn at once and then listed again.
     this.importSources = [];
     this.importRequest = 0;
+    // The Notes page as drawn, while it shows.
+    this.notesPage = null;
+    // Counts each leaving of a page or of Settings, so a late answer for an
+    // import dialog is dropped; `importOpening` is the visit one is being read in.
+    this.visit = 0;
+    this.importOpening = null;
   }
 
   display({ focusTab = false } = {}) {
@@ -465,6 +471,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.healthEl = null;
     this.backupsDirText = null;
     this.weekStrip = null;
+    this.notesPage = null;
 
     const frame = drawSettingsFrame(containerEl, {
       page: this.page,
@@ -494,14 +501,19 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.healthEl = null;
     this.healthBadge = null;
     this.weekStrip = null;
+    this.notesPage = null;
     this.importRequest += 1;
+    this.visit += 1;
   }
 
   /** Shows `page` from its top; `focusTab` puts focus on its tab (keyboard). */
   showPage(page, { focusTab = false } = {}) {
     const changed = page !== this.page;
     this.page = page;
-    if (changed) this.containerEl.scrollTop = 0;
+    if (changed) {
+      this.containerEl.scrollTop = 0;
+      this.visit += 1;
+    }
     this.display({ focusTab });
   }
 
@@ -523,7 +535,9 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
 
   /**
    * Lists the import sources again and, when the list has changed, redraws
-   * the Notes page with it. An older answer that arrives late is ignored.
+   * the Notes page's import row alone, so the rest of the page keeps its caret,
+   * folder list and scroll position. An older answer that arrives late is
+   * ignored.
    */
   async refreshImportSources() {
     const request = (this.importRequest += 1);
@@ -532,17 +546,30 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     const ids = (list) => list.map((source) => source.id).join();
     if (ids(sources) === ids(this.importSources)) return;
     this.importSources = sources;
-    if (this.page === 'notes') this.display();
+    if (this.notesPage) this.notesPage.showImportSources(sources);
   }
 
-  /** Reads the source afresh and shows what importing it would change. */
+  /**
+   * Reads the source afresh and shows what importing it would change. One read
+   * at a time, and no dialog once its page has been left.
+   */
   async openImport(id) {
     const { engine } = this.plugin;
-    const plan = await engine.importPlan(id);
-    new ImportModal(this.app, plan, async () => {
-      await this.persist(() => engine.applyImport(plan));
-      this.display();
-    }).open();
+    const { visit } = this;
+    if (this.importOpening === visit) return;
+    this.importOpening = visit;
+    try {
+      const plan = await engine.importPlan(id);
+      if (visit !== this.visit) return;
+      new ImportModal(this.app, plan, async () => {
+        await this.persist(() => engine.applyImport(plan));
+        this.display();
+      }).open();
+      // The source holds nothing now: its button goes.
+      if (!plan.values) await this.refreshImportSources();
+    } finally {
+      if (this.importOpening === visit) this.importOpening = null;
+    }
   }
 
   /** General: setup health, then the Backups and Weeks cards. */
@@ -779,6 +806,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
       onSectionHover: (section) => preview && preview.light(section),
     });
+    this.notesPage = grid;
     // No card while every period is off: there is no note to preview.
     if (periodsOn(this.plugin.settings).length === 0) return;
     preview = new NotePreviewView(body, {

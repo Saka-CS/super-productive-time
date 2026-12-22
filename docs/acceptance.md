@@ -1,11 +1,12 @@
-# Acceptance record — 2026-12-20
+# Acceptance record — 2026-12-22
 
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 157/157 checks (run on the #70 branch: each period's switch, folder and
-  filename format, the first day of the week and the weekend set in this plugin's own settings
-  tab, reached through its General and Notes pages, with no other community plugin installed)
+- **Result:** PASS — 182/182 checks (run on the #48 review-fixes branch: each period's switch,
+  folder and filename format, the first day of the week and the weekend set in this plugin's own
+  settings tab, reached through its General and Notes pages, with no other community plugin
+  installed; scenario U plants other tools' saved settings files to import from)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
@@ -154,6 +155,22 @@ clearing it removes the line (the glow, mark, strike-out and a hovered row's lig
 checked by hand). A period with every section off shows `Nothing is turned on, so
 this note gets no block.`; with every period off there is no card. On mobile, with no snapshot,
 only Example is offered.
+
+## Import (scenario U)
+
+On a mobile platform, in a vault whose config folder is `.config-u`. With nothing saved there is no
+import row. A planted `daily-notes.json`, with Daily notes not enabled, puts **Import settings from**
+above the period rows with one **Daily notes** button. Its dialog lists `Daily folder` and `Daily
+filename format` as current → new, and **Cancel** leaves `data.json` as it was. **Import** saves
+`Journal` and `DD.MM.YYYY`, redraws the Notes page and leaves the source file byte-identical; the
+dialog then says `Your settings already match Daily notes.` and offers only **Cancel**. Removing the
+file removes the row. A Calendar Plus `data.json` under `plugins/calendar-plus/` imports the week
+start (Sunday → Monday) and the weekend (Saturday and Sunday → Friday and Saturday). Periodic Notes
+and Calendar files under their plugin folders each get a button and are left as they were.
+
+The double click, leaving the page before the source is read, a source that has emptied since its
+button was drawn, the row arriving without a redraw of the page and the keyboard reach of the
+buttons are covered by the unit tests (`test/import-tab.test.js`, `test/keyboard-reach.test.js`).
 
 ## Load time
 
@@ -387,7 +404,7 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 ## Safety confirmation
 
-- Every one of the 1296 file operations recorded across the acceptance scenarios resolved inside the
+- Every one of the 1950 file operations recorded across the acceptance scenarios resolved inside the
   disposable run root; a write outside it would throw at the moment it happened, and the run asserts
   the recorded set explicitly at the end. The refused duplicate-block note was not written at all.
 - The path guard refuses the real vault (`~/Documents/Obsidian`), every known Super Productivity
@@ -596,6 +613,7 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 - Obsidian behavior is stubbed for the deterministic run above; loading was additionally
   verified against a real Obsidian 1.15.1 build (see **Real Obsidian load check**). The
   remaining manual GUI steps still need a human and a real window.
+- Import (#48) has no by-hand check in a real Obsidian window recorded here.
 - Backup discovery for Windows and macOS is implemented from Super Productivity's source but remains
   **unverified** on those platforms; only Linux Flatpak/XDG/snap paths have been exercised.
 - The acceptance run found one inconsistency: the backfill command id was written with the plugin id

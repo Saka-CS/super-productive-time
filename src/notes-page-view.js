@@ -1,9 +1,10 @@
 'use strict';
 
 // The settings tab's Notes page (#70): the import row (#48) while there is a
-// source, one native row per period (switch, folder, filename format), then the sections grid, sections as rows and only
-// the periods that are on as columns, with a grey sample under each section.
-// Its look lives in styles.css (ADR-0003).
+// source, one native row per period (switch, folder, filename format), then the
+// sections grid, sections as rows and only the periods that are on as columns,
+// with a grey sample under each section. Its look lives in styles.css
+// (ADR-0003).
 //
 // Part of the Obsidian adapter: it is handed `SettingGroup` and uses
 // Obsidian's DOM helpers, but never imports `obsidian` itself. What a row says,
@@ -97,29 +98,44 @@ function glow(el, { ring = false } = {}) {
  *   and the box's cell has started to glow
  * @param {(section: string|null) => void} [options.onSectionHover]  told which
  *   section's grid row the pointer or focus is on, and `null` when it leaves
- * @returns {{showColumn: (period: string) => void}} tints the grid column of
- *   the period the note preview shows
+ * @returns {{showColumn: (period: string) => void,
+ *   showImportSources: (sources: {id: string, label: string}[]) => void}}
+ *   `showColumn` tints the grid column of the period the note preview shows;
+ *   `showImportSources` redraws the import row alone
  */
 function drawNotesPage(body, options) {
-  drawPeriodRows(body, options);
-  return drawSectionsGrid(body, options);
+  const showImportSources = drawPeriodRows(body, options);
+  return { ...drawSectionsGrid(body, options), showImportSources };
 }
 
-/** The import row (#48): one button per source offered; no row when there is none. */
+/**
+ * The import row (#48) at the top of `rows`: one button per source offered; no
+ * row when there is none. Returns a function that draws it again for another
+ * list of sources, leaving the other rows as they are.
+ */
 function drawImportRow(rows, { importSources = [], openImport }) {
-  if (importSources.length === 0) return;
-  rows.add((setting) => {
-    setting.setName('Import settings from');
-    for (const { id, label } of importSources) {
-      setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
-    }
-  }, 'import');
+  let rowEl = null;
+  const show = (sources) => {
+    if (rowEl) rowEl.remove();
+    rowEl = null;
+    if (sources.length === 0) return;
+    rows.add((setting) => {
+      setting.setName('Import settings from');
+      for (const { id, label } of sources) {
+        setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
+      }
+      rowEl = setting.settingEl;
+    }, 'import');
+    rows.group.listEl.prepend(rowEl);
+  };
+  show(importSources);
+  return show;
 }
 
 function drawPeriodRows(body, options) {
   const { SettingGroup, engine, settings, persist, redraw, suggestFolders } = options;
   const rows = card(SettingGroup, body, 'Where notes live', 'periods');
-  drawImportRow(rows, options);
+  const showImportSources = drawImportRow(rows, options);
   for (const period of PERIODS) {
     const config = settings.periods[period];
     rows.add((setting) => {
@@ -191,6 +207,7 @@ function drawPeriodRows(body, options) {
       refresh();
     });
   }
+  return showImportSources;
 }
 
 function drawSectionsGrid(

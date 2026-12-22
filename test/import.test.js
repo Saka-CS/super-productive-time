@@ -119,7 +119,41 @@ test('a file with a byte order mark is still read', async () => {
   assert.equal((await engine.importSources()).length, 1);
 });
 
-test('the plan is read afresh, and says when the source can no longer be read', async () => {
+test('a format is copied as written; a blank one is the default', async () => {
+  const written = withDailyNotes({ folder: 'Journal', format: ' YYYY-MM-DD ' });
+  written.engine.applyImport(await written.engine.importPlan('daily-notes'));
+  assert.equal(written.settings.periods.daily.format, ' YYYY-MM-DD ');
+
+  const blank = withDailyNotes({ folder: 'Journal', format: '  ' });
+  blank.settings.periods.daily.format = 'DD';
+  blank.engine.applyImport(await blank.engine.importPlan('daily-notes'));
+  assert.equal(blank.settings.periods.daily.format, 'YYYY-MM-DD');
+});
+
+test('a folder or format of the wrong type is not imported', async () => {
+  const settings = createDefaultSettings();
+  Object.assign(settings.periods.daily, { folder: 'Mine', format: 'DD' });
+  Object.assign(settings.periods.weekly, { folder: 'Weeks', format: 'w' });
+  const { engine } = withSources(
+    {
+      'periodic-notes': {
+        daily: { enabled: true, folder: 7, format: 'MM' },
+        weekly: { enabled: true, folder: 'Theirs', format: ['gggg'] },
+      },
+    },
+    settings,
+  );
+
+  const plan = await engine.importPlan('periodic-notes');
+  assert.deepEqual(plan.notes, []);
+  engine.applyImport(plan);
+
+  const { daily, weekly } = settings.periods;
+  assert.deepEqual([daily.folder, daily.format], ['Mine', 'MM']);
+  assert.deepEqual([weekly.folder, weekly.format], ['Theirs', 'w']);
+});
+
+test('the plan is read afresh, and says when there is nothing left to import', async () => {
   const importSources = { 'daily-notes': '{"folder":"Journal"}' };
   const { env } = createEnv({ importSources });
   const engine = createEngine(env);
@@ -129,10 +163,13 @@ test('the plan is read afresh, and says when the source can no longer be read', 
   const plan = await engine.importPlan('daily-notes');
   assert.equal(plan.changes.find((change) => change.label === 'Daily folder').to, 'Elsewhere');
 
-  delete importSources['daily-notes'];
-  const gone = await engine.importPlan('daily-notes');
-  assert.deepEqual(gone.changes, []);
-  assert.equal(gone.message, 'The saved settings of Daily notes can no longer be read.');
+  // Still readable, but holding nothing; then gone altogether.
+  for (const saved of ['{}', undefined]) {
+    importSources['daily-notes'] = saved;
+    const empty = await engine.importPlan('daily-notes');
+    assert.deepEqual(empty.changes, []);
+    assert.equal(empty.message, 'There is nothing to import from Daily notes now.');
+  }
 });
 
 test('only import reads a source', async () => {

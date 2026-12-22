@@ -112,8 +112,10 @@ test('an empty folder never means the whole vault', async () => {
   assert.deepEqual(writes, []);
 });
 
-// Import (#48) reads other tools' saved files, through the environment's
-// `readImportSource` only; test/import.test.js checks that nothing else does.
+// Import (#48) reads other tools' saved files through the environment's
+// `readImportSource`; test/import.test.js checks that recognition, note
+// creation, refresh, backfill and setup health never call it. This guard
+// covers live plugin objects only, not file access.
 test('no source file reaches another plugin\'s live object', () => {
   const fs = require('node:fs');
   const path = require('node:path');
