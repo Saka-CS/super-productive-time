@@ -548,8 +548,30 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     folder box and then clicking Monthly Week table kept the glow and the mark (no redraw
     followed). Reduced motion, emulated through the Settings window's DevTools protocol
     (`Emulation.setEmulatedMedia`): the note did not slide, the pill moved in 0 ms, the scroll
-    jumped, and the glow and mark appeared. Dark theme not re-checked for #72. The fallback when a
-    view has nothing to show for the section (own hours) is #73; until then only the cell glows.*
+    jumped, and the glow and mark appeared. Dark theme not re-checked for #72; the fallback when a
+    view has nothing to show for the section is step 19.*
+19. **Example fallback and its warning (#73).** On the **Notes** page, pick Yesterday (or Last
+    week, …, or So far) and tick a section your own hours do not have for that note (for example
+    Tasks done on Yesterday with no tasks done, or Share change on Last year with no year before
+    it): the data switch slides to Example on its own, the part glows and stays marked there, and
+    a small warning under the data switch reads "<view> has no <section> to show, so the preview
+    switched to Example." (a screen reader hears it: role=status). Clearing such a section in Last
+    or So far switches likewise and strikes the part out in the Example, with "… to show it being
+    removed." The warning stays until the next grid change or a pick on the data switch (a period
+    pick keeps it). Sweep every applicable cell with Last picked before each tick: every tick shows
+    its part somewhere. Repeat in a dark theme. — *automated: with every section on, Example lists
+    every section each period can have, and own hours without a year before list no Share change
+    on Last year while Example does, through `createEngine`. Checked by hand on 2026-12-22 in
+    `/tmp/opencode/review-vault` (Obsidian 1.15.1, Hyprland) with real mouse clicks, marks and
+    warnings recorded by a MutationObserver: with every section off, Last picked by a real click
+    before each tick, all 50 applicable cells ticked row by row each marked their part; 47 in the
+    Last view and three fell back to Example with the right warning (Yesterday: Tasks done and
+    Tasks created; Last year: Share change). Clearing Yearly Share change on Last year switched to
+    Example, struck the Δ share column out and showed the removal warning. Picking Last year
+    cleared the warning; a fresh fallback's warning was cleared by the next tick (Yearly Total).
+    On Daily, Today (So far) had no tasks: clearing and re-ticking Tasks done fell back with
+    "Today has no Tasks done to show, …". Checked in Moonstone (light) and Obsidian (dark): the
+    warning is the theme's warning colour with an alert icon, hidden when empty.*
 
 ## Gaps and notes
 

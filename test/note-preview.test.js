@@ -409,3 +409,38 @@ test('a preview can show one section as still on, without changing the settings'
   assert.equal(settings.periods.daily.sections.projectTable, false);
   assert.deepEqual((await engine.notePreview('daily', 'example')).sections, ['total']);
 });
+
+// The Example fallback (#73): when a tick adds a section the shown view's
+// section list lacks, the preview switches to Example. That only helps if
+// Example's list holds every section a period can have.
+
+test('with every section on, Example shows every section each period can have', async () => {
+  const { engine, settings } = previewEngine();
+  for (const period of Object.keys(settings.periods)) {
+    for (const name of Object.keys(settings.periods[period].sections)) settings.periods[period].sections[name] = true;
+  }
+
+  for (const period of Object.keys(settings.periods)) {
+    const preview = await engine.notePreview(period, 'example');
+    assert.deepEqual(
+      [...preview.sections].sort(),
+      [...engine.applicableSections(period)].sort(),
+      `${period} Example sections`,
+    );
+  }
+});
+
+test('own hours without a year before list no Share change on Last year, while Example does', async () => {
+  const { engine, settings } = previewEngine({
+    snapshot: ownHours({ '2025-03-01': { Thesis: 10 * HOUR, Admin: 2 * HOUR } }),
+  });
+  Object.assign(settings.periods.yearly.sections, { projectTable: true, shareChange: true });
+
+  const last = await engine.notePreview('yearly', 'last');
+  const example = await engine.notePreview('yearly', 'example');
+
+  assert.equal(last.label, 'Last year');
+  assert.equal(last.sections.includes('projectTable'), true);
+  assert.equal(last.sections.includes('shareChange'), false);
+  assert.equal(example.sections.includes('shareChange'), true);
+});
