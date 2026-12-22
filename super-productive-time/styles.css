@@ -176,6 +176,17 @@
  * tab list sticks to the top of the settings pane while a page scrolls; the
  * negative top cancels the pane's own top padding so it sits flush.
  */
+/*
+ * The change glow's look (#72): a ticked grid cell and the part it adds in
+ * the preview light up in it at once, hold, then fade into their own style.
+ * The timing is an element animation, glow() in notes-page-view.js, which reads
+ * these two values; `--spt-glow-ring` also rings a stat in running text.
+ */
+.spt-settings {
+  --spt-glow: color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+  --spt-glow-ring: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+}
+
 .spt-settings .spt-page-tabs {
   position: sticky;
   top: calc(-1 * var(--size-4-12));

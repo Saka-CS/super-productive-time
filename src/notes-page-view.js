@@ -28,12 +28,27 @@ const GLOW_FADE_MS = 2000;
 const GLOW_ID = 'spt-glow';
 
 /**
- * Makes `el` glow in the accent colour at once, hold for about 1.6 s, then
- * fade over about 2 s into whatever its own style is then (a lasting mark, a
- * shown column's tint, or nothing). A glow already running on `el` starts
- * over. An element animation, not a class: no keyframes in styles.css and no
- * timers, and it never waits on a frame of the hidden main window. Colour
- * only, so it also runs with reduced motion.
+ * The glow's look, as styles.css defines it on the settings tab
+ * (`--spt-glow`, and `--spt-glow-ring` for a ring), or null where it is not
+ * defined.
+ */
+function glowLook(el, ring) {
+  const win = el.ownerDocument && el.ownerDocument.defaultView;
+  if (!win || typeof win.getComputedStyle !== 'function') return null;
+  const style = win.getComputedStyle(el);
+  const backgroundColor = style.getPropertyValue('--spt-glow').trim();
+  if (!backgroundColor) return null;
+  const boxShadow = ring ? style.getPropertyValue('--spt-glow-ring').trim() : '';
+  return boxShadow ? { backgroundColor, boxShadow } : { backgroundColor };
+}
+
+/**
+ * Makes `el` glow at once, hold for about 1.6 s, then fade over about 2 s
+ * into whatever its own style is then (a lasting mark, a shown column's tint,
+ * or nothing). A glow already running on `el` starts over. Its look lives in
+ * styles.css; its timing is an element animation here, so no timers and it
+ * never waits on a frame of the hidden main window. Colour only, so it also
+ * runs with reduced motion.
  *
  * @param {HTMLElement} el
  * @param {{ring?: boolean}} [options]  `ring` also draws a halo around `el` (a stat in running text)
@@ -43,8 +58,8 @@ function glow(el, { ring = false } = {}) {
   if (typeof el.getAnimations === 'function') {
     for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
   }
-  const strong = 'color-mix(in srgb, var(--interactive-accent) 45%, transparent)';
-  const lit = ring ? { backgroundColor: strong, boxShadow: `0 0 0 3px ${strong}` } : { backgroundColor: strong };
+  const lit = glowLook(el, ring);
+  if (!lit) return;
   const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
   // No last keyframe: the glow fades into the element's own style.
   const animation = el.animate(
