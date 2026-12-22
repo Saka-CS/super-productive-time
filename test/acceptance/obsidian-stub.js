@@ -132,6 +132,18 @@ class El {
     El.activeElement = this;
   }
 
+  /** Only the comma-separated `.class` selectors the plugin asks about. */
+  matches(selector) {
+    return selector.split(',').some((part) => this.hasClass(part.trim().slice(1)));
+  }
+
+  /** A click on a checkbox: it flips and says so, unless it is disabled. */
+  click() {
+    if (this.disabled) return Promise.resolve();
+    this.checked = !this.checked;
+    return this.trigger('change');
+  }
+
   /**
    * Obsidian's `trigger`: every listener hears the event at once, before any of
    * them finishes what it started.
