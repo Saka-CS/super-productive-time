@@ -850,18 +850,21 @@
     inset 0 -2px 0 var(--interactive-accent);
 }
 
-/* Hovering or focusing a grid row lights its section's part in the preview. */
-.spt-settings .spt-preview-block .spt-preview-lit {
+/*
+ * Hovering or focusing a grid row lights its section's part in the preview;
+ * a part already marked keeps its stronger mark, and one struck out its red.
+ */
+.spt-settings .spt-preview-block .spt-preview-lit:not(.spt-preview-mark, .spt-preview-gone) {
   background-color: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
   border-radius: 3px;
   transition: background-color 0.12s ease;
 }
 
-.spt-settings .spt-preview-block strong.spt-preview-lit {
+.spt-settings .spt-preview-block strong.spt-preview-lit:not(.spt-preview-mark, .spt-preview-gone) {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
 }
 
-.spt-settings .spt-preview-block table.spt-preview-lit {
+.spt-settings .spt-preview-block table.spt-preview-lit:not(.spt-preview-mark, .spt-preview-gone) {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 50%, transparent);
 }
 
