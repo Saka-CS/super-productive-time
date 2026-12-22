@@ -28,8 +28,6 @@ const {
   mergeSettings,
   selectionSummary,
   defaultSelection,
-  PERIODS,
-  PERIOD_LABELS: SETTINGS_PERIOD_LABELS,
   toggleWeekendDay,
   DAY_NAMES,
 } = require('./engine.js');
@@ -43,13 +41,13 @@ const {
 const { desktopOnly } = require('./platform.js');
 const { WeekStripView } = require('./week-strip-view.js');
 const { drawSetupHealth, drawHealthBadge } = require('./setup-health-view.js');
+const { drawNotesPage } = require('./notes-page-view.js');
 const {
   FIRST_PAGE,
   drawSettingsFrame,
   card,
   rememberFocus,
   restoreFocus,
-  markSettingsField,
   focusSettingsField,
 } = require('./settings-frame-view.js');
 
@@ -438,7 +436,11 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.display({ focusTab });
   }
 
-  /** Saves first, then refreshes setup health so it never shows stale facts. */
+  /**
+   * Applies `mutate` at once, saves, then refreshes setup health so it never
+   * shows stale facts. Every settings change, including each keystroke in a
+   * Notes page folder or format box, goes through here.
+   */
   async persist(mutate) {
     mutate();
     try {
@@ -534,7 +536,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       action.id
     ];
     if (!field) return undefined;
-    this.pendingFocus = { period: action.period || PERIODS[0], field };
+    this.pendingFocus = { period: action.period || 'daily', field };
     this.showPage('notes');
     return undefined;
   }
@@ -664,68 +666,16 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       );
   }
 
-  /** Notes: today's per-period controls, one card per period (#70 redesigns them). */
+  /** Notes: the period rows and the sections grid (#70). */
   renderNotes(body) {
-    const settings = this.plugin.settings;
-
-    for (const period of PERIODS) {
-      const config = settings.periods[period];
-      const periodCard = card(SettingGroup, body, SETTINGS_PERIOD_LABELS[period]);
-
-      periodCard
-        .add((setting) =>
-          setting
-            .setName('Tracked hours block')
-            .setDesc(`Write the hours block into ${period} notes.`)
-            .addToggle((toggle) => {
-              markSettingsField(toggle.toggleEl, period, 'enabled');
-              toggle.setValue(config.enabled === true).onChange((value) =>
-                this.persist(() => {
-                  config.enabled = value;
-                }),
-              );
-            }),
-        )
-        .add((setting) =>
-          setting
-            .setName('Folder')
-            .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
-            .addText((text) => {
-              markSettingsField(text.inputEl, period, 'folder');
-              text.setValue(config.folder).onChange((value) =>
-                this.persist(() => {
-                  config.folder = value.trim();
-                }),
-              );
-            }),
-        )
-        .add((setting) =>
-          setting
-            .setName('Filename format')
-            .setDesc(`The moment.js format of ${period} note titles.`)
-            .addText((text) => {
-              markSettingsField(text.inputEl, period, 'format');
-              text.setValue(config.format).onChange((value) =>
-                this.persist(() => {
-                  config.format = value;
-                }),
-              );
-            }),
-        );
-
-      // The engine owns which sections a period can carry; the tab only asks.
-      for (const section of this.plugin.engine.applicableSections(period)) {
-        periodCard.add((setting) =>
-          setting.setName(SECTION_LABELS[section] || section).addToggle((toggle) =>
-            toggle.setValue(config.sections[section] === true).onChange((value) =>
-              this.persist(() => {
-                config.sections[section] = value;
-              }),
-            ),
-          ),
-        );
-      }
-    }
+    drawNotesPage(body, {
+      SettingGroup,
+      engine: this.plugin.engine,
+      settings: this.plugin.settings,
+      sectionLabels: SECTION_LABELS,
+      persist: (mutate) => this.persist(mutate),
+      redraw: () => this.display(),
+    });
   }
 
   /** The Weeks card: first day of the week, then the weekend's week strip (#49). */

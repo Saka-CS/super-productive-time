@@ -1,5 +1,5 @@
 /*
- * Super Productive Time: the settings tab's pages (#68) and week strip (#49).
+ * Super Productive Time: the settings tab's pages (#68), Notes page (#70) and week strip (#49).
  *
  * Hand-written (ADR-0003): Obsidian theme variables only, every selector
  * scoped to the plugin's own classes. The cell rules sit under
@@ -455,4 +455,146 @@
 .spt-settings .spt-health button:focus-visible {
   outline: 2px solid var(--background-modifier-border-focus);
   outline-offset: 2px;
+}
+
+/*
+ * The Notes page (#70): one native row per period, then the sections grid.
+ * A row's line and its folder box warn while the period is on without a
+ * folder.
+ */
+.spt-settings .spt-text-warn {
+  color: var(--text-warning);
+}
+
+.spt-settings input.spt-input-warn,
+.spt-settings input.spt-input-warn:focus {
+  border-color: var(--color-orange);
+}
+
+.spt-settings .spt-period-row .setting-item-control {
+  gap: var(--size-4-2);
+}
+
+.spt-settings input.spt-period-folder {
+  width: 150px;
+}
+
+.spt-settings input.spt-period-format {
+  width: 110px;
+}
+
+/* The grid scrolls inside its card rather than widening the settings. */
+.spt-settings .spt-grid-card .setting-items {
+  padding: var(--size-4-2) var(--size-4-3);
+}
+
+.spt-settings .spt-grid-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.spt-settings .spt-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-ui-small);
+}
+
+.spt-settings .spt-grid th,
+.spt-settings .spt-grid td {
+  padding: 6px var(--size-4-2);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+  vertical-align: middle;
+}
+
+.spt-settings .spt-grid tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.spt-settings .spt-grid thead th {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  text-align: start;
+}
+
+.spt-settings .spt-grid thead th:not(:first-child),
+.spt-settings .spt-grid td {
+  text-align: center;
+  width: 13%;
+}
+
+.spt-settings .spt-grid tbody th {
+  text-align: start;
+  font-weight: var(--font-medium);
+}
+
+.spt-settings .spt-grid tbody tr:hover > * {
+  background-color: var(--background-modifier-hover);
+}
+
+.spt-settings .spt-grid input[type="checkbox"] {
+  margin: 0;
+}
+
+.spt-settings .spt-grid-name {
+  white-space: nowrap;
+}
+
+/* The grey sample: what the section adds to the note, from the Example. */
+.spt-settings .spt-grid-sample {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0 4px;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  color: var(--text-muted);
+  background-color: var(--background-secondary);
+  border-radius: var(--radius-s);
+  white-space: pre;
+}
+
+/* Add-ons sit under what they add to, joined by a small elbow. */
+.spt-settings .spt-grid tr.spt-grid-add-on th {
+  position: relative;
+  padding-left: calc(var(--size-4-2) + 18px);
+}
+
+.spt-settings .spt-grid tr.spt-grid-add-on th::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--size-4-2) + 6px);
+  top: 0;
+  height: 1em;
+  width: 7px;
+  border-left: 1px solid var(--background-modifier-border-hover);
+  border-bottom: 1px solid var(--background-modifier-border-hover);
+}
+
+/* A dot where a period cannot have the section, or an add-on waits for its section. */
+.spt-settings .spt-grid-none {
+  color: var(--text-faint);
+}
+
+.spt-settings .spt-grid td.spt-grid-off {
+  position: relative;
+}
+
+.spt-settings .spt-grid td.spt-grid-off input {
+  visibility: hidden;
+}
+
+.spt-settings .spt-grid td.spt-grid-off::after {
+  content: '\00b7';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+}
+
+.spt-settings .spt-grid-note {
+  margin-top: var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
 }

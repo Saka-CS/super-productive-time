@@ -384,6 +384,13 @@ const APPLICABLE_SECTIONS = {
   ],
 };
 
+/**
+ * Add-ons: a section that only ever adds to another shown section, keyed by
+ * the add-on. Tasks created annotates Tasks done (ADR-0008) and Share change
+ * is a column of the project table.
+ */
+const SECTION_ADD_ONS = { tasksCreated: 'tasksDone', shareChange: 'projectTable' };
+
 /** The sections this period's shape can carry, in block order. */
 function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
@@ -750,6 +757,7 @@ function renderBody({
   moment,
   now,
   eol = '\n',
+  shown = [],
 }) {
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
@@ -764,23 +772,28 @@ function renderBody({
   const primary = [];
   if (sectionEnabled(period, sections, 'total')) {
     primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
+    shown.push('total');
   }
   if (sectionEnabled(period, sections, 'trackedDays')) {
     primary.push(`**Tracked days: ${totals.trackedDays} / ${elapsedDays(periodDays, now)}**`);
+    shown.push('trackedDays');
   }
   if (sectionEnabled(period, sections, 'average') && totals.trackedDays > 0) {
     primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
+    shown.push('average');
   }
   if (sectionEnabled(period, sections, 'weekendShare') && totals.totalMs > 0) {
     const ms = weekendMs(totals.trackedByDay, weekendDays);
     if (ms !== null) {
       primary.push(`**Weekend: ${formatHours(ms, decimals)} (${sharePercent(ms, totals.totalMs)}%)**`);
+      shown.push('weekendShare');
     }
   }
   const secondary = [];
   if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
     const sessions = activity.focusSessions;
     secondary.push(`**Focus: ${sessions} session${sessions === 1 ? '' : 's'}**`);
+    shown.push('focusSessions');
   }
   if (activity && sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0) {
     // Tasks created only ever annotates a shown Tasks done line (ADR-0008).
@@ -789,9 +802,12 @@ function renderBody({
         ? ` (${activity.tasksCreated} created)`
         : '';
     secondary.push(`**Tasks done: ${activity.tasksDone}${created}**`);
+    shown.push('tasksDone');
+    if (created) shown.push('tasksCreated');
   }
   if (change && sectionEnabled(period, sections, 'change')) {
     secondary.push(formatChange(change, decimals));
+    shown.push('change');
   }
 
   // Daily is a single-day view: its stats share one line. Longer periods put
@@ -810,18 +826,29 @@ function renderBody({
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
     const projectShareChange = sectionEnabled(period, sections, 'shareChange') ? shareChange : null;
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
+    shown.push('projectTable');
+    if (projectShareChange) shown.push('shareChange');
   }
   if (sectionEnabled(period, sections, 'weekTable')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(hoursTable('Week', rows, settings, { eol }));
+    if (rows.length > 0) {
+      chunks.push(hoursTable('Week', rows, settings, { eol }));
+      shown.push('weekTable');
+    }
   }
   if (sectionEnabled(period, sections, 'monthTable')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(hoursTable('Month', rows, settings, { eol }));
+    if (rows.length > 0) {
+      chunks.push(hoursTable('Month', rows, settings, { eol }));
+      shown.push('monthTable');
+    }
   }
   if (sectionEnabled(period, sections, 'weekdayTable')) {
     const rows = weekdayRows(moment, periodDays, totals.trackedByDay, showZeroRows);
-    if (rows.length > 0) chunks.push(hoursTable('Weekday', rows, settings, { totalMs: totals.totalMs, eol }));
+    if (rows.length > 0) {
+      chunks.push(hoursTable('Weekday', rows, settings, { totalMs: totals.totalMs, eol }));
+      shown.push('weekdayTable');
+    }
   }
 
   return chunks.join(`${eol}${eol}`);
@@ -864,6 +891,19 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
  * - `eol`: the note's line ending (LF when absent).
  */
 function renderBlock(recognition, snapshot, settings, context) {
+  const eol = context.eol || '\n';
+  const { body } = renderBlockBody(recognition, snapshot, settings, context);
+  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
+}
+
+/**
+ * The block's body without its markers, and the sections it actually shows,
+ * in block order. A section switched on can still be missing: a table with no
+ * rows, Focus with no sessions. Same `context` as `renderBlock`.
+ *
+ * @returns {{body: string, sections: string[]}}
+ */
+function renderBlockBody(recognition, snapshot, settings, context) {
   const { calendar, now } = context;
   const eol = context.eol || '\n';
   const { moment, weekendDays } = calendar;
@@ -875,6 +915,7 @@ function renderBlock(recognition, snapshot, settings, context) {
     moment,
     now,
   });
+  const sections = [];
   const body = renderBody({
     period: recognition.period,
     totals,
@@ -894,8 +935,9 @@ function renderBlock(recognition, snapshot, settings, context) {
     moment,
     now,
     eol,
+    shown: sections,
   });
-  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
+  return { body, sections };
 }
 
 /** The byte offset after a closed frontmatter, or after the BOM when there is none. */
@@ -1002,10 +1044,12 @@ module.exports = {
   parseMarkers,
   detectEol,
   APPLICABLE_SECTIONS,
+  SECTION_ADD_ONS,
   applicableSections,
   periodTotals,
   hasRenderableActivity,
   renderBlock,
+  renderBlockBody,
   insertBlock,
   applyBlock,
   reconcileLatestBlock,

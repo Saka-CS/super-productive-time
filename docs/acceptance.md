@@ -3,7 +3,7 @@
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 149/149 checks (run on the #68 branch: each period's switch, folder and
+- **Result:** PASS — 157/157 checks (run on the #70 branch: each period's switch, folder and
   filename format, the first day of the week and the weekend set in this plugin's own settings
   tab, reached through its General and Notes pages, with no other community plugin installed)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
@@ -110,15 +110,32 @@ The settings tab is three pages, **General**, **Notes** and **Display**, picked 
 each tab is a `type="button"` with `role="tab"`, an icon and its label, inside one `role="tablist"`.
 Opening Settings always shows General (only its tab is selected and in the Tab order). General
 holds the setup health card, then a **Backups** card (Backups directory, with Detect on desktop) and a
-**Weeks** card (First day of the week, Weekend). Notes holds one card per period headed `Daily
-notes` … `Yearly notes`, each starting with Tracked hours block, Folder and Filename format and
-followed by its sections. Display holds an **Hours block** card (Heading text, Heading level,
+**Weeks** card (First day of the week, Weekend). Notes holds a **Where notes live** card with one
+row per period, `Daily notes` … `Yearly notes`, then the sections grid (scenario R). Display holds an **Hours block** card (Heading text, Heading level,
 Insertion point) and a **Numbers** card (Decimal places, Show share column, Show zero-value rows)
 and nothing else. A redraw keeps the current page; closing and reopening Settings shows General
 again. On a focused tab ArrowRight, ArrowLeft, Home and End move to the next, previous, first and
 last page, wrapping at the ends, and focus follows the selected tab; other keys are left alone.
 Every setting of the old single page is reachable on one of the three, and changing one (decimals,
 heading level) saves it and keeps the page.
+
+## Notes page (scenario R)
+
+Each period row in **Where notes live** has its switch and, only while the period is on, a folder
+box and a filename format box. Its line says `Off`, `Set a folder, or no note is written.` (the
+line and the folder box warn), or `Today's note: <folder>/<name>.md`. Typing in a folder or format
+box saves at once and updates only that row's line and warnings: the row is the same object
+before and after, focus stays in the box, and the General page's status then reflects the new
+folder. Turning a period off removes its boxes and its grid column; turning it on adds both back
+and keeps the folder; with every period off there is no grid. The **What each note shows** grid
+has sections as rows and the periods that are on as columns, with no checkbox where a period
+cannot have a section (Daily Tracked days, Monthly Month table, Yearly Compared with last period).
+Tasks created and Share change are nested under Tasks done and Project table, and an add-on's box
+waits (hidden, disabled) while what it adds to is off. Ticking a box saves the section and the
+next render shows it. Under each section a grey sample comes from the Example rendered by the real
+renderer: `Total: 6.50 h`, `Tracked days: 6 / 7` for a Sunday week, the project table's header and
+first row; after Decimal places 1 and Show share column off, `Total: 6.5 h` and
+`| Project | Hours |` / `| Writing | 2.5 h |`.
 
 ## Load time
 
@@ -438,7 +455,22 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     (`/tmp/opencode/review-vault`, Obsidian 1.15.1, Hyprland) with real mouse clicks, wheel
     scrolling and uinput keys, in Moonstone (light) and Obsidian (dark): all of the above
     passed, and the Display page matched the lab side by side.*
-15. **Setup health (#69).** Open Settings on the plugin's tab: General starts with the setup
+15. **Notes page (#70).** On the **Notes** page, click into an empty Daily folder box and type a
+    folder: focus stays in the box, the row's line turns from the orange `Set a folder, or no note
+    is written.` into `Today's note: <folder>/<date>.md` and the box loses its orange border;
+    delete it again and both warnings come back. Click a period's switch: its boxes and its grid
+    column appear (or go). In the grid, tick Tasks done for a period: the Tasks created box below
+    it appears; clear it and the box turns back into a dot. Confirm the grey samples match the
+    Example (`Total: 6.50 h`, project table header and first row) and change with Decimal places
+    and Show share column. Narrow the window: the grid scrolls inside its card. Repeat in a light
+    and a dark theme. — *automated: rows, in-place updates, columns, boxes, add-ons and samples
+    through the stub (scenario R); checked by hand on 2026-12-22 in `/tmp/opencode/review-vault`
+    (Obsidian 1.15.1, Hyprland) with real mouse clicks and uinput keys, in Moonstone (light) and
+    Obsidian (dark): typing and deleting in the Daily folder box kept focus and updated the line
+    and warnings in place, the Monthly switch added its column with focus kept on the switch,
+    ticking Weekly Tasks done revealed its Tasks created box, and the grid scrolled inside a
+    420 px card (476 px of table in 396 px).*
+16. **Setup health (#69).** Open Settings on the plugin's tab: General starts with the setup
     health card (matching the lab's refined health card): a headline with its icon, the snapshot's
     age, a Rebuild snapshot icon, the Backups, Snapshot and Notes lines, then each problem with its
     button; General's tab shows the problem count. Walk through: healthy (`Everything is set up`,

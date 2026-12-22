@@ -138,25 +138,23 @@ function restoreFocus(containerEl, memory) {
   if (target) target.focus({ preventScroll: true });
 }
 
-const FIELD_ATTRIBUTE = 'data-spt-field';
+/** How the Notes page marks each period's controls (#70). */
+const FIELD_SELECTORS = {
+  folder: (period) => `[data-spt-folder="${period}"]`,
+  format: (period) => `[data-spt-format="${period}"]`,
+  enabled: (period) => `[data-spt-focus="toggle:${period}"]`,
+};
 
 /**
- * Marks `control` as `period`'s `field` ('enabled', 'folder' or 'format') on
- * the Notes page, so setup health's actions can land on it.
- */
-function markSettingsField(control, period, field) {
-  control.setAttribute(FIELD_ATTRIBUTE, `${period}:${field}`);
-}
-
-/**
- * Focuses and scrolls to the control `target` names after a redraw: the
- * period's `field`, or its switch when that field is not shown. Returns
- * whether a control took focus.
+ * Focuses and scrolls to the Notes control `target` names after a redraw:
+ * the period's `field` ('folder', 'format' or 'enabled'), or its switch when
+ * that field is not shown (an off period has no folder box). Returns whether
+ * a control took focus.
  */
 function focusSettingsField(containerEl, { period, field }) {
   if (typeof containerEl.querySelector !== 'function') return false;
-  const control = [`${period}:${field}`, `${period}:enabled`]
-    .map((key) => containerEl.querySelector(`[${FIELD_ATTRIBUTE}="${key}"]`))
+  const control = [field, 'enabled']
+    .map((name) => containerEl.querySelector(FIELD_SELECTORS[name](period)))
     .find(Boolean);
   if (!control) return false;
   control.focus({ preventScroll: true });
@@ -171,6 +169,5 @@ module.exports = {
   card,
   rememberFocus,
   restoreFocus,
-  markSettingsField,
   focusSettingsField,
 };

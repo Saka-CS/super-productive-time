@@ -204,6 +204,28 @@ function periodStatus(env, calendar = readCalendarConfiguration(env)) {
   return periodEntries(calendar).map(statusRow);
 }
 
+/**
+ * One period's row on the settings tab's Notes page: the line under its name
+ * and whether the row (and its folder box) warns. Read live, so the tab can
+ * redraw the row on every keystroke.
+ *
+ * @returns {{line: string, warn: boolean, folderWarn: boolean}}
+ */
+function periodRow(env, period) {
+  const calendar = readCalendarConfiguration(env);
+  const entry = periodEntries(calendar).find((candidate) => candidate.period === period);
+  if (entry.reason === 'disabled-in-settings') return { line: 'Off', warn: false, folderWarn: false };
+  if (entry.reason === 'empty-folder') {
+    return { line: 'Set a folder, or no note is written.', warn: true, folderWarn: true };
+  }
+  if (entry.reason) {
+    const { cause } = describeReason(entry.reason, { period });
+    return { line: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`, warn: true, folderWarn: false };
+  }
+  const name = calendar.now().format(entry.format);
+  return { line: `Today's note: ${entry.folder}/${name}.md`, warn: false, folderWarn: false };
+}
+
 function rangeDays(parsed, unit) {
   const start = parsed.clone().startOf(unit);
   const end = parsed.clone().endOf(unit);
@@ -214,6 +236,14 @@ function rangeDays(parsed, unit) {
     cursor.add(1, 'day');
   }
   return days;
+}
+
+/**
+ * The day keys of the `period` holding `date` (a moment in the calendar's
+ * private locale), as a recognised note of that period would carry them.
+ */
+function periodDaysAt(period, date) {
+  return rangeDays(date, UNIT_BY_PERIOD[period]);
 }
 
 /**
@@ -289,5 +319,7 @@ module.exports = {
   effectiveFormat,
   usablePeriods,
   periodStatus,
+  periodRow,
   recognizeNote,
+  periodDaysAt,
 };

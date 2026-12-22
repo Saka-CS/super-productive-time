@@ -144,11 +144,8 @@ class El {
         const found = walk(child);
         if (found) return found;
       }
-      // A setting row's controls hang off its components, not its children.
+      // A setting row hangs off its container's settings, not its children.
       for (const setting of node.settings || []) {
-        for (const component of setting.components) {
-          if (component.inputEl.getAttribute(match[1]) === match[2]) return component.inputEl;
-        }
         const found = walk(setting.settingEl);
         if (found) return found;
       }
@@ -182,9 +179,6 @@ class Component {
     this.options = new Map();
     this.changeHandler = null;
     this.clickHandler = null;
-    // The control's own element, as Obsidian's components expose it.
-    this.inputEl = new El(kind === 'toggle' ? 'div' : 'input');
-    this.toggleEl = this.inputEl;
   }
 
   setValue(value) {
@@ -303,6 +297,9 @@ class Setting {
 
   component(kind) {
     const component = new Component(kind);
+    // The elements Obsidian's components expose, children of the control area.
+    if (kind === 'text') component.inputEl = this.controlEl.createEl('input', { attr: { type: 'text' } });
+    if (kind === 'toggle') component.toggleEl = this.controlEl.createDiv({ cls: 'checkbox-container' });
     this.components.push(component);
     return component;
   }
