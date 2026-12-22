@@ -3184,6 +3184,12 @@ function drawSectionsGrid(
         },
       });
       box.checked = settings.periods[period].sections[section] === true;
+      // Enter ticks or clears the box, as Space does (#74).
+      box.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.defaultPrevented || event.repeat) return;
+        event.preventDefault();
+        box.click();
+      });
       // Only `change`: a click also fires `input`, and one tick is one change.
       box.addEventListener('change', () => {
         const on = box.checked === true;
@@ -5226,6 +5232,21 @@ function pageForKey(index, key) {
 }
 
 /**
+ * Escape's extra step (#74): from a row or card to the current page tab.
+ * Obsidian acts first: from a control it climbs to the row and prevents the
+ * default, which is left alone; from a row it has just moved to the sidebar,
+ * which this overrides.
+ */
+function addEscapeStep(body, currentTab) {
+  body.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (!event.target.matches('.setting-item, .setting-group-search')) return;
+    event.preventDefault();
+    currentTab.focus({ preventScroll: true, focusVisible: true });
+  });
+}
+
+/**
  * Draws the frame into `containerEl`: the tab list, then an empty page body
  * the caller fills (`frame.body`); `frame.tabs` holds each page's tab button
  * and `frame.badge` the empty problem count on General's tab.
@@ -5239,18 +5260,16 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
   const root = containerEl.createDiv({ cls: 'spt-settings' });
   // No aria-label on the list: Obsidian shows any aria-label as a hover
   // tooltip, and it would pop up over every tab. Each tab names itself.
-  // A block to the keyboard model (#74): one Tab stop above the first row.
-  const list = root.createDiv({
-    cls: ['spt-page-tabs', 'setting-item', 'setting-item-heading'],
-    attr: { role: 'tablist', tabindex: '-1' },
-  });
+  const list = root.createDiv({ cls: 'spt-page-tabs', attr: { role: 'tablist' } });
 
   const tabs = {};
   let badge = null;
   SETTINGS_PAGES.forEach((entry, index) => {
     const active = entry.id === page;
     const button = list.createEl('button', {
-      cls: active ? ['spt-page-tab', 'is-active'] : ['spt-page-tab'],
+      // To the keyboard model (#74) each tab is its own block: Tab reaches it
+      // from the first row, and Escape goes from it to the sidebar.
+      cls: ['spt-page-tab', 'setting-item', 'setting-item-heading', ...(active ? ['is-active'] : [])],
       attr: {
         type: 'button',
         role: 'tab',
@@ -5282,6 +5301,7 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
     cls: 'spt-page-body',
     attr: { role: 'tabpanel', id: PANEL_ID, 'aria-labelledby': `spt-page-tab-${page}` },
   });
+  addEscapeStep(body, tabs[page]);
   return { root, list, tabs, body, badge };
 }
 

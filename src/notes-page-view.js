@@ -256,6 +256,12 @@ function drawSectionsGrid(
         },
       });
       box.checked = settings.periods[period].sections[section] === true;
+      // Enter ticks or clears the box, as Space does (#74).
+      box.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.defaultPrevented || event.repeat) return;
+        event.preventDefault();
+        box.click();
+      });
       // Only `change`: a click also fires `input`, and one tick is one change.
       box.addEventListener('change', () => {
         const on = box.checked === true;

@@ -187,27 +187,16 @@
   --spt-glow-ring: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 45%, transparent);
 }
 
-.spt-settings .spt-page-tabs.setting-item {
+.spt-settings .spt-page-tabs {
   position: sticky;
   top: calc(-1 * var(--size-4-12));
   z-index: 3;
   display: flex;
-  flex-direction: row;
-  align-items: stretch;
   gap: var(--size-4-4);
-  margin: 0 0 var(--size-4-6);
-  padding: var(--size-4-2) 0 0;
+  margin-bottom: var(--size-4-6);
+  padding-top: var(--size-4-2);
   background-color: var(--background-primary);
-  border: none;
   border-bottom: var(--border-width) solid var(--background-modifier-border);
-  border-radius: 0;
-  color: inherit;
-  font-size: inherit;
-  font-weight: inherit;
-}
-
-.spt-settings .spt-page-tabs.setting-item > button:first-child {
-  margin-inline-end: 0;
 }
 
 .spt-settings .spt-page-tabs button.spt-page-tab {
@@ -223,8 +212,18 @@
   border-bottom: 2px solid transparent;
   border-radius: 0;
   box-shadow: none;
+  font-size: var(--font-ui-small);
   font-weight: var(--font-medium);
   cursor: var(--cursor);
+}
+
+/* A tab carries Obsidian's row classes for the keyboard only (#74). */
+.spt-settings .spt-page-tabs button.spt-page-tab > *:first-child {
+  margin-inline-end: 0;
+}
+
+.spt-settings .spt-page-tabs button.spt-page-tab:focus-visible::after {
+  content: none;
 }
 
 .spt-settings .spt-page-tabs button.spt-page-tab:hover {
