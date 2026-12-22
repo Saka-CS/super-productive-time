@@ -158,8 +158,8 @@ class NotePreviewView {
    * The note shown cannot show `section` (own hours without it, such as no
    * focus sessions yesterday): switch to Example, say why, and redraw it (as
    * it was, for a cleared box). Returns whether the redrawn note is shown.
-   * Example itself has nowhere else to go; there the grid cell's glow is the
-   * only feedback (Share change with the share column hidden).
+   * Example itself shows every section that can be ticked, so it has nowhere
+   * else to go.
    */
   async cannotShow(period, section, on) {
     if (this.state.view === 'example' || !this.shown) return false;

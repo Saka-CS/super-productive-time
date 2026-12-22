@@ -186,15 +186,15 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
   }
 
   const boxes = [];
-  const paintAddOns = () => {
+  // A box that would show nothing is disabled, with the engine's hint: an
+  // add-on while what it adds to is off, Share change while the share column
+  // is hidden.
+  const paintBlocked = () => {
     for (const { box, cell, period, section } of boxes) {
-      const parent = SECTION_ADD_ONS[section];
-      if (!parent) continue;
-      // An add-on shows nothing while what it adds to is off.
-      const off = settings.periods[period].sections[parent] !== true;
-      cell.toggleClass('spt-grid-off', off);
-      box.disabled = off;
-      cell.setAttr('title', off ? `Turn on ${SECTION_LABELS[parent]} first` : '');
+      const blocker = engine.sectionBlocker(period, section);
+      cell.toggleClass('spt-grid-off', blocker !== null);
+      box.disabled = blocker !== null;
+      cell.setAttr('title', blocker || '');
     }
   };
 
@@ -233,7 +233,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
         const saved = persist(() => {
           settings.periods[period].sections[section] = on;
         });
-        paintAddOns();
+        paintBlocked();
         // The cell answers the click at once; the preview follows in turn.
         glow(cell);
         onSectionChange(period, section, on);
@@ -242,7 +242,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
       boxes.push({ box, cell, period, section });
     }
   }
-  paintAddOns();
+  paintBlocked();
 
   grid.group.listEl.createDiv({
     cls: 'spt-grid-note',

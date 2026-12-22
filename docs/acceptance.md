@@ -131,11 +131,13 @@ and keeps the folder; with every period off there is no grid. The **What each no
 has sections as rows and the periods that are on as columns, with no checkbox where a period
 cannot have a section (Daily Tracked days, Monthly Month table, Yearly Compared with last period).
 Tasks created and Share change are nested under Tasks done and Project table, and an add-on's box
-waits (hidden, disabled) while what it adds to is off. Ticking a box saves the section and the
+waits (hidden, disabled) while what it adds to is off; Share change's box also waits, disabled with
+`Turn on Show share column first`, while Show share column is off. Ticking a box saves the section and the
 next render shows it. Under each section a grey sample comes from the Example rendered by the real
 renderer: `Total: 6.50 h`, `Tracked days: 6 / 7` for a Sunday week, the project table's header and
 first row; after Decimal places 1 and Show share column off, `Total: 6.5 h` and
-`| Project | Hours |` / `| Writing | 2.5 h |`.
+`| Project | Hours |` / `| Writing | 2.5 h |`, while Share change's sample keeps its `Δ share`
+column after a Share column.
 
 ## Note preview card (scenario S)
 
@@ -475,7 +477,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     is written.` into `Today's note: <folder>/<date>.md` and the box loses its orange border;
     delete it again and both warnings come back. Click a period's switch: its boxes and its grid
     column appear (or go). In the grid, tick Tasks done for a period: the Tasks created box below
-    it appears; clear it and the box turns back into a dot. Confirm the grey samples match the
+    it appears; clear it and the box turns back into a dot. Turn Show share column off: Share
+    change's box is disabled with `Turn on Show share column first` on hover, and its sample still
+    shows the `Δ share` column. Confirm the grey samples match the
     Example (`Total: 6.50 h`, project table header and first row) and change with Decimal places
     and Show share column. Narrow the window: the grid scrolls inside its card. Repeat in a light
     and a dark theme. — *automated: rows, in-place updates, columns, boxes, add-ons and samples

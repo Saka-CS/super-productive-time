@@ -2389,6 +2389,10 @@ function createEngine(env) {
     periodRow(period) {
       return periods.periodRow(env, period);
     },
+
+    sectionBlocker(period, section) {
+      return sectionsModule.sectionBlocker(env.settings(), period, section);
+    },
   };
 }
 
@@ -2675,8 +2679,8 @@ class NotePreviewView {
    * The note shown cannot show `section` (own hours without it, such as no
    * focus sessions yesterday): switch to Example, say why, and redraw it (as
    * it was, for a cleared box). Returns whether the redrawn note is shown.
-   * Example itself has nowhere else to go; there the grid cell's glow is the
-   * only feedback (Share change with the share column hidden).
+   * Example itself shows every section that can be ticked, so it has nowhere
+   * else to go.
    */
   async cannotShow(period, section, on) {
     if (this.state.view === 'example' || !this.shown) return false;
@@ -3096,15 +3100,15 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
   }
 
   const boxes = [];
-  const paintAddOns = () => {
+  // A box that would show nothing is disabled, with the engine's hint: an
+  // add-on while what it adds to is off, Share change while the share column
+  // is hidden.
+  const paintBlocked = () => {
     for (const { box, cell, period, section } of boxes) {
-      const parent = SECTION_ADD_ONS[section];
-      if (!parent) continue;
-      // An add-on shows nothing while what it adds to is off.
-      const off = settings.periods[period].sections[parent] !== true;
-      cell.toggleClass('spt-grid-off', off);
-      box.disabled = off;
-      cell.setAttr('title', off ? `Turn on ${SECTION_LABELS[parent]} first` : '');
+      const blocker = engine.sectionBlocker(period, section);
+      cell.toggleClass('spt-grid-off', blocker !== null);
+      box.disabled = blocker !== null;
+      cell.setAttr('title', blocker || '');
     }
   };
 
@@ -3143,7 +3147,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
         const saved = persist(() => {
           settings.periods[period].sections[section] = on;
         });
-        paintAddOns();
+        paintBlocked();
         // The cell answers the click at once; the preview follows in turn.
         glow(cell);
         onSectionChange(period, section, on);
@@ -3152,7 +3156,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSec
       boxes.push({ box, cell, period, section });
     }
   }
-  paintAddOns();
+  paintBlocked();
 
   grid.group.listEl.createDiv({
     cls: 'spt-grid-note',
@@ -5073,6 +5077,21 @@ function sectionDefaults() {
   return Object.fromEntries(SECTIONS.map((section) => [section.key, section.on]));
 }
 
+/**
+ * Why `section` of `period` cannot be ticked under `settings`, as the hint the
+ * settings tab shows on its disabled box, or null when it can: an add-on
+ * while the section it adds to is off, Share change while the share column
+ * is hidden (the column it would add is not drawn).
+ */
+function sectionBlocker(settings, period, section) {
+  const row = SECTIONS.find((candidate) => candidate.key === section);
+  if (!row) return null;
+  const sections = ((settings.periods || {})[period] || {}).sections || {};
+  if (row.addsTo && sections[row.addsTo] !== true) return `Turn on ${SECTION_LABELS[row.addsTo]} first`;
+  if (row.needsShare && settings.showShare === false) return 'Turn on Show share column first';
+  return null;
+}
+
 module.exports = {
   SECTIONS,
   SECTION_KEYS,
@@ -5081,6 +5100,7 @@ module.exports = {
   APPLICABLE_SECTIONS,
   sectionsOfKind,
   sectionDefaults,
+  sectionBlocker,
 };
 });
 

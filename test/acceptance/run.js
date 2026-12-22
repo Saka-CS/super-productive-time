@@ -2870,6 +2870,20 @@ async function scenarioR(runRoot) {
     await openSettings(tab, 'notes');
     assert.equal(gridSample(tab, 'total'), 'Total: 6.5 h');
     assert.equal(gridSample(tab, 'projectTable'), '| Project | Hours |\n| Writing | 2.5 h |');
+    assert.match(gridSample(tab, 'shareChange'), /^\| Project \| Hours \| Share \| Δ share \|/);
+  });
+
+  await check('Share change waits for the share column, with a hint saying so', async () => {
+    await openSettings(tab, 'notes');
+    await setGridBox(tab, 'weekly', 'projectTable', true);
+    const box = gridBox(tab, 'weekly', 'shareChange');
+    assert.equal(settings.showShare, false, 'hidden by the check before');
+    assert.equal(box.disabled, true);
+    assert.equal(box.parent.getAttribute('title'), 'Turn on Show share column first');
+    await openSettings(tab, 'display');
+    await toggleOf(cardSettings(tab.containerEl, 'Numbers')[1]).change(true);
+    await openSettings(tab, 'notes');
+    assert.equal(gridBox(tab, 'weekly', 'shareChange').disabled, false);
   });
 }
 

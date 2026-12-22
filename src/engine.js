@@ -351,6 +351,10 @@ function createEngine(env) {
     periodRow(period) {
       return periods.periodRow(env, period);
     },
+
+    sectionBlocker(period, section) {
+      return sectionsModule.sectionBlocker(env.settings(), period, section);
+    },
   };
 }
 

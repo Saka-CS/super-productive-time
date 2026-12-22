@@ -447,3 +447,19 @@ test('own hours without a year before list no Share change on Last year, while E
   assert.equal(last.sections.includes('shareChange'), false);
   assert.equal(example.sections.includes('shareChange'), true);
 });
+
+test('an add-on cannot be ticked while what it adds to is off, nor Share change while the share column is hidden', async () => {
+  const { engine, settings } = previewEngine();
+  settings.periods.weekly.sections.projectTable = true;
+  settings.periods.weekly.sections.tasksDone = false;
+
+  assert.equal(engine.sectionBlocker('weekly', 'total'), null);
+  assert.equal(engine.sectionBlocker('weekly', 'shareChange'), null);
+  assert.equal(engine.sectionBlocker('weekly', 'tasksCreated'), 'Turn on Tasks done first');
+
+  settings.showShare = false;
+  assert.equal(engine.sectionBlocker('weekly', 'shareChange'), 'Turn on Show share column first');
+
+  settings.periods.weekly.sections.projectTable = false;
+  assert.equal(engine.sectionBlocker('weekly', 'shareChange'), 'Turn on Project table first');
+});

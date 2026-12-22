@@ -75,6 +75,21 @@ function sectionDefaults() {
   return Object.fromEntries(SECTIONS.map((section) => [section.key, section.on]));
 }
 
+/**
+ * Why `section` of `period` cannot be ticked under `settings`, as the hint the
+ * settings tab shows on its disabled box, or null when it can: an add-on
+ * while the section it adds to is off, Share change while the share column
+ * is hidden (the column it would add is not drawn).
+ */
+function sectionBlocker(settings, period, section) {
+  const row = SECTIONS.find((candidate) => candidate.key === section);
+  if (!row) return null;
+  const sections = ((settings.periods || {})[period] || {}).sections || {};
+  if (row.addsTo && sections[row.addsTo] !== true) return `Turn on ${SECTION_LABELS[row.addsTo]} first`;
+  if (row.needsShare && settings.showShare === false) return 'Turn on Show share column first';
+  return null;
+}
+
 module.exports = {
   SECTIONS,
   SECTION_KEYS,
@@ -83,4 +98,5 @@ module.exports = {
   APPLICABLE_SECTIONS,
   sectionsOfKind,
   sectionDefaults,
+  sectionBlocker,
 };
