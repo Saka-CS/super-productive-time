@@ -17,11 +17,11 @@ function previewEngine({ settings = createDefaultSettings(), ...options } = {}) 
   return { engine: createEngine(env), settings };
 }
 
-test('the Example daily note is 18 June 2025, named by the daily format inside its folder', () => {
+test('the Example daily note is 18 June 2025, named by the daily format inside its folder', async () => {
   const { engine, settings } = previewEngine();
   settings.periods.daily.folder = 'Journal/Daily';
 
-  const preview = engine.notePreview('daily', 'example');
+  const preview = await engine.notePreview('daily', 'example');
 
   assert.equal(preview.view, 'example');
   assert.equal(preview.available, true);
@@ -43,16 +43,16 @@ const EXAMPLE_DAILY = [
   '| Admin | 0.75 h | 12% |',
 ].join('\n');
 
-test('a fresh install previews the Example daily note with its total and project table', () => {
+test('a fresh install previews the Example daily note with its total and project table', async () => {
   const { engine } = previewEngine();
 
-  const preview = engine.notePreview('daily', 'example');
+  const preview = await engine.notePreview('daily', 'example');
 
   assert.equal(preview.markdown, EXAMPLE_DAILY);
   assert.deepEqual(preview.sections, ['total', 'projectTable']);
 });
 
-test('Example ignores the hours snapshot and today', () => {
+test('Example ignores the hours snapshot and today', async () => {
   const ownHours = JSON.stringify({
     generatedAt: '2026-12-20T08:00:00+03:00',
     sourceBackup: 'b.json',
@@ -60,10 +60,10 @@ test('Example ignores the hours snapshot and today', () => {
   });
   const { engine } = previewEngine({ snapshot: ownHours, now: '2031-03-02T09:00:00+03:00' });
 
-  assert.equal(engine.notePreview('daily', 'example').markdown, EXAMPLE_DAILY);
+  assert.equal((await engine.notePreview('daily', 'example')).markdown, EXAMPLE_DAILY);
 });
 
-test('the Example note follows the sections, decimals and share column in the settings', () => {
+test('the Example note follows the sections, decimals and share column in the settings', async () => {
   const { engine, settings } = previewEngine();
   settings.decimals = 0;
   settings.showShare = false;
@@ -74,7 +74,7 @@ test('the Example note follows the sections, decimals and share column in the se
     weekTable: true,
   });
 
-  const preview = engine.notePreview('monthly', 'example');
+  const preview = await engine.notePreview('monthly', 'example');
 
   assert.equal(
     preview.markdown,
@@ -96,7 +96,7 @@ test('the Example note follows the sections, decimals and share column in the se
   assert.deepEqual(preview.sections, ['total', 'trackedDays', 'change', 'weekTable']);
 });
 
-test('the section list names only what the Example note shows, add-ons included', () => {
+test('the section list names only what the Example note shows, add-ons included', async () => {
   const { engine, settings } = previewEngine();
   Object.assign(settings.periods.weekly.sections, {
     total: false,
@@ -109,41 +109,41 @@ test('the section list names only what the Example note shows, add-ons included'
   // Tasks created rides on Tasks done (ADR-0008): alone it shows nothing.
   Object.assign(settings.periods.daily.sections, { tasksCreated: true, projectTable: false });
 
-  assert.deepEqual(engine.notePreview('weekly', 'example').sections, [
+  assert.deepEqual((await engine.notePreview('weekly', 'example')).sections, [
     'tasksDone',
     'tasksCreated',
     'projectTable',
     'shareChange',
   ]);
-  assert.deepEqual(engine.notePreview('daily', 'example').sections, ['total']);
+  assert.deepEqual((await engine.notePreview('daily', 'example')).sections, ['total']);
 });
 
-test('with nothing turned on the Example note has an empty block and no sections', () => {
+test('with nothing turned on the Example note has an empty block and no sections', async () => {
   const { engine, settings } = previewEngine();
   settings.heading = '';
   for (const name of Object.keys(settings.periods.yearly.sections)) {
     settings.periods.yearly.sections[name] = false;
   }
 
-  const preview = engine.notePreview('yearly', 'example');
+  const preview = await engine.notePreview('yearly', 'example');
 
   assert.equal(preview.markdown, '');
   assert.deepEqual(preview.sections, []);
   assert.equal(preview.title, '2025');
 });
 
-test('the Example quarter is the second quarter of 2025', () => {
+test('the Example quarter is the second quarter of 2025', async () => {
   const { engine, settings } = previewEngine();
   settings.periods.quarterly.folder = '/Periodic/Quarterly/';
 
-  const preview = engine.notePreview('quarterly', 'example');
+  const preview = await engine.notePreview('quarterly', 'example');
 
   assert.equal(preview.title, '2025-Q2');
   assert.equal(preview.path, 'Periodic/Quarterly/2025-Q2.md');
   assert.match(preview.markdown, /\*\*Total: 444\.00 h\*\*/);
 });
 
-test('each section samples what it adds in the first shown period that can have it', () => {
+test('each section samples what it adds in the first shown period that can have it', async () => {
   const { engine } = previewEngine();
 
   const samples = engine.sectionSamples(['daily', 'monthly']);
@@ -172,7 +172,7 @@ test('each section samples what it adds in the first shown period that can have 
   });
 });
 
-test('samples follow the decimals and share column, whatever sections are on', () => {
+test('samples follow the decimals and share column, whatever sections are on', async () => {
   const { engine, settings } = previewEngine();
   settings.decimals = 1;
   settings.showShare = false;
@@ -186,4 +186,147 @@ test('samples follow the decimals and share column, whatever sections are on', (
   assert.equal(samples.average.text, 'Average: 5.7 h');
   assert.equal(samples.weekendShare.text, 'Weekend: 4.3 h (11%)');
   assert.equal(samples.projectTable.text, '| Project | Hours |\n| Writing | 16.5 h |');
+});
+
+// Last and So far: the person's own hours, read from the hours snapshot. The
+// suite's clock is Sunday 20 December 2026, 10:00 (+03:00).
+
+const HOUR = 3600000;
+
+function ownHours(days, activity = {}) {
+  return JSON.stringify({ generatedAt: '2026-12-20T08:00:00+03:00', sourceBackup: 'b.json', days, activity });
+}
+
+test('Last on a daily note is yesterday, built from the hours snapshot', async () => {
+  const { engine, settings } = previewEngine({
+    snapshot: ownHours({ '2026-12-19': { Thesis: 3 * HOUR, Admin: HOUR }, '2026-12-20': { Thesis: 9 * HOUR } }),
+  });
+  settings.periods.daily.folder = 'Daily';
+
+  const preview = await engine.notePreview('daily', 'last');
+
+  assert.equal(preview.available, true);
+  assert.equal(preview.label, 'Yesterday');
+  assert.equal(preview.title, '2026-12-19');
+  assert.equal(preview.path, 'Daily/2026-12-19.md');
+  assert.equal(
+    preview.markdown,
+    [
+      '## Tracked hours',
+      '',
+      '**Total: 4.00 h**',
+      '',
+      '| Project | Hours | Share |',
+      '| :--- | ---: | ---: |',
+      '| Thesis | 3.00 h | 75% |',
+      '| Admin | 1.00 h | 25% |',
+    ].join('\n'),
+  );
+  assert.deepEqual(preview.sections, ['total', 'projectTable']);
+});
+
+test('without an hours snapshot only Example is available, on every period', async () => {
+  const { engine } = previewEngine();
+
+  for (const period of ['daily', 'weekly', 'monthly', 'quarterly', 'yearly']) {
+    assert.equal((await engine.notePreview(period, 'example')).available, true);
+    for (const view of ['last', 'soFar']) {
+      const preview = await engine.notePreview(period, view);
+      assert.equal(preview.available, false, `${period} ${view}`);
+      assert.equal(preview.markdown, '');
+      assert.deepEqual(preview.sections, []);
+    }
+  }
+});
+
+test('an unreadable hours snapshot leaves Last and So far unavailable', async () => {
+  const { engine } = previewEngine({ snapshot: '{ not json' });
+
+  assert.equal((await engine.notePreview('weekly', 'last')).available, false);
+  assert.equal((await engine.notePreview('weekly', 'soFar')).available, false);
+});
+
+test('each view is labelled for its period', async () => {
+  const { engine } = previewEngine({ snapshot: ownHours({}) });
+  const labels = {};
+  for (const period of ['daily', 'weekly', 'monthly', 'quarterly', 'yearly']) {
+    labels[period] = [];
+    for (const view of ['example', 'last', 'soFar']) labels[period].push((await engine.notePreview(period, view)).label);
+  }
+
+  assert.deepEqual(labels, {
+    daily: ['Example', 'Yesterday', 'Today'],
+    weekly: ['Example', 'Last week', 'This week so far'],
+    monthly: ['Example', 'Last month', 'This month so far'],
+    quarterly: ['Example', 'Last quarter', 'This quarter so far'],
+    yearly: ['Example', 'Last year', 'This year so far'],
+  });
+});
+
+test('So far on a weekly note is the week holding today, counted up to today', async () => {
+  const { engine, settings } = previewEngine({
+    snapshot: ownHours({
+      '2026-12-13': { Thesis: 8 * HOUR },
+      '2026-12-14': { Thesis: 2 * HOUR },
+      '2026-12-16': { Thesis: 4 * HOUR },
+      '2026-12-20': { Admin: 2 * HOUR },
+      '2026-12-21': { Thesis: 5 * HOUR },
+    }),
+  });
+  settings.weekStart = 1;
+  settings.periods.weekly.folder = 'Weekly';
+  Object.assign(settings.periods.weekly.sections, { trackedDays: true, average: false, projectTable: false });
+
+  const preview = await engine.notePreview('weekly', 'soFar');
+
+  assert.equal(preview.label, 'This week so far');
+  assert.equal(preview.title, '2026-W51');
+  assert.equal(preview.path, 'Weekly/2026-W51.md');
+  assert.equal(preview.markdown, ['## Tracked hours', '', '**Total: 8.00 h** - **Tracked days: 3 / 7**'].join('\n'));
+  assert.deepEqual(preview.sections, ['total', 'trackedDays']);
+});
+
+test('Last on a weekly note is the week before, whatever day the week starts on', async () => {
+  const days = { '2026-12-13': { Thesis: 8 * HOUR }, '2026-12-07': { Thesis: HOUR } };
+  const { engine, settings } = previewEngine({ snapshot: ownHours(days) });
+  Object.assign(settings.periods.weekly.sections, { average: false, projectTable: false });
+
+  settings.weekStart = 1;
+  const monday = await engine.notePreview('weekly', 'last');
+  settings.weekStart = 0;
+  const sunday = await engine.notePreview('weekly', 'last');
+
+  // Monday start: last week is 7–13 Dec; Sunday start: 13–19 Dec.
+  assert.match(monday.markdown, /\*\*Total: 9\.00 h\*\*/);
+  assert.match(sunday.markdown, /\*\*Total: 8\.00 h\*\*/);
+});
+
+test('Last on a yearly note is last year, and So far is this year', async () => {
+  const { engine } = previewEngine({
+    snapshot: ownHours({ '2025-03-01': { Thesis: 10 * HOUR }, '2026-02-01': { Thesis: 6 * HOUR } }),
+  });
+
+  const last = await engine.notePreview('yearly', 'last');
+  const soFar = await engine.notePreview('yearly', 'soFar');
+
+  assert.equal(last.title, '2025');
+  assert.match(last.markdown, /\*\*Total: 10\.00 h\*\*/);
+  assert.equal(soFar.title, '2026');
+  assert.match(soFar.markdown, /\*\*Total: 6\.00 h\*\*/);
+});
+
+test('the section list of own hours names only what shows: no focus line without focus sessions', async () => {
+  const { engine, settings } = previewEngine({
+    snapshot: ownHours(
+      { '2026-12-19': { Thesis: 3 * HOUR } },
+      { '2026-12-19': { focusSessions: 0, tasksDone: 2, tasksCreated: 1 } },
+    ),
+  });
+  Object.assign(settings.periods.daily.sections, { focusSessions: true, tasksDone: true, tasksCreated: true });
+
+  const preview = await engine.notePreview('daily', 'last');
+
+  assert.deepEqual(preview.sections, ['total', 'tasksDone', 'tasksCreated', 'projectTable']);
+  assert.doesNotMatch(preview.markdown, /Focus/);
+  assert.match(preview.markdown, /Tasks done: 2 \(1 created\)/);
 });

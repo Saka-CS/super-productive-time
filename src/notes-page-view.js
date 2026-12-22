@@ -38,10 +38,14 @@ const PERIOD_SHORT = {
  * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
+ * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
+ *   told when a grid box is ticked or cleared
+ * @returns {{showColumn: (period: string) => void}} tints the grid column of
+ *   the period the note preview shows
  */
 function drawNotesPage(body, options) {
   drawPeriodRows(body, options);
-  drawSectionsGrid(body, options);
+  return drawSectionsGrid(body, options);
 }
 
 function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw }) {
@@ -118,9 +122,15 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
   }
 }
 
-function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist }) {
+function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist, onSectionChange = () => {} }) {
   const columns = PERIODS.filter((period) => settings.periods[period].enabled === true);
-  if (columns.length === 0) return;
+  const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
+  const showColumn = (shown) => {
+    for (const [period, cells] of Object.entries(columnCells)) {
+      for (const cell of cells) cell.toggleClass('is-shown', period === shown);
+    }
+  };
+  if (columns.length === 0) return { showColumn };
 
   const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
   const sections = Object.keys(sectionLabels).filter((section) =>
@@ -136,7 +146,9 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 
   const head = table.createEl('thead').createEl('tr');
   head.createEl('th', { text: 'Section', attr: { scope: 'col' } });
-  for (const period of columns) head.createEl('th', { text: PERIOD_SHORT[period], attr: { scope: 'col' } });
+  for (const period of columns) {
+    columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT[period], attr: { scope: 'col' } }));
+  }
 
   const boxes = [];
   const paintAddOns = () => {
@@ -162,6 +174,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 
     for (const period of columns) {
       const cell = row.createEl('td');
+      columnCells[period].push(cell);
       if (!applicable[period].includes(section)) {
         // No checkbox where the period cannot have the section.
         cell.createSpan({ cls: 'spt-grid-none', text: '\u00b7', attr: { 'aria-hidden': 'true' } });
@@ -179,10 +192,14 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       box.checked = settings.periods[period].sections[section] === true;
       // Only `change`: a click also fires `input`, and one tick is one change.
       box.addEventListener('change', () => {
+        const on = box.checked === true;
+        // persist applies the change at once, so the preview can draw it
+        // while the save is still under way.
         const saved = persist(() => {
-          settings.periods[period].sections[section] = box.checked === true;
+          settings.periods[period].sections[section] = on;
         });
         paintAddOns();
+        onSectionChange(period, section, on);
         return saved;
       });
       boxes.push({ box, cell, period, section });
@@ -194,8 +211,10 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
     cls: 'spt-grid-note',
     text: 'A dot means that kind of note cannot have the section.',
   });
+  return { showColumn };
 }
 
 module.exports = {
+  PERIOD_SHORT,
   drawNotesPage,
 };
