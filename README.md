@@ -56,10 +56,13 @@ note, refresh one, or run a backfill.
 1. Open **Settings → Super Productive Time → Notes**. A fresh install has the
    standard filename formats filled in (`YYYY-MM-DD`, `gggg-[W]ww`, `YYYY-MM`,
    `YYYY-[Q]Q`, `YYYY`), every folder empty, and only daily and weekly switched on, so
-   nothing is written until you choose where notes live. For each period you use:
-   - switch **Tracked hours block** on,
-   - set **Folder** to the folder that period's notes live in,
-   - check **Filename format**, the moment.js format of the note titles.
+   nothing is written until you choose where notes live. Under **Where notes live**, for
+   each period you use:
+   - switch its row on (the folder and format boxes appear),
+   - type the folder that period's notes live in into the first box,
+   - check the filename format in the second box, the moment.js format of the note titles.
+
+   The row's line then names today's note, or warns while the folder is missing.
 
    A change takes effect on the next operation, with no reload.
 2. On the **General** page, under **Weeks**, set **First day of the week** (Monday by default). Weekly note
@@ -174,9 +177,16 @@ The settings tab has three pages, picked with the tabs at its top: **General**,
 
 ### Notes
 
-For each of the five periods there is a **Tracked hours block** master switch, a
-**Folder** and a **Filename format** (see [First-run configuration](#first-run-configuration)),
-and the section toggles that period's shape can carry:
+**Where notes live** has one row per period: its switch and, while it is on, a folder
+box and a filename format box (see [First-run configuration](#first-run-configuration)).
+The row's line says `Off`, asks for a folder, or names today's note.
+
+**What each note shows** is a grid with the sections as rows and the periods that are
+on as columns. A dot means that kind of note cannot carry the section. **Tasks created**
+sits under **Tasks done** and **Share change** under **Project table**: each only adds to
+the section above it, so its box appears once that section is on. Under each section a
+grey sample shows what it adds to a note, rendered from a made-up example period with
+your decimals and share column. The sections and their defaults:
 
 | Period | Total | Tracked days | Average | Weekend | Focus | Tasks done | Tasks created | Compared with last period | Project table | Share change | Week table | Month table | Weekday table |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -239,6 +239,7 @@ const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
 const weekendModule = require('./weekend.js');
+const previewModule = require('./preview.js');
 const { DAY_NAMES } = require('./weekdays.js');
 
 /**
@@ -324,6 +325,18 @@ function createEngine(env) {
     weekendStrip() {
       return weekendModule.weekendStrip(env);
     },
+
+    notePreview(period, view) {
+      return previewModule.notePreview(env, period, view);
+    },
+
+    sectionSamples(periods) {
+      return previewModule.sectionSamples(env, periods);
+    },
+
+    periodRow(period) {
+      return periods.periodRow(env, period);
+    },
   };
 }
 
@@ -333,7 +346,9 @@ module.exports = {
   defaultSelection: backfillModule.defaultSelection,
   PERIODS: settingsModule.PERIODS,
   PERIOD_LABELS: settingsModule.PERIOD_LABELS,
+  DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
   APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
+  SECTION_ADD_ONS: renderModule.SECTION_ADD_ONS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,

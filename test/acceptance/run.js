@@ -374,16 +374,73 @@ async function setup({
 async function configurePeriods(plugin, periods) {
   const tab = await openSettings(plugin.settingTabs[0], 'notes');
   for (const [period, config] of Object.entries(periods)) {
-    const settings = cardSettings(tab.containerEl, PERIOD_HEADINGS[period]);
-    const control = (name, kind) => {
-      const setting = settings.find((candidate) => candidate.name === name);
-      assert.ok(setting, `the ${period} card has a "${name}" setting`);
-      return setting.components.find((component) => component.kind === kind);
-    };
-    await control('Tracked hours block', 'toggle').change(config.enabled);
-    await control('Folder', 'text').change(config.folder);
-    await control('Filename format', 'text').change(config.format);
+    // The folder and format boxes exist only while the period is on, so a
+    // person turns it on, fills them in, and turns it off again if needed.
+    if (!toggleOf(periodRow(tab, period)).value) await toggleOf(periodRow(tab, period)).change(true);
+    const [folder, format] = textsOf(periodRow(tab, period));
+    await folder.change(config.folder);
+    await format.change(config.format);
+    if (!config.enabled) await toggleOf(periodRow(tab, period)).change(false);
   }
+}
+
+/** A period's native row in the Notes page's "Where notes live" card. */
+function periodRow(tab, period) {
+  const row = cardSettings(tab.containerEl, 'Where notes live').find(
+    (setting) => setting.name === PERIOD_HEADINGS[period],
+  );
+  assert.ok(row, `the Notes page has a ${period} row`);
+  return row;
+}
+
+/** A row's text boxes, in order. */
+function textsOf(setting) {
+  return setting.components.filter((component) => component.kind === 'text');
+}
+
+/** The sections grid's table, or undefined when no period is on. */
+function sectionsGrid(tab) {
+  return tab.containerEl.findAll((el) => el.hasClass('spt-grid'))[0];
+}
+
+/** The grid's column headings after "Section". */
+function gridColumns(tab) {
+  const grid = sectionsGrid(tab);
+  if (!grid) return [];
+  return grid.findAll((el) => el.tagName === 'th' && el.getAttribute('scope') === 'col').slice(1).map((el) => el.text);
+}
+
+/** The grid checkbox for `section` in `period`'s column, if there is one. */
+function gridBox(tab, period, section) {
+  const grid = sectionsGrid(tab);
+  if (!grid) return undefined;
+  return grid.findAll(
+    (el) =>
+      el.tagName === 'input' &&
+      el.getAttribute('data-spt-period') === period &&
+      el.getAttribute('data-spt-section') === section,
+  )[0];
+}
+
+/** Ticks or clears a grid checkbox the way a click does: the box changes, then `change` fires. */
+async function setGridBox(tab, period, section, checked) {
+  const box = gridBox(tab, period, section);
+  assert.ok(box, `the grid has a ${section} box for ${period}`);
+  box.checked = checked;
+  await box.dispatch('change');
+  await sleep(10);
+}
+
+/** The grey sample under `section` in the grid. */
+function gridSample(tab, section) {
+  const grid = sectionsGrid(tab);
+  const row = grid.findAll((el) => el.tagName === 'tr').find((tr) =>
+    tr.findAll((el) => el.tagName === 'input').some((box) => box.getAttribute('data-spt-section') === section) ||
+    false,
+  );
+  assert.ok(row, `the grid has a ${section} row`);
+  const [sample] = row.findAll((el) => el.hasClass('spt-grid-sample'));
+  return sample ? sample.text : null;
 }
 
 /**
@@ -492,7 +549,7 @@ async function scenarioA(runRoot) {
       `Snapshot: ${SNAPSHOT_PATH}`,
       'Heading text',
       'Insertion point',
-      'Folder',
+      'Where notes live',
       'Daily notes',
     ]) {
       assert.ok(text.includes(expectedText), `settings tab should show "${expectedText}"`);
@@ -2575,14 +2632,19 @@ async function scenarioQ(runRoot) {
     assert.ok(!names().includes('Heading text') && !names().includes('Folder'), 'other pages stay hidden');
   });
 
-  await check('Notes holds each period\'s switch, folder, format and sections in its own card', async () => {
+  await check('Notes holds a row per period, then the sections grid of the periods that are on', async () => {
     await openSettings(tab, 'notes');
     assert.equal(currentPage(tab), 'notes');
-    for (const heading of Object.values(PERIOD_HEADINGS)) {
-      const card = cardSettings(tab.containerEl, heading).map((setting) => setting.name);
-      assert.deepEqual(card.slice(0, 3), ['Tracked hours block', 'Folder', 'Filename format'], heading);
-      assert.ok(card.includes('Total'), `${heading} offers its sections`);
+    assert.deepEqual(
+      cardSettings(tab.containerEl, 'Where notes live').map((setting) => setting.name),
+      Object.values(PERIOD_HEADINGS),
+    );
+    const on = PERIODS.filter((period) => ctx.plugin.settings.periods[period].enabled);
+    for (const period of PERIODS) {
+      const kinds = periodRow(tab, period).components.map((component) => component.kind);
+      assert.deepEqual(kinds, on.includes(period) ? ['text', 'text', 'toggle'] : ['toggle'], period);
     }
+    assert.deepEqual(gridColumns(tab), on.map((period) => period[0].toUpperCase() + period.slice(1)));
     assert.ok(!names().includes('Backups directory') && !names().includes('Heading text'));
   });
 
@@ -2649,10 +2711,7 @@ async function scenarioQ(runRoot) {
       'Decimal places',
       'Show share column',
       'Show zero-value rows',
-      'Tracked hours block',
-      'Folder',
-      'Filename format',
-      'Project table',
+      ...Object.values(PERIOD_HEADINGS),
     ]) {
       assert.ok(reachable.includes(name), `"${name}" is reachable`);
     }
@@ -2665,6 +2724,125 @@ async function scenarioQ(runRoot) {
     await level.change('3');
     assert.equal(ctx.plugin.settings.headingLevel, 3);
     assert.equal(currentPage(tab), 'display', 'changing a setting keeps the page');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Scenario R — the Notes page: period rows and sections grid (#70)
+// ---------------------------------------------------------------------------
+
+async function scenarioR(runRoot) {
+  group('Scenario R — the Notes page: period rows and the sections grid');
+
+  const ctx = await setup({ runRoot, label: 'r-notes-page' });
+  const tab = ctx.plugin.settingTabs[0];
+  const settings = ctx.plugin.settings;
+
+  await check("each row that is set up names today's note", async () => {
+    await openSettings(tab, 'notes');
+    assert.equal(periodRow(tab, 'daily').desc, `Today's note: ${FOLDER.daily}/2026-12-14.md`);
+    assert.equal(periodRow(tab, 'yearly').desc, `Today's note: ${FOLDER.yearly}/2026.md`);
+  });
+
+  await check('typing in a folder box updates that row, its warning and setup health in place', async () => {
+    await openSettings(tab, 'notes');
+    const row = periodRow(tab, 'daily');
+    const [folder, format] = textsOf(row);
+    folder.inputEl.focus();
+
+    await folder.change('');
+    assert.equal(periodRow(tab, 'daily'), row, 'the page is not redrawn');
+    assert.equal(row.desc, 'Set a folder, or no note is written.');
+    assert.ok(row.descEl.hasClass('spt-text-warn') && folder.inputEl.hasClass('spt-input-warn'));
+    assert.equal(El.activeElement, folder.inputEl, 'focus stays in the box');
+
+    await format.change('YYYY/MM/DD');
+    await folder.change(`${FOLDER.daily}/`);
+    assert.equal(periodRow(tab, 'daily'), row);
+    assert.equal(row.desc, `Today's note: ${FOLDER.daily}/2026/12/14.md`);
+    assert.ok(!row.descEl.hasClass('spt-text-warn') && !folder.inputEl.hasClass('spt-input-warn'));
+
+    await folder.change('');
+    const status = await panelText(tab);
+    assert.ok(
+      status.some((line) => line.startsWith('Daily: not set up')),
+      'setup health reflects the cleared folder',
+    );
+    await openSettings(tab, 'notes');
+    await textsOf(periodRow(tab, 'daily'))[0].change(FOLDER.daily);
+    await textsOf(periodRow(tab, 'daily'))[1].change('YYYY-MM-DD');
+  });
+
+  await check('turning a period off removes its boxes and its grid column; turning it on adds them back', async () => {
+    await openSettings(tab, 'notes');
+    assert.deepEqual(gridColumns(tab), ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    await toggleOf(periodRow(tab, 'monthly')).change(false);
+    assert.equal(settings.periods.monthly.enabled, false);
+    assert.deepEqual(gridColumns(tab), ['Daily', 'Weekly', 'Quarterly', 'Yearly']);
+    assert.deepEqual(periodRow(tab, 'monthly').components.map((component) => component.kind), ['toggle']);
+    assert.equal(periodRow(tab, 'monthly').desc, 'Off');
+    assert.equal(gridBox(tab, 'monthly', 'total'), undefined);
+
+    await toggleOf(periodRow(tab, 'monthly')).change(true);
+    assert.deepEqual(gridColumns(tab), ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    assert.equal(textsOf(periodRow(tab, 'monthly'))[0].value, FOLDER.monthly, 'the folder is kept');
+  });
+
+  await check('with every period off there is no grid', async () => {
+    const before = PERIODS.filter((period) => settings.periods[period].enabled);
+    await openSettings(tab, 'notes');
+    for (const period of before) await toggleOf(periodRow(tab, period)).change(false);
+    assert.equal(sectionsGrid(tab), undefined);
+    for (const period of before) await toggleOf(periodRow(tab, period)).change(true);
+    assert.ok(sectionsGrid(tab));
+  });
+
+  await check('the grid offers a box only where the period can have the section, add-ons nested', async () => {
+    await openSettings(tab, 'notes');
+    assert.equal(gridBox(tab, 'daily', 'trackedDays'), undefined);
+    assert.equal(gridBox(tab, 'monthly', 'monthTable'), undefined);
+    assert.equal(gridBox(tab, 'yearly', 'change'), undefined);
+    assert.ok(gridBox(tab, 'quarterly', 'monthTable'));
+    const addOns = sectionsGrid(tab)
+      .findAll((el) => el.tagName === 'tr' && el.hasClass('spt-grid-add-on'))
+      .map((tr) => tr.findAll((el) => el.hasClass('spt-grid-name'))[0].text);
+    assert.deepEqual(addOns, ['Tasks created', 'Share change']);
+  });
+
+  await check('ticking a grid box saves the section and the next render shows it', async () => {
+    await openSettings(tab, 'notes');
+    await setGridBox(tab, 'weekly', 'trackedDays', true);
+    assert.equal(settings.periods.weekly.sections.trackedDays, true);
+    const vaultPath = ctx.periodPath('weekly');
+    await createPeriodNote(ctx, 'weekly');
+    await refreshActiveNote(ctx, vaultPath);
+    assert.match(ctx.read(vaultPath), /\*\*Tracked days: \d+ \/ \d+\*\*/);
+    await setGridBox(tab, 'weekly', 'trackedDays', false);
+    assert.equal(settings.periods.weekly.sections.trackedDays, false);
+  });
+
+  await check('an add-on box waits for what it adds to', async () => {
+    await openSettings(tab, 'notes');
+    await setGridBox(tab, 'weekly', 'tasksDone', false);
+    const box = gridBox(tab, 'weekly', 'tasksCreated');
+    assert.equal(box.disabled, true);
+    assert.ok(box.parent.hasClass('spt-grid-off'));
+    await setGridBox(tab, 'weekly', 'tasksDone', true);
+    assert.equal(box.disabled, false, 'updated in place');
+  });
+
+  await check('the sample lines come from the Example and follow decimals and the share column', async () => {
+    await openSettings(tab, 'notes');
+    assert.equal(gridSample(tab, 'total'), 'Total: 6.50 h');
+    assert.equal(gridSample(tab, 'trackedDays'), 'Tracked days: 6 / 7', 'a Sunday-to-Saturday week');
+    assert.equal(gridSample(tab, 'projectTable'), '| Project | Hours | Share |\n| Writing | 2.50 h | 38% |');
+
+    await openSettings(tab, 'display');
+    await cardSettings(tab.containerEl, 'Numbers')[0].components[0].change('1');
+    await toggleOf(cardSettings(tab.containerEl, 'Numbers')[1]).change(false);
+    await openSettings(tab, 'notes');
+    assert.equal(gridSample(tab, 'total'), 'Total: 6.5 h');
+    assert.equal(gridSample(tab, 'projectTable'), '| Project | Hours |\n| Writing | 2.5 h |');
   });
 }
 
@@ -2824,8 +3002,7 @@ async function scenarioP(runRoot) {
 
   await check('weekend share follows the strip on the next render', async () => {
     const tab = await openSettings(ctx.plugin.settingTabs[0], 'notes');
-    const toggle = cardSettings(tab.containerEl, PERIOD_HEADINGS.weekly).find((setting) => setting.name === 'Weekend');
-    await toggleOf(toggle).change(true);
+    await setGridBox(tab, 'weekly', 'weekendShare', true);
 
     // Mon 14 Dec 3.5 h, Tue 15 Dec 3 h, Sun 20 Dec 1 h: 7.5 h in W51.
     assert.equal(await weekendLine(), '**Weekend: 1.00 h (13%)**');
@@ -2884,6 +3061,7 @@ async function main() {
     await scenarioO(runRoot);
     await scenarioP(runRoot);
     await scenarioQ(runRoot);
+    await scenarioR(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
