@@ -125,6 +125,8 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
 /**
  * A native setting group (a card) under `el`. `add` builds one setting row in
  * it and marks the row so a redraw can put focus back on the same control.
+ * Rows are marked by their place; one that is not always there takes its own
+ * `focusKey`, so it never shifts the marks of the others.
  */
 function card(SettingGroup, el, heading, key = heading) {
   const group = new SettingGroup(el);
@@ -132,11 +134,11 @@ function card(SettingGroup, el, heading, key = heading) {
   let rows = 0;
   return {
     group,
-    add(configure) {
-      const row = (rows += 1);
+    add(configure, focusKey) {
+      const mark = focusKey || `${key}:${(rows += 1)}`;
       group.addSetting((setting) => {
         configure(setting);
-        setting.settingEl.setAttribute('data-spt-focus', `${key}:${row}`);
+        setting.settingEl.setAttribute('data-spt-focus', mark);
       });
       return this;
     },

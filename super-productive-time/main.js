@@ -2105,6 +2105,12 @@ __define("engine.js", function (module, exports, __require) {
  *   into a filesystem capability at all. Optional for older environments: when
  *   absent, `backups()` remains the signal.
  *
+ * @property {(id: string) => Promise<string|null>} [readImportSource]
+ *   The text of an import source's saved settings, by source id
+ *   ('daily-notes'), or null when nothing is saved. Read-only: only the adapter
+ *   knows where those files live, and they are never written. Only the import
+ *   operations call it. Optional: when absent no source is offered.
+ *
  * @property {() => object} settings
  *   The plugin's own settings (see settings.js), including each period's
  *   `{ enabled, folder, format }`. Read live on every operation; only
@@ -2189,6 +2195,14 @@ __define("engine.js", function (module, exports, __require) {
  * `sectionBlocker(period, section)`
  *                        why that grid box cannot be ticked now, as its hint,
  *                        or null when it can.
+ * `importSources()`      the import sources offered now, as {id, label}
+ *                        (src/import.js): those whose saved settings can be
+ *                        read and hold something to import.
+ * `importPlan(id)`       reads that source afresh: {title, changes ({label,
+ *                        from, to}), notes, message, offer}. `message` is set
+ *                        when there is nothing to change. Never writes.
+ * `applyImport(plan)`    copies what the plan showed into the settings object;
+ *                        the caller saves.
  * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
@@ -2286,6 +2300,7 @@ const refreshModule = __require('./refresh.js');
 const weekendModule = __require('./weekend.js');
 const { setupHealth } = __require('./setup-health.js');
 const previewModule = __require('./preview.js');
+const importModule = __require('./import.js');
 const { DAY_NAMES } = __require('./weekdays.js');
 
 function createEngine(env) {
@@ -2368,6 +2383,18 @@ function createEngine(env) {
 
     sectionBlocker(period, section) {
       return sectionsModule.sectionBlocker(env.settings(), period, section);
+    },
+
+    importSources() {
+      return importModule.importSources(env);
+    },
+
+    importPlan(id) {
+      return importModule.importPlan(env, id);
+    },
+
+    applyImport(plan) {
+      importModule.applyImport(env, plan);
     },
   };
 }
@@ -2491,6 +2518,134 @@ module.exports = {
   EXAMPLE_REFERENCE_DATES,
   EXAMPLE_NOW,
   exampleSnapshot,
+};
+});
+
+__define("import.js", function (module, exports, __require) {
+'use strict';
+
+// Import (#48): copying period settings from an import source once.
+//
+// A source's saved settings reach this module as text, through the
+// environment's `readImportSource`; where the file lives is the adapter's
+// business. Nothing is read outside these operations, and nothing is written
+// to a source.
+
+const { PERIODS, PERIOD_SHORT_LABELS, DEFAULT_FORMATS } = __require('./settings.js');
+const { normalizeFolder } = __require('./periods.js');
+
+const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * Daily notes (core) saves `folder`, `format` and `template`, only once one of
+ * them has been changed. It has no switch: a saved folder or format means on.
+ */
+function parseDailyNotes(saved) {
+  const { folder, format } = saved;
+  if (typeof folder !== 'string' && typeof format !== 'string') return null;
+  return {
+    periods: {
+      daily: {
+        folder: normalizeFolder(textOf(folder)),
+        format: textOf(format) || DEFAULT_FORMATS.daily,
+      },
+    },
+  };
+}
+
+/**
+ * Every import source, in the order their buttons show. `parse` turns the
+ * saved object into what there is to import, or null when there is nothing:
+ * `periods` holds only the periods that are on in the source, each with its
+ * folder ('' for the vault root) and its filename format, defaults filled in.
+ */
+const SOURCES = [{ id: 'daily-notes', label: 'Daily notes', parse: parseDailyNotes }];
+
+/** What `source` has to import now, or null when it is not to be offered. */
+async function readSource(env, source) {
+  if (typeof env.readImportSource !== 'function') return null;
+  try {
+    const text = await env.readImportSource(source.id);
+    if (typeof text !== 'string') return null;
+    const saved = JSON.parse(text.replace(/^\ufeff/, ''));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null;
+    return source.parse(saved);
+  } catch {
+    // Unreadable or broken: not a source.
+    return null;
+  }
+}
+
+/** The sources offered now, as {id, label}. */
+async function importSources(env) {
+  const found = await Promise.all(SOURCES.map((source) => readSource(env, source)));
+  return SOURCES.filter((_source, index) => found[index]).map(({ id, label }) => ({ id, label }));
+}
+
+/** The settings values an offer would set, against the current `settings`. */
+function changesOf(offer, settings) {
+  const changes = [];
+  const add = (label, from, to) => {
+    if (from !== to) changes.push({ label, from, to });
+  };
+  for (const period of PERIODS) {
+    const source = offer.periods[period];
+    if (!source) continue;
+    const current = settings.periods[period];
+    const name = PERIOD_SHORT_LABELS[period];
+    add(name, current.enabled ? 'On' : 'Off', 'On');
+    if (source.folder) {
+      add(`${name} folder`, normalizeFolder(current.folder) || 'no folder', source.folder);
+    }
+    add(`${name} filename format`, current.format || 'no format', source.format);
+  }
+  return changes;
+}
+
+/** What an offer leaves out, said in words. */
+function notesOf(offer, label) {
+  return PERIODS.filter((period) => offer.periods[period] && !offer.periods[period].folder).map(
+    (period) =>
+      `${label} keeps ${period} notes in the vault root, so the ` +
+      `${PERIOD_SHORT_LABELS[period]} folder here is left as it is.`,
+  );
+}
+
+/**
+ * The import dialog's content, read from the source now: {title, changes,
+ * notes, message, offer}. `offer` is what `applyImport` copies.
+ */
+async function importPlan(env, id) {
+  const source = SOURCES.find((candidate) => candidate.id === id);
+  const offer = source ? await readSource(env, source) : null;
+  const label = source ? source.label : id;
+  const plan = { title: `Import from ${label}`, changes: [], notes: [], message: null, offer };
+  if (!offer) {
+    plan.message = `The saved settings of ${label} can no longer be read.`;
+    return plan;
+  }
+  plan.changes = changesOf(offer, env.settings());
+  plan.notes = notesOf(offer, label);
+  if (plan.changes.length === 0) plan.message = `Your settings already match ${label}.`;
+  return plan;
+}
+
+/** Copies what `plan` showed into the plugin's settings; the caller saves. */
+function applyImport(env, plan) {
+  if (!plan.offer) return;
+  const settings = env.settings();
+  for (const [period, source] of Object.entries(plan.offer.periods)) {
+    const config = settings.periods[period];
+    config.enabled = true;
+    if (source.folder) config.folder = source.folder;
+    config.format = source.format;
+  }
+}
+
+module.exports = {
+  importSources,
+  importPlan,
+  applyImport,
 };
 });
 
@@ -2928,8 +3083,8 @@ module.exports = {
 __define("notes-page-view.js", function (module, exports, __require) {
 'use strict';
 
-// The settings tab's Notes page (#70): one native row per period (switch,
-// folder, filename format), then the sections grid, sections as rows and only
+// The settings tab's Notes page (#70): the import row (#48) while there is a
+// source, one native row per period (switch, folder, filename format), then the sections grid, sections as rows and only
 // the periods that are on as columns, with a grey sample under each section.
 // Its look lives in styles.css (ADR-0003).
 //
@@ -3017,6 +3172,9 @@ function glow(el, { ring = false } = {}) {
  * @param {() => void} options.redraw  redraws the page
  * @param {(inputEl: HTMLInputElement) => void} options.suggestFolders  lists the
  *   vault's folders under a folder box
+ * @param {{id: string, label: string}[]} [options.importSources]  the import
+ *   sources offered, as the engine last listed them
+ * @param {(id: string) => void} [options.openImport]  opens a source's import dialog
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
@@ -3030,8 +3188,21 @@ function drawNotesPage(body, options) {
   return drawSectionsGrid(body, options);
 }
 
-function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw, suggestFolders }) {
+/** The import row (#48): one button per source offered; no row when there is none. */
+function drawImportRow(rows, { importSources = [], openImport }) {
+  if (importSources.length === 0) return;
+  rows.add((setting) => {
+    setting.setName('Import settings from');
+    for (const { id, label } of importSources) {
+      setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
+    }
+  }, 'import');
+}
+
+function drawPeriodRows(body, options) {
+  const { SettingGroup, engine, settings, persist, redraw, suggestFolders } = options;
   const rows = card(SettingGroup, body, 'Where notes live', 'periods');
+  drawImportRow(rows, options);
   for (const period of PERIODS) {
     const config = settings.periods[period];
     rows.add((setting) => {
@@ -5311,6 +5482,8 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
 /**
  * A native setting group (a card) under `el`. `add` builds one setting row in
  * it and marks the row so a redraw can put focus back on the same control.
+ * Rows are marked by their place; one that is not always there takes its own
+ * `focusKey`, so it never shifts the marks of the others.
  */
 function card(SettingGroup, el, heading, key = heading) {
   const group = new SettingGroup(el);
@@ -5318,11 +5491,11 @@ function card(SettingGroup, el, heading, key = heading) {
   let rows = 0;
   return {
     group,
-    add(configure) {
-      const row = (rows += 1);
+    add(configure, focusKey) {
+      const mark = focusKey || `${key}:${(rows += 1)}`;
       group.addSetting((setting) => {
         configure(setting);
-        setting.settingEl.setAttribute('data-spt-focus', `${key}:${row}`);
+        setting.settingEl.setAttribute('data-spt-focus', mark);
       });
       return this;
     },
@@ -6865,6 +7038,26 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     };
   }
 
+  /**
+   * The saved settings of an import source (#48), as text. This is the only
+   * place that knows where those files live: in the vault's config folder,
+   * which the Vault API does not index. It reads saved files, never another
+   * plugin's live object, and never writes them.
+   *
+   * Adapter-internal: only `createEnvironment` calls this, to supply the
+   * environment's `readImportSource` capability.
+   */
+  createImportSourceReader() {
+    const { adapter, configDir } = this.app.vault;
+    const files = { 'daily-notes': 'daily-notes.json' };
+    return async (id) => {
+      if (!Object.hasOwn(files, id)) return null;
+      const filePath = normalizePath(`${configDir}/${files[id]}`);
+      if (!(await adapter.exists(filePath))) return null;
+      return adapter.read(filePath);
+    };
+  }
+
   createEnvironment() {
     const vault = this.app.vault;
 
@@ -6934,6 +7127,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
       snapshotFile: this.createSnapshotFile(),
 
+      readImportSource: this.createImportSourceReader(),
+
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
       settings: () => this.settings,
@@ -6960,6 +7155,9 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.pendingFocus = null;
     this.backupsDirText = null;
     this.weekStrip = null;
+    // The import sources last listed, drawn at once and then listed again.
+    this.importSources = [];
+    this.importRequest = 0;
   }
 
   display({ focusTab = false } = {}) {
@@ -6988,6 +7186,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     else if (!(pending && focusSettingsField(containerEl, pending))) restoreFocus(containerEl, focus);
 
     this.refreshSetupHealth();
+    if (this.page === 'notes') this.refreshImportSources();
   }
 
   /** Obsidian calls this when Settings closes or another tab is picked. */
@@ -6998,6 +7197,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.healthEl = null;
     this.healthBadge = null;
     this.weekStrip = null;
+    this.importRequest += 1;
   }
 
   /** Shows `page` from its top; `focusTab` puts focus on its tab (keyboard). */
@@ -7022,6 +7222,30 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       new Notice('Super Productive Time: the settings could not be saved.');
     }
     await this.refreshSetupHealth();
+  }
+
+  /**
+   * Lists the import sources again and, when the list has changed, redraws
+   * the Notes page with it. An older answer that arrives late is ignored.
+   */
+  async refreshImportSources() {
+    const request = (this.importRequest += 1);
+    const sources = await this.plugin.engine.importSources();
+    if (request !== this.importRequest) return;
+    const ids = (list) => list.map((source) => source.id).join();
+    if (ids(sources) === ids(this.importSources)) return;
+    this.importSources = sources;
+    if (this.page === 'notes') this.display();
+  }
+
+  /** Reads the source afresh and shows what importing it would change. */
+  async openImport(id) {
+    const { engine } = this.plugin;
+    const plan = await engine.importPlan(id);
+    new ImportModal(this.app, plan, async () => {
+      await this.persist(() => engine.applyImport(plan));
+      this.display();
+    }).open();
   }
 
   /** General: setup health, then the Backups and Weeks cards. */
@@ -7253,6 +7477,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       suggestFolders: (inputEl) => new FolderSuggest(this.app, inputEl),
+      importSources: this.importSources,
+      openImport: (id) => this.openImport(id),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
       onSectionHover: (section) => preview && preview.light(section),
     });
@@ -7325,6 +7551,48 @@ function displayLanguage() {
 
 /** The seven weekdays as the week-start dropdown offers them, Monday first. */
 const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]]);
+
+/**
+ * The import dialog (#48): each change as current → new, with Import and
+ * Cancel. It only presents the engine's plan and forwards the confirmation.
+ */
+class ImportModal extends Modal {
+  constructor(app, plan, onImport) {
+    super(app);
+    this.plan = plan;
+    this.onImport = onImport;
+  }
+
+  onOpen() {
+    const { contentEl, titleEl } = this;
+    const { title, changes, notes, message } = this.plan;
+    titleEl.setText(title);
+
+    if (message) contentEl.createEl('p', { text: message });
+    for (const change of changes) {
+      new Setting(contentEl).setName(change.label).setDesc(`${change.from} → ${change.to}`);
+    }
+    for (const note of notes) contentEl.createEl('p', { text: note });
+
+    const buttons = new Setting(contentEl);
+    if (changes.length > 0) {
+      buttons.addButton((button) =>
+        button
+          .setButtonText('Import')
+          .setCta()
+          .onClick(() => {
+            this.close();
+            return this.onImport();
+          }),
+      );
+    }
+    buttons.addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()));
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the

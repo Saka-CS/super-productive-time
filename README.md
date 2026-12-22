@@ -66,6 +66,9 @@ note, refresh one, or run a backfill.
    The row's line then names today's note, or warns while the folder is missing.
 
    A change takes effect on the next operation, with no reload.
+
+   If you already set up the core Daily notes plugin, **Import settings from** at the top
+   of the card has a **Daily notes** button (see [Import](#import)).
 2. On the **General** page, under **Weeks**, set **First day of the week** (Monday by default). Weekly note
    titles, the days a weekly note covers and the weekday table's order all follow it.
 3. Check setup health at the top of **General**: its Notes line has a chip per period
@@ -89,9 +92,25 @@ means the whole vault: a decorator must never claim unrelated notes.
 The plugin does not care which tool creates a periodic note — Calendar Plus, Periodic
 Notes, the core Daily notes plugin, or you by hand. A new note is decorated when it
 lands in a configured folder with a title that matches that period's format. It reads
-no other plugin's settings, so if you create notes with another plugin, keep the
-folders, filename formats and week start in step with that plugin by hand: a change
-in one is not seen by the other.
+no other plugin's settings on its own, so if you create notes with another plugin, keep the
+folders, filename formats and week start in step with that plugin by hand, or
+[import](#import) them again: a change in one is not seen by the other.
+
+## Import
+
+**Import settings from**, at the top of **Where notes live** on the **Notes** page, copies
+the settings another tool has saved in this vault. The row shows only while there is a
+source, with one button per source. A button opens a dialog listing each change as
+current → new; **Import** copies the values once and **Cancel** changes nothing. Nothing
+stays linked afterwards, the other tool's settings are never changed, and there is no undo.
+
+| Source | What is imported |
+| --- | --- |
+| Daily notes (core) | The daily folder and filename format; Daily is switched on. |
+
+Daily notes is offered once a folder or format has been saved in it, even while it is
+disabled. An empty format imports its default, `YYYY-MM-DD`. When it keeps notes in the
+vault root, the folder here is left as it is. Templates are not imported.
 
 ## Commands
 
@@ -672,6 +691,7 @@ XDG and snap paths have been exercised on a real machine.
 - The only file this plugin writes outside periodic notes is `snapshot.json` in its
   own plugin folder (usually `.obsidian/plugins/super-productive-time/snapshot.json`). It never
   writes a file among your notes for its own data.
+- It reads another tool's settings only to offer and run an [import](#import).
 - It never modifies another plugin's configuration, Super Productivity's data, or any
   note outside the configured periodic-note folders.
 - Every failure — a period not set up, unreadable backup, stale

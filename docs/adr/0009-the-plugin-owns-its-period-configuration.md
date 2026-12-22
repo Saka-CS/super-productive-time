@@ -41,8 +41,9 @@ lives in its own settings.
 - The plugin works on its own, and needs no startup dependency check.
 - Someone who also creates notes with Calendar Plus, Periodic Notes or the core Daily notes
   plugin keeps the folders, formats and week start in two places, and a change in one is not seen
-  by the other. A one-time import button (#48) is planned to soften this. It copies values once
-  and never makes another plugin a requirement.
+  by the other. A one-time import button (#48) softens this: on request it copies the values
+  another tool has saved, once, after showing each change. It never makes that tool a
+  requirement, and nothing but the import reads its settings.
 - Notes created by backfill do not match notes created from a template elsewhere.
 
 ## Alternatives considered

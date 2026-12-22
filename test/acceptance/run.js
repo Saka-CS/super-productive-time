@@ -3327,6 +3327,97 @@ async function scenarioP(runRoot) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// U. Import (#48)
+// ---------------------------------------------------------------------------
+
+/** The Notes page's import row, or undefined when there is none. */
+function importRow(tab) {
+  return cardSettings(tab.containerEl, 'Where notes live').find(
+    (setting) => setting.name === 'Import settings from',
+  );
+}
+
+const buttonsOf = (setting) => setting.components.filter((component) => component.kind === 'button');
+
+/** The dialog's changes as [name, description] rows. */
+const dialogChanges = (modal) =>
+  modal.contentEl.settings.filter((setting) => setting.name).map((setting) => [setting.name, setting.desc]);
+
+/** A button of the open dialog, by its text. */
+const dialogButton = (modal, text) =>
+  modal.contentEl.settings.flatMap(buttonsOf).find((button) => button.text === text);
+
+async function scenarioU(runRoot) {
+  group('Scenario U — import from Daily notes');
+
+  // A config folder of its own: the adapter must follow it.
+  const configDir = '.config-u';
+  const source = `${configDir}/daily-notes.json`;
+  const saved = '{\n  "folder": "Journal",\n  "format": "DD.MM.YYYY",\n  "template": "Templates/Daily"\n}';
+  const ctx = await setup({ runRoot, label: 'u-import', desktop: false, configDir });
+  const tab = ctx.plugin.settingTabs[0];
+  const dataJson = () => fs.readFileSync(path.join(ctx.pluginDir, 'data.json'), 'utf8');
+  const openDialog = async () => {
+    const before = ctx.harness.app.__modals.length;
+    await buttonsOf(importRow(tab))[0].click();
+    await waitFor(() => ctx.harness.app.__modals.length > before, 'the import dialog');
+    return lastModal(ctx);
+  };
+
+  await check('with nothing saved there is no import row', async () => {
+    await openSettings(tab, 'notes');
+    await sleep(50);
+    assert.equal(importRow(tab), undefined);
+  });
+
+  await check('saved Daily notes settings put a row with one button above the periods', async () => {
+    // Not in core-plugins.json: a disabled plugin is still a source.
+    ctx.write(source, saved);
+    await openSettings(tab, 'notes');
+    await waitFor(() => importRow(tab), 'the import row');
+    assert.equal(cardSettings(tab.containerEl, 'Where notes live')[0], importRow(tab));
+    assert.deepEqual(buttonsOf(importRow(tab)).map((button) => button.text), ['Daily notes']);
+  });
+
+  await check('the dialog lists each change, and Cancel changes nothing', async () => {
+    const before = dataJson();
+    const modal = await openDialog();
+    assert.equal(modal.titleEl.text, 'Import from Daily notes');
+    assert.deepEqual(dialogChanges(modal), [
+      ['Daily folder', `${FOLDER.daily} → Journal`],
+      ['Daily filename format', 'YYYY-MM-DD → DD.MM.YYYY'],
+    ]);
+    await dialogButton(modal, 'Cancel').click();
+    assert.equal(modal.opened, false);
+    assert.equal(dataJson(), before);
+    assert.equal(ctx.periodSettings().daily.folder, FOLDER.daily);
+  });
+
+  await check('Import saves and redraws the Notes page, leaving the source as it was', async () => {
+    const modal = await openDialog();
+    await dialogButton(modal, 'Import').click();
+    assert.equal(modal.opened, false);
+    await waitFor(() => textsOf(periodRow(tab, 'daily'))[0].value === 'Journal', 'the redrawn daily row');
+    assert.equal(textsOf(periodRow(tab, 'daily'))[1].value, 'DD.MM.YYYY');
+    assert.equal(JSON.parse(dataJson()).periods.daily.folder, 'Journal');
+    assert.equal(ctx.read(source), saved);
+  });
+
+  await check('a source that matches says so and offers nothing to import', async () => {
+    const modal = await openDialog();
+    assert.match(settingsText(modal.contentEl).join('\n'), /Your settings already match Daily notes\./);
+    assert.equal(dialogButton(modal, 'Import'), undefined);
+    assert.ok(dialogButton(modal, 'Cancel'));
+  });
+
+  await check('the row goes once the source is gone', async () => {
+    ctx.gfs.rmSync(path.join(ctx.vaultRoot, source));
+    await openSettings(tab, 'notes');
+    await waitFor(() => !importRow(tab), 'the import row to go');
+  });
+}
+
 async function main() {
   const keep = process.argv.includes('--keep');
   const runRoot = paths.disposableRoot('sp-acceptance-run');
@@ -3358,6 +3449,7 @@ async function main() {
     await scenarioR(runRoot);
     await scenarioS(runRoot);
     await scenarioT(runRoot);
+    await scenarioU(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);

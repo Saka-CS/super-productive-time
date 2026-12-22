@@ -98,6 +98,7 @@ function settingsWithCalendar(base, calendar, weekStart) {
  * @param {string} [options.snapshotPath] where the in-memory snapshot file says it lives
  * @param {string|null} [options.snapshot] initial snapshot file text; null or absent means no file
  * @param {boolean} [options.snapshotWriteFails] every snapshot write rejects, leaving the text as it was
+ * @param {Object<string,string>} [options.importSources] each import source's saved settings text, by source id
  */
 function createEnv(options = {}) {
   const {
@@ -113,6 +114,7 @@ function createEnv(options = {}) {
     snapshotPath = DEFAULT_SNAPSHOT_PATH,
     snapshot = null,
     snapshotWriteFails = false,
+    importSources = {},
   } = options;
 
   const baseSettings = settings || require('../src/settings.js').createDefaultSettings();
@@ -126,6 +128,7 @@ function createEnv(options = {}) {
   let sequence = 0;
   let snapshotText = snapshot;
   const snapshotWrites = [];
+  const sourceReads = [];
 
   // The hours snapshot's own capability: never part of the vault store.
   const snapshotFile = {
@@ -197,6 +200,10 @@ function createEnv(options = {}) {
     settings: () => settingsWithCalendar(baseSettings, calendar, weekStart),
     language: () => language,
     now: () => moment(now),
+    async readImportSource(id) {
+      sourceReads.push(id);
+      return Object.hasOwn(importSources, id) ? importSources[id] : null;
+    },
   };
 
   return {
@@ -206,6 +213,8 @@ function createEnv(options = {}) {
     processes,
     createdFolders,
     snapshotWrites,
+    /** The ids of the import sources read, in order. */
+    sourceReads,
     /** The snapshot file's current text, or null when there is none. */
     snapshotText: () => snapshotText,
     /** Test-only: replaces the snapshot file, as sync delivering a new one would. */

@@ -112,7 +112,9 @@ test('an empty folder never means the whole vault', async () => {
   assert.deepEqual(writes, []);
 });
 
-test('no source file mentions Calendar Plus or reads another plugin', () => {
+// Import (#48) reads other tools' saved files, through the environment's
+// `readImportSource` only; test/import.test.js checks that nothing else does.
+test('no source file reaches another plugin\'s live object', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const dir = path.join(__dirname, '..', 'src');
@@ -121,7 +123,7 @@ test('no source file mentions Calendar Plus or reads another plugin', () => {
     fs.readFileSync(path.join(dir, name), 'utf8')
       .split('\n')
       .forEach((line, index) => {
-        if (/calendar[ -]?plus|app\.plugins/i.test(line)) offenders.push(`src/${name}:${index + 1}: ${line.trim()}`);
+        if (/\.(internal)?plugins\b|getPlugin(ById)?\(/i.test(line)) offenders.push(`src/${name}:${index + 1}: ${line.trim()}`);
       });
   }
   assert.deepEqual(offenders, []);

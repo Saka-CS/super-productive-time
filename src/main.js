@@ -330,6 +330,26 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     };
   }
 
+  /**
+   * The saved settings of an import source (#48), as text. This is the only
+   * place that knows where those files live: in the vault's config folder,
+   * which the Vault API does not index. It reads saved files, never another
+   * plugin's live object, and never writes them.
+   *
+   * Adapter-internal: only `createEnvironment` calls this, to supply the
+   * environment's `readImportSource` capability.
+   */
+  createImportSourceReader() {
+    const { adapter, configDir } = this.app.vault;
+    const files = { 'daily-notes': 'daily-notes.json' };
+    return async (id) => {
+      if (!Object.hasOwn(files, id)) return null;
+      const filePath = normalizePath(`${configDir}/${files[id]}`);
+      if (!(await adapter.exists(filePath))) return null;
+      return adapter.read(filePath);
+    };
+  }
+
   createEnvironment() {
     const vault = this.app.vault;
 
@@ -399,6 +419,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
 
       snapshotFile: this.createSnapshotFile(),
 
+      readImportSource: this.createImportSourceReader(),
+
       discovery: () => this.discoveryCapability(),
       isDesktop: () => Platform.isDesktopApp,
       settings: () => this.settings,
@@ -425,6 +447,9 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.pendingFocus = null;
     this.backupsDirText = null;
     this.weekStrip = null;
+    // The import sources last listed, drawn at once and then listed again.
+    this.importSources = [];
+    this.importRequest = 0;
   }
 
   display({ focusTab = false } = {}) {
@@ -453,6 +478,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     else if (!(pending && focusSettingsField(containerEl, pending))) restoreFocus(containerEl, focus);
 
     this.refreshSetupHealth();
+    if (this.page === 'notes') this.refreshImportSources();
   }
 
   /** Obsidian calls this when Settings closes or another tab is picked. */
@@ -463,6 +489,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.healthEl = null;
     this.healthBadge = null;
     this.weekStrip = null;
+    this.importRequest += 1;
   }
 
   /** Shows `page` from its top; `focusTab` puts focus on its tab (keyboard). */
@@ -487,6 +514,30 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       new Notice('Super Productive Time: the settings could not be saved.');
     }
     await this.refreshSetupHealth();
+  }
+
+  /**
+   * Lists the import sources again and, when the list has changed, redraws
+   * the Notes page with it. An older answer that arrives late is ignored.
+   */
+  async refreshImportSources() {
+    const request = (this.importRequest += 1);
+    const sources = await this.plugin.engine.importSources();
+    if (request !== this.importRequest) return;
+    const ids = (list) => list.map((source) => source.id).join();
+    if (ids(sources) === ids(this.importSources)) return;
+    this.importSources = sources;
+    if (this.page === 'notes') this.display();
+  }
+
+  /** Reads the source afresh and shows what importing it would change. */
+  async openImport(id) {
+    const { engine } = this.plugin;
+    const plan = await engine.importPlan(id);
+    new ImportModal(this.app, plan, async () => {
+      await this.persist(() => engine.applyImport(plan));
+      this.display();
+    }).open();
   }
 
   /** General: setup health, then the Backups and Weeks cards. */
@@ -718,6 +769,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       suggestFolders: (inputEl) => new FolderSuggest(this.app, inputEl),
+      importSources: this.importSources,
+      openImport: (id) => this.openImport(id),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
       onSectionHover: (section) => preview && preview.light(section),
     });
@@ -790,6 +843,48 @@ function displayLanguage() {
 
 /** The seven weekdays as the week-start dropdown offers them, Monday first. */
 const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]]);
+
+/**
+ * The import dialog (#48): each change as current → new, with Import and
+ * Cancel. It only presents the engine's plan and forwards the confirmation.
+ */
+class ImportModal extends Modal {
+  constructor(app, plan, onImport) {
+    super(app);
+    this.plan = plan;
+    this.onImport = onImport;
+  }
+
+  onOpen() {
+    const { contentEl, titleEl } = this;
+    const { title, changes, notes, message } = this.plan;
+    titleEl.setText(title);
+
+    if (message) contentEl.createEl('p', { text: message });
+    for (const change of changes) {
+      new Setting(contentEl).setName(change.label).setDesc(`${change.from} → ${change.to}`);
+    }
+    for (const note of notes) contentEl.createEl('p', { text: note });
+
+    const buttons = new Setting(contentEl);
+    if (changes.length > 0) {
+      buttons.addButton((button) =>
+        button
+          .setButtonText('Import')
+          .setCta()
+          .onClick(() => {
+            this.close();
+            return this.onImport();
+          }),
+      );
+    }
+    buttons.addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()));
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
 
 /**
  * The backfill warning. It only presents the engine's plan and forwards the

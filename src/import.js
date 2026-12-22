@@ -1,0 +1,125 @@
+'use strict';
+
+// Import (#48): copying period settings from an import source once.
+//
+// A source's saved settings reach this module as text, through the
+// environment's `readImportSource`; where the file lives is the adapter's
+// business. Nothing is read outside these operations, and nothing is written
+// to a source.
+
+const { PERIODS, PERIOD_SHORT_LABELS, DEFAULT_FORMATS } = require('./settings.js');
+const { normalizeFolder } = require('./periods.js');
+
+const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * Daily notes (core) saves `folder`, `format` and `template`, only once one of
+ * them has been changed. It has no switch: a saved folder or format means on.
+ */
+function parseDailyNotes(saved) {
+  const { folder, format } = saved;
+  if (typeof folder !== 'string' && typeof format !== 'string') return null;
+  return {
+    periods: {
+      daily: {
+        folder: normalizeFolder(textOf(folder)),
+        format: textOf(format) || DEFAULT_FORMATS.daily,
+      },
+    },
+  };
+}
+
+/**
+ * Every import source, in the order their buttons show. `parse` turns the
+ * saved object into what there is to import, or null when there is nothing:
+ * `periods` holds only the periods that are on in the source, each with its
+ * folder ('' for the vault root) and its filename format, defaults filled in.
+ */
+const SOURCES = [{ id: 'daily-notes', label: 'Daily notes', parse: parseDailyNotes }];
+
+/** What `source` has to import now, or null when it is not to be offered. */
+async function readSource(env, source) {
+  if (typeof env.readImportSource !== 'function') return null;
+  try {
+    const text = await env.readImportSource(source.id);
+    if (typeof text !== 'string') return null;
+    const saved = JSON.parse(text.replace(/^\ufeff/, ''));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null;
+    return source.parse(saved);
+  } catch {
+    // Unreadable or broken: not a source.
+    return null;
+  }
+}
+
+/** The sources offered now, as {id, label}. */
+async function importSources(env) {
+  const found = await Promise.all(SOURCES.map((source) => readSource(env, source)));
+  return SOURCES.filter((_source, index) => found[index]).map(({ id, label }) => ({ id, label }));
+}
+
+/** The settings values an offer would set, against the current `settings`. */
+function changesOf(offer, settings) {
+  const changes = [];
+  const add = (label, from, to) => {
+    if (from !== to) changes.push({ label, from, to });
+  };
+  for (const period of PERIODS) {
+    const source = offer.periods[period];
+    if (!source) continue;
+    const current = settings.periods[period];
+    const name = PERIOD_SHORT_LABELS[period];
+    add(name, current.enabled ? 'On' : 'Off', 'On');
+    if (source.folder) {
+      add(`${name} folder`, normalizeFolder(current.folder) || 'no folder', source.folder);
+    }
+    add(`${name} filename format`, current.format || 'no format', source.format);
+  }
+  return changes;
+}
+
+/** What an offer leaves out, said in words. */
+function notesOf(offer, label) {
+  return PERIODS.filter((period) => offer.periods[period] && !offer.periods[period].folder).map(
+    (period) =>
+      `${label} keeps ${period} notes in the vault root, so the ` +
+      `${PERIOD_SHORT_LABELS[period]} folder here is left as it is.`,
+  );
+}
+
+/**
+ * The import dialog's content, read from the source now: {title, changes,
+ * notes, message, offer}. `offer` is what `applyImport` copies.
+ */
+async function importPlan(env, id) {
+  const source = SOURCES.find((candidate) => candidate.id === id);
+  const offer = source ? await readSource(env, source) : null;
+  const label = source ? source.label : id;
+  const plan = { title: `Import from ${label}`, changes: [], notes: [], message: null, offer };
+  if (!offer) {
+    plan.message = `The saved settings of ${label} can no longer be read.`;
+    return plan;
+  }
+  plan.changes = changesOf(offer, env.settings());
+  plan.notes = notesOf(offer, label);
+  if (plan.changes.length === 0) plan.message = `Your settings already match ${label}.`;
+  return plan;
+}
+
+/** Copies what `plan` showed into the plugin's settings; the caller saves. */
+function applyImport(env, plan) {
+  if (!plan.offer) return;
+  const settings = env.settings();
+  for (const [period, source] of Object.entries(plan.offer.periods)) {
+    const config = settings.periods[period];
+    config.enabled = true;
+    if (source.folder) config.folder = source.folder;
+    config.format = source.format;
+  }
+}
+
+module.exports = {
+  importSources,
+  importPlan,
+  applyImport,
+};

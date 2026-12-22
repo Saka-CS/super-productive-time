@@ -1,7 +1,7 @@
 'use strict';
 
-// The settings tab's Notes page (#70): one native row per period (switch,
-// folder, filename format), then the sections grid, sections as rows and only
+// The settings tab's Notes page (#70): the import row (#48) while there is a
+// source, one native row per period (switch, folder, filename format), then the sections grid, sections as rows and only
 // the periods that are on as columns, with a grey sample under each section.
 // Its look lives in styles.css (ADR-0003).
 //
@@ -89,6 +89,9 @@ function glow(el, { ring = false } = {}) {
  * @param {() => void} options.redraw  redraws the page
  * @param {(inputEl: HTMLInputElement) => void} options.suggestFolders  lists the
  *   vault's folders under a folder box
+ * @param {{id: string, label: string}[]} [options.importSources]  the import
+ *   sources offered, as the engine last listed them
+ * @param {(id: string) => void} [options.openImport]  opens a source's import dialog
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
  *   told when a grid box is ticked or cleared, after the change is applied
  *   and the box's cell has started to glow
@@ -102,8 +105,21 @@ function drawNotesPage(body, options) {
   return drawSectionsGrid(body, options);
 }
 
-function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw, suggestFolders }) {
+/** The import row (#48): one button per source offered; no row when there is none. */
+function drawImportRow(rows, { importSources = [], openImport }) {
+  if (importSources.length === 0) return;
+  rows.add((setting) => {
+    setting.setName('Import settings from');
+    for (const { id, label } of importSources) {
+      setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
+    }
+  }, 'import');
+}
+
+function drawPeriodRows(body, options) {
+  const { SettingGroup, engine, settings, persist, redraw, suggestFolders } = options;
   const rows = card(SettingGroup, body, 'Where notes live', 'periods');
+  drawImportRow(rows, options);
   for (const period of PERIODS) {
     const config = settings.periods[period];
     rows.add((setting) => {

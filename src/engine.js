@@ -79,6 +79,12 @@
  *   into a filesystem capability at all. Optional for older environments: when
  *   absent, `backups()` remains the signal.
  *
+ * @property {(id: string) => Promise<string|null>} [readImportSource]
+ *   The text of an import source's saved settings, by source id
+ *   ('daily-notes'), or null when nothing is saved. Read-only: only the adapter
+ *   knows where those files live, and they are never written. Only the import
+ *   operations call it. Optional: when absent no source is offered.
+ *
  * @property {() => object} settings
  *   The plugin's own settings (see settings.js), including each period's
  *   `{ enabled, folder, format }`. Read live on every operation; only
@@ -163,6 +169,14 @@
  * `sectionBlocker(period, section)`
  *                        why that grid box cannot be ticked now, as its hint,
  *                        or null when it can.
+ * `importSources()`      the import sources offered now, as {id, label}
+ *                        (src/import.js): those whose saved settings can be
+ *                        read and hold something to import.
+ * `importPlan(id)`       reads that source afresh: {title, changes ({label,
+ *                        from, to}), notes, message, offer}. `message` is set
+ *                        when there is nothing to change. Never writes.
+ * `applyImport(plan)`    copies what the plan showed into the settings object;
+ *                        the caller saves.
  * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
@@ -260,6 +274,7 @@ const refreshModule = require('./refresh.js');
 const weekendModule = require('./weekend.js');
 const { setupHealth } = require('./setup-health.js');
 const previewModule = require('./preview.js');
+const importModule = require('./import.js');
 const { DAY_NAMES } = require('./weekdays.js');
 
 function createEngine(env) {
@@ -342,6 +357,18 @@ function createEngine(env) {
 
     sectionBlocker(period, section) {
       return sectionsModule.sectionBlocker(env.settings(), period, section);
+    },
+
+    importSources() {
+      return importModule.importSources(env);
+    },
+
+    importPlan(id) {
+      return importModule.importPlan(env, id);
+    },
+
+    applyImport(plan) {
+      importModule.applyImport(env, plan);
     },
   };
 }
