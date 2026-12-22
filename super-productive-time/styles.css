@@ -923,7 +923,7 @@
 }
 
 .spt-settings div.setting-item.spt-nav:not(.setting-item-heading)::before,
-.spt-settings tr.setting-item::before {
+.spt-settings .spt-grid tr.setting-item::before {
   content: none;
 }
 

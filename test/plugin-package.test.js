@@ -261,3 +261,13 @@ test('a multi-file adapter is rejected by the same loader, proving the test disc
     'this is the exact failure Obsidian reported for the unbundled plugin',
   );
 });
+
+test('the sections grid rows drop Obsidian\'s divider line, which would add a cell (#74)', () => {
+  const css = fs.readFileSync(path.join(PLUGIN_DIR, 'styles.css'), 'utf8');
+  const obsidianDivider = specificity('.setting-group .setting-item:not(.setting-item-heading):before');
+  const off = cssRules(css)
+    .filter(({ body }) => /content:\s*none/.test(body))
+    .flatMap(({ selectors }) => selectors.filter((selector) => /\btr\.setting-item::before$/.test(selector)));
+  assert.equal(off.length, 1);
+  assert.ok(outranks(specificity(off[0]), obsidianDivider), `"${off[0]}" must outrank Obsidian's divider`);
+});
