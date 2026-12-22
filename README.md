@@ -53,7 +53,7 @@ note, refresh one, or run a backfill.
 
 ## First-run configuration
 
-1. Open **Settings → Super Productive Time → Per period**. A fresh install has the
+1. Open **Settings → Super Productive Time → Notes**. A fresh install has the
    standard filename formats filled in (`YYYY-MM-DD`, `gggg-[W]ww`, `YYYY-MM`,
    `YYYY-[Q]Q`, `YYYY`), every folder empty, and only daily and weekly switched on, so
    nothing is written until you choose where notes live. For each period you use:
@@ -62,9 +62,9 @@ note, refresh one, or run a backfill.
    - check **Filename format**, the moment.js format of the note titles.
 
    A change takes effect on the next operation, with no reload.
-2. Under **Weeks**, set **First day of the week** (Monday by default). Weekly note
+2. On the **General** page, under **Weeks**, set **First day of the week** (Monday by default). Weekly note
    titles, the days a weekly note covers and the weekday table's order all follow it.
-3. Check the **Periods** list in the status panel: each period reads `set up`, or
+3. Check the **Periods** list in the status panel on **General**: each period reads `set up`, or
    names what is missing, e.g. `Daily: not set up — no Daily folder is set. Set the
    Daily folder in Super Productive Time settings.`
 4. Optionally point this plugin at a specific Super Productivity backups directory in
@@ -137,14 +137,11 @@ command that creates notes and folders.
 
 ## Settings
 
-### Data
+The settings tab has three pages, picked with the tabs at its top: **General**,
+**Notes** and **Display**. Settings always opens on General.
 
-- **Backups directory** — the Super Productivity backups folder. Leave it empty to
-  detect automatically on desktop. A manually set path wins over detection.
-- **Detect** — scans Super Productivity's known locations (Flatpak, XDG config, snap,
-  Windows roaming and MSIX, macOS Application Support), validates each candidate by
-  the JSON backups it contains, and fills the field with the one holding the newest
-  backup, by file time. Desktop only.
+### General
+
 - **Status** — a read-only panel showing the snapshot path, its age (or why it is not
   available), `Tracked days: <N>` followed by `Activity days: <N>` (days with tracked
   hours, focus sessions or tasks done; a snapshot without activity data falls back to
@@ -152,18 +149,30 @@ command that creates notes and folders.
   or detected, and a **Periods** list naming each of the five periods as
   set up or explaining the cause and the setting that fixes it.
 
-### Display
+**Backups**
 
-- **Heading text** — the heading written above the block. Empty omits the heading.
-- **Heading level** — 1 to 6.
-- **Decimal places** — 0, 1 or 2. Hours are shown as `3.50 h`.
-- **Show share column** — adds a whole-percentage column to the per-project table.
-- **Show zero-value rows** — includes weeks, months and weekdays with no tracked hours
-  in the monthly, quarterly and yearly breakdowns.
-- **Insertion point** — **After frontmatter** (default) or **End of note**. Only affects
-  where a *new* block is inserted; a block that already exists is rewritten where it is.
+- **Backups directory** — the Super Productivity backups folder. Leave it empty to
+  detect automatically on desktop. A manually set path wins over detection.
+- **Detect** — scans Super Productivity's known locations (Flatpak, XDG config, snap,
+  Windows roaming and MSIX, macOS Application Support), validates each candidate by
+  the JSON backups it contains, and fills the field with the one holding the newest
+  backup, by file time. Desktop only.
 
-### Per period
+**Weeks**
+
+- **First day of the week** — any of the seven weekdays, **Monday** by default. Week 1
+  of a year is always the week containing 1 January. Weekly note titles (`gggg`,
+  `ww`), the seven days a weekly note covers, the monthly week rows and the
+  weekday table's order all follow it.
+- **Weekend** — the days counted as the weekend for the weekend share, **Saturday and
+  Sunday** by default. Pick them on the week strip under the description: seven days in
+  the order of your week, weekend days filled, neighbouring weekend days joined into one
+  block. Click or tap a day to switch it in or out. By keyboard the strip is one Tab
+  stop: the arrow keys and Home/End move between days and Space or Enter switches the
+  focused day. Any set of days is allowed; with none, or all seven, notes show no
+  weekend share, and a note under the strip says so.
+
+### Notes
 
 For each of the five periods there is a **Tracked hours block** master switch, a
 **Folder** and a **Filename format** (see [First-run configuration](#first-run-configuration)),
@@ -186,19 +195,21 @@ Sections a period cannot carry are not offered, and the renderer refuses them ev
 a hand-edited settings file asks for them. Switching a period off only stops this
 plugin decorating that period; it never deletes a block already written.
 
-### Weeks
+### Display
 
-- **First day of the week** — any of the seven weekdays, **Monday** by default. Week 1
-  of a year is always the week containing 1 January. Weekly note titles (`gggg`,
-  `ww`), the seven days a weekly note covers, the monthly week rows and the
-  weekday table's order all follow it.
-- **Weekend** — the days counted as the weekend for the weekend share, **Saturday and
-  Sunday** by default. Pick them on the week strip under the description: seven days in
-  the order of your week, weekend days filled, neighbouring weekend days joined into one
-  block. Click or tap a day to switch it in or out. By keyboard the strip is one Tab
-  stop: the arrow keys and Home/End move between days and Space or Enter switches the
-  focused day. Any set of days is allowed; with none, or all seven, notes show no
-  weekend share, and a note under the strip says so.
+**Hours block**
+
+- **Heading text** — the heading written above the block. Empty omits the heading.
+- **Heading level** — 1 to 6.
+- **Insertion point** — **After frontmatter** (default) or **End of note**. Only affects
+  where a *new* block is inserted; a block that already exists is rewritten where it is.
+
+**Numbers**
+
+- **Decimal places** — 0, 1 or 2. Hours are shown as `3.50 h`.
+- **Show share column** — adds a whole-percentage column to the per-project table.
+- **Show zero-value rows** — includes weeks, months and weekdays with no tracked hours
+  in the monthly, quarterly and yearly breakdowns.
 
 ## Period shapes
 

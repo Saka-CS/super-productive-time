@@ -3,9 +3,9 @@
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 142/142 checks (run on the spec #50 branch: each period's switch, folder and
+- **Result:** PASS — 149/149 checks (run on the #68 branch: each period's switch, folder and
   filename format, the first day of the week and the weekend set in this plugin's own settings
-  tab, with no other community plugin installed)
+  tab, reached through its General and Notes pages, with no other community plugin installed)
 - **Disposable root:** `/tmp/opencode/sp-acceptance-run-<pid>-<random>` (created per run, removed on
   success; `npm run acceptance -- --keep` keeps it)
 - **Environment:** Linux, Node v26.14.0, `TZ=Asia/Riyadh` (fixed by the script for determinism),
@@ -103,6 +103,22 @@ Monday, on the next refresh. An empty weekend (`No weekend days.`) and all seven
 day.`) show the note `Notes show no weekend share while the weekend is empty or has all seven
 days.` and refresh the note without a Weekend line; the note disappears again once the weekend is
 a real subset.
+
+## Settings pages (scenario Q)
+
+The settings tab is three pages, **General**, **Notes** and **Display**, picked with page tabs:
+each tab is a `type="button"` with `role="tab"`, an icon and its label, inside one `role="tablist"`.
+Opening Settings always shows General (only its tab is selected and in the Tab order). General
+holds the status, then a **Backups** card (Backups directory, with Detect on desktop) and a
+**Weeks** card (First day of the week, Weekend). Notes holds one card per period headed `Daily
+notes` … `Yearly notes`, each starting with Tracked hours block, Folder and Filename format and
+followed by its sections. Display holds an **Hours block** card (Heading text, Heading level,
+Insertion point) and a **Numbers** card (Decimal places, Show share column, Show zero-value rows)
+and nothing else. A redraw keeps the current page; closing and reopening Settings shows General
+again. On a focused tab ArrowRight, ArrowLeft, Home and End move to the next, previous, first and
+last page, wrapping at the ends, and focus follows the selected tab; other keys are left alone.
+Every setting of the old single page is reachable on one of the three, and changing one (decimals,
+heading level) saves it and keeps the page.
 
 ## Load time
 
@@ -367,9 +383,9 @@ For a person with Obsidian installed. Items marked **automated** are also proven
    `community-plugins.json`, plugin load.*
 2. On the fresh install, confirm there is no startup Notice and that the status panel asks for the
    Daily and Weekly folders. — *automated.*
-3. In **Per period**, switch on all five periods and set their folders and filename formats. —
+3. On the **Notes** page, switch on all five periods and set their folders and filename formats. —
    *automated through the settings tab's controls; typing into a real window is manual.*
-4. Open the plugin settings and check the **Status** panel: snapshot path, age, `Tracked days`
+4. Open the plugin settings and check the **Status** panel on the **General** page: snapshot path, age, `Tracked days`
    followed by `Activity days`, each period's configured state. — *automated: the panel is
    constructed and renders these strings.*
 5. Press **Detect** on a machine with Super Productivity installed and confirm the backups directory
@@ -390,7 +406,7 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     added" warning, and that refreshing an existing block with no snapshot leaves it byte for byte
     with the "left the note unchanged" warning. — *automated against the platform flag;
     real-hardware sync is manual.*
-12. In **Per period**, confirm Daily offers only Total, Focus, Tasks done, Tasks created and Project table,
+12. On the **Notes** page, confirm Daily offers only Total, Focus, Tasks done, Tasks created and Project table,
     Yearly has no Compared with last period, and the new toggles (Average, Focus, Tasks done,
     Compared with last period) start
     off. Turn them on for Weekly and refresh the weekly note: the block gains a second bold stat
@@ -400,6 +416,20 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     or Tasks done on, create the daily note and confirm it shows `Total: 0.00 h` plus those
     details; with both off, confirm nothing is added and a warning Notice appears. —
     *automated.*
+14. **Settings pages (#68).** Open Settings on the plugin's tab: it shows **General**, with the
+    page tabs General, Notes and Display (icon + label, accent underline on the current page).
+    Click each tab and confirm its page: General has the status, a Backups card and a Weeks card;
+    Notes has one card per period; Display has the Hours block and Numbers cards, matching the lab
+    (`~/sdl-restore/lab-without-fake-state`). Scroll a long page: the tab bar stays at the top.
+    Click a tab and use ArrowRight, ArrowLeft, Home and End: the page follows and focus stays on
+    the selected tab. Type into a folder box, redraw the tab (`app.setting.activeTab.display()`)
+    and keep typing: the text lands in the same box; the same for a toggle and Space. Switch to
+    another page, close Settings and reopen it: it opens on General. Repeat in a light and a dark
+    theme. Hovering a tab shows no tooltip. — *automated: pages, tab order, keys and
+    reachability through the stub; checked by hand on 2026-12-22 in a disposable test vault
+    (`/tmp/opencode/review-vault`, Obsidian 1.15.1, Hyprland) with real mouse clicks, wheel
+    scrolling and uinput keys, in Moonstone (light) and Obsidian (dark): all of the above
+    passed, and the Display page matched the lab side by side.*
 
 ## Gaps and notes
 

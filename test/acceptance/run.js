@@ -192,7 +192,7 @@ function settingsText(element) {
 }
 
 function settingNamed(element, name) {
-  return (element.settings || []).find((setting) => setting.name === name);
+  return allSettings(element).find((setting) => setting.name === name);
 }
 
 function toggleOf(setting) {
@@ -201,6 +201,47 @@ function toggleOf(setting) {
 
 function buttonOf(setting, text) {
   return setting.components.find((component) => component.kind === 'button' && component.text === text);
+}
+
+/** Every setting drawn anywhere under `element`, cards included, in drawing order. */
+function allSettings(element) {
+  const found = [...(element.settings || [])];
+  for (const child of element.children || []) found.push(...allSettings(child));
+  return found;
+}
+
+/** The settings of the card headed `heading` under `element`. */
+function cardSettings(element, heading) {
+  const [card] = element.findAll((el) => el.hasClass('setting-group') && el.group && el.group.heading === heading);
+  assert.ok(card, `the page has a "${heading}" card`);
+  return card.group.listEl.settings;
+}
+
+/** The settings tab's page tabs, in order. */
+function pageTabs(tab) {
+  return tab.containerEl.findAll((el) => el.hasClass('spt-page-tab'));
+}
+
+/** The page tab a person would click for `page`. */
+function pageTab(tab, page) {
+  const button = pageTabs(tab).find((candidate) => candidate.getAttribute('data-spt-page') === page);
+  assert.ok(button, `the settings tab has a ${page} page tab`);
+  return button;
+}
+
+/** The id of the page the tab shows now. */
+function currentPage(tab) {
+  const selected = pageTabs(tab).filter((button) => button.getAttribute('aria-selected') === 'true');
+  assert.equal(selected.length, 1, 'exactly one page tab is selected');
+  return selected[0].getAttribute('data-spt-page');
+}
+
+/** Opens Settings on the plugin's tab the way Obsidian does, then clicks to `page`. */
+async function openSettings(tab, page = 'general') {
+  tab.hide();
+  tab.display();
+  if (page !== 'general') await pageTab(tab, page).dispatch('click');
+  return tab;
 }
 
 // ---------------------------------------------------------------------------
@@ -331,15 +372,12 @@ async function setup({
  * does: through the controls of the plugin's own settings tab.
  */
 async function configurePeriods(plugin, periods) {
-  const tab = plugin.settingTabs[0];
-  tab.display();
-  const settings = tab.containerEl.settings;
+  const tab = await openSettings(plugin.settingTabs[0], 'notes');
   for (const [period, config] of Object.entries(periods)) {
-    const heading = settings.findIndex((setting) => setting.heading && setting.name === PERIOD_HEADINGS[period]);
-    assert.notEqual(heading, -1, `the settings tab has a ${period} group`);
+    const settings = cardSettings(tab.containerEl, PERIOD_HEADINGS[period]);
     const control = (name, kind) => {
-      const setting = settings.slice(heading + 1).find((candidate) => candidate.name === name);
-      assert.ok(setting, `the ${period} group has a "${name}" setting`);
+      const setting = settings.find((candidate) => candidate.name === name);
+      assert.ok(setting, `the ${period} card has a "${name}" setting`);
       return setting.components.find((component) => component.kind === kind);
     };
     await control('Tracked hours block', 'toggle').change(config.enabled);
@@ -357,8 +395,9 @@ const OWNER_WEEK_START = 0;
 /** The week-start dropdown of the plugin's settings tab. */
 function weekStartDropdown(plugin) {
   const tab = plugin.settingTabs[0];
+  tab.hide();
   tab.display();
-  const setting = tab.containerEl.settings.find((candidate) => candidate.name === 'First day of the week');
+  const setting = allSettings(tab.containerEl).find((candidate) => candidate.name === 'First day of the week');
   assert.ok(setting, 'the settings tab has a "First day of the week" setting');
   return setting.components.find((component) => component.kind === 'dropdown');
 }
@@ -446,16 +485,14 @@ async function scenarioA(runRoot) {
     assert.equal(ctx.plugin.settingTabs.length, 1);
 
     const tab = ctx.plugin.settingTabs[0];
-    tab.display();
-    await sleep(25);
-    const text = settingsText(tab.containerEl);
+    const text = await allPagesText(tab);
     for (const expectedText of [
       'Backups directory',
       'Detect',
       `Snapshot: ${SNAPSHOT_PATH}`,
       'Heading text',
       'Insertion point',
-      'Per period',
+      'Folder',
       'Daily notes',
     ]) {
       assert.ok(text.includes(expectedText), `settings tab should show "${expectedText}"`);
@@ -1450,9 +1487,23 @@ async function scenarioI(runRoot) {
 // ---------------------------------------------------------------------------
 
 async function panelText(tab) {
-  tab.display();
+  await openSettings(tab);
   await sleep(25);
   return settingsText(tab.containerEl);
+}
+
+/** The text of one settings page, freshly opened. */
+async function pageText(tab, page) {
+  if (page === 'general') return panelText(tab);
+  await openSettings(tab, page);
+  return settingsText(tab.containerEl);
+}
+
+/** The text of all three settings pages. */
+async function allPagesText(tab) {
+  const texts = [];
+  for (const page of ['general', 'notes', 'display']) texts.push(...(await pageText(tab, page)));
+  return texts;
 }
 
 async function scenarioJ(runRoot) {
@@ -1501,15 +1552,15 @@ async function scenarioJ(runRoot) {
     assert.equal(ctx.read(weeklyPath), '# Week 51\n', 'without a folder the note is left alone');
 
     await configurePeriods(ctx.plugin, { weekly: fixture.periodSettings().weekly });
-    const text = settingsText(tab.containerEl);
+    const text = await panelText(tab);
     assert.ok(text.includes('Weekly: set up'), 'the status panel follows the change');
 
     await refreshActiveNote(ctx, weeklyPath);
     assert.ok(ctx.read(weeklyPath).includes(START), 'the next refresh writes the block');
   });
 
-  await check('the valid backups row keeps its old wording', () => {
-    const text = settingsText(tab.containerEl);
+  await check('the valid backups row keeps its old wording', async () => {
+    const text = await panelText(tab);
     assert.ok(text.includes(`Backups: ${ctx.backupsDir} (detected automatically).`));
   });
 
@@ -2180,7 +2231,7 @@ async function scenarioM(runRoot) {
   });
 
   await check('the settings tab shows the renamed and new section labels', async () => {
-    const text = await panelText(ctx.plugin.settingTabs[0]);
+    const text = await pageText(ctx.plugin.settingTabs[0], 'notes');
     const labels = [
       'Total', 'Tracked days', 'Average', 'Weekend', 'Focus', 'Tasks done', 'Tasks created',
       'Compared with last period', 'Project table', 'Share change', 'Week table', 'Month table', 'Weekday table',
@@ -2490,16 +2541,147 @@ async function scenarioO(runRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario Q — the settings tab's three pages (#68)
+// ---------------------------------------------------------------------------
+
+async function scenarioQ(runRoot) {
+  group('Scenario Q — the settings tab as three pages: General, Notes and Display');
+
+  const ctx = await setup({ runRoot, label: 'q-settings-pages' });
+  const tab = ctx.plugin.settingTabs[0];
+  const names = () => allSettings(tab.containerEl).filter((setting) => !setting.heading).map((setting) => setting.name);
+
+  await check('Settings opens on General, with three page tabs drawn as tabs', async () => {
+    await openSettings(tab);
+    const tabs = pageTabs(tab);
+    assert.deepEqual(tabs.map((button) => button.getAttribute('data-spt-page')), ['general', 'notes', 'display']);
+    assert.deepEqual(tabs.map((button) => settingsText(button).join('')), ['General', 'Notes', 'Display']);
+    assert.ok(tabs.every((button) => button.tagName === 'button' && button.getAttribute('role') === 'tab'));
+    assert.ok(tabs.every((button) => button.findAll((el) => el.getAttribute('data-icon')).length === 1), 'each tab has an icon');
+    const [list] = tab.containerEl.findAll((el) => el.getAttribute('role') === 'tablist');
+    assert.ok(list && list.hasClass('spt-page-tabs'), 'the tabs sit in one tab list');
+    assert.equal(currentPage(tab), 'general');
+    assert.deepEqual(tabs.map((button) => button.getAttribute('tabindex')), ['0', '-1', '-1']);
+  });
+
+  await check('General holds the status, then a Backups card and a Weeks card', async () => {
+    await openSettings(tab);
+    await sleep(25);
+    const text = settingsText(tab.containerEl);
+    assert.ok(text.includes(`Snapshot: ${SNAPSHOT_PATH}`), 'the status block is on General');
+    assert.deepEqual(cardSettings(tab.containerEl, 'Backups').map((setting) => setting.name), ['Backups directory']);
+    assert.ok(buttonOf(cardSettings(tab.containerEl, 'Backups')[0], 'Detect'), 'Detect sits beside the folder on desktop');
+    assert.deepEqual(cardSettings(tab.containerEl, 'Weeks').map((setting) => setting.name), ['First day of the week', 'Weekend']);
+    assert.ok(!names().includes('Heading text') && !names().includes('Folder'), 'other pages stay hidden');
+  });
+
+  await check('Notes holds each period\'s switch, folder, format and sections in its own card', async () => {
+    await openSettings(tab, 'notes');
+    assert.equal(currentPage(tab), 'notes');
+    for (const heading of Object.values(PERIOD_HEADINGS)) {
+      const card = cardSettings(tab.containerEl, heading).map((setting) => setting.name);
+      assert.deepEqual(card.slice(0, 3), ['Tracked hours block', 'Folder', 'Filename format'], heading);
+      assert.ok(card.includes('Total'), `${heading} offers its sections`);
+    }
+    assert.ok(!names().includes('Backups directory') && !names().includes('Heading text'));
+  });
+
+  await check('Display holds an Hours block card and a Numbers card, as in the lab', async () => {
+    await openSettings(tab, 'display');
+    assert.equal(currentPage(tab), 'display');
+    assert.deepEqual(cardSettings(tab.containerEl, 'Hours block').map((setting) => setting.name), [
+      'Heading text',
+      'Heading level',
+      'Insertion point',
+    ]);
+    assert.deepEqual(cardSettings(tab.containerEl, 'Numbers').map((setting) => setting.name), [
+      'Decimal places',
+      'Show share column',
+      'Show zero-value rows',
+    ]);
+    assert.deepEqual(names(), [
+      'Heading text',
+      'Heading level',
+      'Insertion point',
+      'Decimal places',
+      'Show share column',
+      'Show zero-value rows',
+    ]);
+  });
+
+  await check('a redraw keeps the current page; opening Settings again shows General', async () => {
+    await openSettings(tab, 'display');
+    tab.display();
+    assert.equal(currentPage(tab), 'display');
+    await openSettings(tab);
+    assert.equal(currentPage(tab), 'general');
+  });
+
+  await check('arrow keys, Home and End move between page tabs and wrap around', async () => {
+    await openSettings(tab);
+    const press = async (key) => {
+      const prevented = await pageTab(tab, currentPage(tab)).dispatch('keydown', { key });
+      assert.ok(prevented, `${key} is handled`);
+      return currentPage(tab);
+    };
+    assert.equal(await press('ArrowRight'), 'notes');
+    assert.equal(await press('End'), 'display');
+    assert.equal(await press('ArrowRight'), 'general');
+    assert.equal(await press('ArrowLeft'), 'display');
+    assert.equal(await press('Home'), 'general');
+    assert.equal(El.activeElement, pageTab(tab, 'general'), 'focus follows the selected tab');
+    assert.equal(await pageTab(tab, 'general').dispatch('keydown', { key: 'a' }), false, 'other keys are left alone');
+  });
+
+  await check('every setting is still reachable on one of the pages, and works there', async () => {
+    const reachable = [];
+    for (const page of ['general', 'notes', 'display']) {
+      await openSettings(tab, page);
+      reachable.push(...names());
+    }
+    for (const name of [
+      'Backups directory',
+      'First day of the week',
+      'Weekend',
+      'Heading text',
+      'Heading level',
+      'Insertion point',
+      'Decimal places',
+      'Show share column',
+      'Show zero-value rows',
+      'Tracked hours block',
+      'Folder',
+      'Filename format',
+      'Project table',
+    ]) {
+      assert.ok(reachable.includes(name), `"${name}" is reachable`);
+    }
+
+    await openSettings(tab, 'display');
+    const decimals = cardSettings(tab.containerEl, 'Numbers')[0].components[0];
+    await decimals.change('2');
+    assert.equal(ctx.plugin.settings.decimals, 2);
+    const level = cardSettings(tab.containerEl, 'Hours block')[1].components[0];
+    await level.change('3');
+    assert.equal(ctx.plugin.settings.headingLevel, 3);
+    assert.equal(currentPage(tab), 'display', 'changing a setting keeps the page');
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Scenario P — the weekend from the plugin's settings, chosen with the week strip
 // ---------------------------------------------------------------------------
 
 /** The weekend setting, its strip's cells and its note, freshly drawn by the tab. */
 function weekStripView(plugin, { redraw = true } = {}) {
   const tab = plugin.settingTabs[0];
-  if (redraw) tab.display();
+  if (redraw) {
+    tab.hide();
+    tab.display();
+  }
   // The Weekly notes "Weekend" section toggle shares the name; the strip's
   // setting is the one holding the strip.
-  const setting = tab.containerEl.settings.find(
+  const setting = allSettings(tab.containerEl).find(
     (candidate) =>
       candidate.name === 'Weekend' && candidate.infoEl.findAll((el) => el.hasClass('spt-week-strip')).length > 0,
   );
@@ -2622,7 +2804,7 @@ async function scenarioP(runRoot) {
     const tab = ctx.plugin.settingTabs[0];
     await dropdown.change('0');
     const view = weekStripView(ctx.plugin, { redraw: false });
-    assert.ok(tab.containerEl.settings.includes(view.setting), 'the strip was redrawn in place');
+    assert.ok(allSettings(tab.containerEl).includes(view.setting), 'the strip was redrawn in place');
     assert.deepEqual(view.labels, ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
     assert.equal(view.shape, 'W . . . . . W');
     assert.equal(view.setting.desc, 'Sunday and Saturday. Used for the weekend share.');
@@ -2641,10 +2823,8 @@ async function scenarioP(runRoot) {
   };
 
   await check('weekend share follows the strip on the next render', async () => {
-    const tab = ctx.plugin.settingTabs[0];
-    tab.display();
-    const heading = tab.containerEl.settings.findIndex((setting) => setting.heading && setting.name === 'Weekly notes');
-    const toggle = tab.containerEl.settings.slice(heading + 1).find((setting) => setting.name === 'Weekend');
+    const tab = await openSettings(ctx.plugin.settingTabs[0], 'notes');
+    const toggle = cardSettings(tab.containerEl, PERIOD_HEADINGS.weekly).find((setting) => setting.name === 'Weekend');
     await toggleOf(toggle).change(true);
 
     // Mon 14 Dec 3.5 h, Tue 15 Dec 3 h, Sun 20 Dec 1 h: 7.5 h in W51.
@@ -2703,6 +2883,7 @@ async function main() {
     await scenarioN(runRoot);
     await scenarioO(runRoot);
     await scenarioP(runRoot);
+    await scenarioQ(runRoot);
   } catch (error) {
     checks.push({ group: 'harness', name: 'the run itself', ok: false, error });
     console.log(`\n  ✘ the run stopped early: ${error && error.stack ? error.stack : error}`);
