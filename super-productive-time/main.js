@@ -2280,6 +2280,7 @@ const periods = __require('./periods.js');
 const settingsModule = __require('./settings.js');
 const snapshotModule = __require('./snapshot.js');
 const renderModule = __require('./render.js');
+const sectionsModule = __require('./sections.js');
 const discoverModule = __require('./discover.js');
 const backfillModule = __require('./backfill.js');
 const { decorateNote } = __require('./decorate.js');
@@ -2401,8 +2402,10 @@ module.exports = {
   PREVIEW_VIEWS: previewModule.PREVIEW_VIEWS,
   periodsOn: settingsModule.periodsOn,
   DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
-  APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
-  SECTION_ADD_ONS: renderModule.SECTION_ADD_ONS,
+  APPLICABLE_SECTIONS: sectionsModule.APPLICABLE_SECTIONS,
+  SECTION_ADD_ONS: sectionsModule.SECTION_ADD_ONS,
+  SECTION_KEYS: sectionsModule.SECTION_KEYS,
+  SECTION_LABELS: sectionsModule.SECTION_LABELS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,
@@ -2540,7 +2543,7 @@ __define("note-preview-view.js", function (module, exports, __require) {
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, periodsOn } = __require('./engine.js');
+const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
 const { glow } = __require('./notes-page-view.js');
 
@@ -2579,13 +2582,11 @@ class NotePreviewView {
    * @param {object} options.settings  the live plugin settings
    * @param {{period: string|null, view: string}} options.state  what is picked; edited in place
    * @param {(markdown: string, el: HTMLElement) => Promise<void>} options.renderMarkdown  renders into `el`
-   * @param {Record<string, string>} options.sectionLabels  each section's visible name
    * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
    * @param {(period: string) => void} [options.onShow]  told which period's note is shown
    */
-  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, sectionLabels, setIcon, onShow = () => {} }) {
+  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, setIcon, onShow = () => {} }) {
     this.engine = engine;
-    this.sectionLabels = sectionLabels;
     this.setIcon = setIcon;
     this.settings = settings;
     this.state = state;
@@ -2680,7 +2681,7 @@ class NotePreviewView {
   async cannotShow(period, section, on) {
     if (this.state.view === 'example' || !this.shown) return false;
     const from = this.shown.label;
-    const what = this.sectionLabels[section] || section;
+    const what = SECTION_LABELS[section] || section;
     this.state.view = 'example';
     this.say(
       on
@@ -2925,6 +2926,8 @@ const {
   PERIOD_SHORT_LABELS,
   DEFAULT_FORMATS,
   SECTION_ADD_ONS,
+  SECTION_KEYS,
+  SECTION_LABELS,
   periodsOn,
 } = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
@@ -2976,7 +2979,6 @@ function glow(el, { ring = false } = {}) {
  * @param {Function} options.SettingGroup  Obsidian's `SettingGroup`
  * @param {object} options.engine  the plugin's engine
  * @param {object} options.settings  the live plugin settings, edited in place
- * @param {Record<string, string>} options.sectionLabels  each section's visible name, in block order
  * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
@@ -3065,7 +3067,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
   }
 }
 
-function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist, onSectionChange = () => {} }) {
+function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSectionChange = () => {} }) {
   const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
@@ -3076,7 +3078,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   if (columns.length === 0) return { showColumn };
 
   const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
-  const sections = Object.keys(sectionLabels).filter((section) =>
+  const sections = SECTION_KEYS.filter((section) =>
     columns.some((period) => applicable[period].includes(section)),
   );
   const samples = engine.sectionSamples(columns);
@@ -3102,7 +3104,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       const off = settings.periods[period].sections[parent] !== true;
       cell.toggleClass('spt-grid-off', off);
       box.disabled = off;
-      cell.setAttr('title', off ? `Turn on ${sectionLabels[parent]} first` : '');
+      cell.setAttr('title', off ? `Turn on ${SECTION_LABELS[parent]} first` : '');
     }
   };
 
@@ -3110,7 +3112,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   for (const section of sections) {
     const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
     const name = row.createEl('th', { attr: { scope: 'row' } });
-    name.createDiv({ cls: 'spt-grid-name', text: sectionLabels[section] });
+    name.createDiv({ cls: 'spt-grid-name', text: SECTION_LABELS[section] });
     if (samples[section] && samples[section].text) {
       name.createEl('code', { cls: 'spt-grid-sample', text: samples[section].text });
     }
@@ -3127,7 +3129,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       const box = cell.createEl('input', {
         attr: {
           type: 'checkbox',
-          'aria-label': `${sectionLabels[section]} in ${period} notes`,
+          'aria-label': `${SECTION_LABELS[section]} in ${period} notes`,
           'data-spt-period': period,
           'data-spt-section': section,
         },
@@ -3937,7 +3939,7 @@ __define("render.js", function (module, exports, __require) {
 
 const { dayTotalMs } = __require('./snapshot.js');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = __require('./backups.js');
-const { sectionDefaults } = __require('./settings.js');
+const { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } = __require('./sections.js');
 const { hasWeekendShare } = __require('./weekdays.js');
 
 const MARKERS = {
@@ -4290,39 +4292,13 @@ function periodTotals(days, periodDays) {
   return { totalMs, trackedDays, projects, trackedByDay };
 }
 
-// A section belongs to exactly one period shape. The settings tab hides
-// inapplicable switches, and this table makes the same promise even when a
-// settings file is edited by hand: a daily note never grows a week table.
-const APPLICABLE_SECTIONS = {
-  daily: ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable'],
-  weekly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange',
-  ],
-  monthly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange', 'weekTable', 'weekdayTable',
-  ],
-  quarterly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change',
-    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
-  ],
-  yearly: [
-    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated',
-    'projectTable', 'shareChange', 'monthTable', 'weekdayTable',
-  ],
-};
-
-/**
- * Add-ons: a section that only ever adds to another shown section, keyed by
- * the add-on. Tasks created annotates Tasks done (ADR-0008) and Share change
- * is a column of the project table.
- */
-const SECTION_ADD_ONS = { tasksCreated: 'tasksDone', shareChange: 'projectTable' };
+// The sections table (sections.js) says which period shapes can have each
+// section; render honours it even when a settings file is edited by hand: a
+// daily note never grows a week table.
 
 /** The sections written as one bold stat each, and those written as a table of their own. */
-const STAT_SECTIONS = ['total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change'];
-const TABLE_SECTIONS = ['projectTable', 'weekTable', 'monthTable', 'weekdayTable'];
+const STAT_SECTIONS = sectionsOfKind('stat');
+const TABLE_SECTIONS = sectionsOfKind('table');
 
 /** Where Share change's Δ share column sits in the project table: after Project, Hours and Share. */
 const SHARE_CHANGE_COLUMN = 3;
@@ -5019,6 +4995,95 @@ module.exports = {
 };
 });
 
+__define("sections.js", function (module, exports, __require) {
+'use strict';
+
+// The sections of an hours block, in one table.
+//
+// Every fact about a section lives in its row: its settings key, its visible
+// name, how it appears in the block, what it adds to, whether it is on by
+// default and which periods can have it. The rows are in block order, the
+// order sections appear in a note and in the settings tab's grid. The
+// renderer, the settings defaults and the settings tab all derive from it,
+// so adding a section is one row here plus its rendering.
+//
+// `kind`: `stat` is one bold stat in the block's stat lines, `table` a table of
+// its own, `column` a column of the table it adds to.
+// `addsTo`: an add-on only ever adds to another shown section (Tasks created
+// annotates Tasks done, ADR-0008; Share change is a project-table column).
+// `needsShare`: shown only beside the share column (Show share column).
+// `on`: the base default; a section defaulting off is strict opt-in.
+
+const ALL = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+const LONGER = ['weekly', 'monthly', 'quarterly', 'yearly'];
+
+const SECTIONS = [
+  { key: 'total', label: 'Total', kind: 'stat', on: true, periods: ALL },
+  { key: 'trackedDays', label: 'Tracked days', kind: 'stat', on: false, periods: LONGER },
+  { key: 'average', label: 'Average', kind: 'stat', on: false, periods: LONGER },
+  { key: 'weekendShare', label: 'Weekend', kind: 'stat', on: false, periods: LONGER },
+  { key: 'focusSessions', label: 'Focus', kind: 'stat', on: false, periods: ALL },
+  { key: 'tasksDone', label: 'Tasks done', kind: 'stat', on: false, periods: ALL },
+  { key: 'tasksCreated', label: 'Tasks created', kind: 'stat', addsTo: 'tasksDone', on: false, periods: ALL },
+  {
+    key: 'change',
+    label: 'Compared with last period',
+    kind: 'stat',
+    on: false,
+    periods: ['weekly', 'monthly', 'quarterly'],
+  },
+  { key: 'projectTable', label: 'Project table', kind: 'table', on: true, periods: ALL },
+  {
+    key: 'shareChange',
+    label: 'Share change',
+    kind: 'column',
+    addsTo: 'projectTable',
+    needsShare: true,
+    on: false,
+    periods: LONGER,
+  },
+  { key: 'weekTable', label: 'Week table', kind: 'table', on: false, periods: ['monthly'] },
+  { key: 'monthTable', label: 'Month table', kind: 'table', on: false, periods: ['quarterly', 'yearly'] },
+  { key: 'weekdayTable', label: 'Weekday table', kind: 'table', on: false, periods: ['monthly', 'quarterly', 'yearly'] },
+];
+
+/** Every section key, in block order. */
+const SECTION_KEYS = SECTIONS.map((section) => section.key);
+
+/** Each section's visible name, keyed in block order. */
+const SECTION_LABELS = Object.fromEntries(SECTIONS.map((section) => [section.key, section.label]));
+
+/** Each add-on, keyed by the add-on, naming the section it adds to. */
+const SECTION_ADD_ONS = Object.fromEntries(
+  SECTIONS.filter((section) => section.addsTo).map((section) => [section.key, section.addsTo]),
+);
+
+/** The sections each period can have, in block order. */
+const APPLICABLE_SECTIONS = Object.fromEntries(
+  ALL.map((period) => [period, SECTIONS.filter((section) => section.periods.includes(period)).map((section) => section.key)]),
+);
+
+/** The sections of `kind` (`stat`, `table` or `column`), in block order. */
+function sectionsOfKind(kind) {
+  return SECTIONS.filter((section) => section.kind === kind).map((section) => section.key);
+}
+
+/** Every section's base default; the ones defaulting off are strict opt-in. */
+function sectionDefaults() {
+  return Object.fromEntries(SECTIONS.map((section) => [section.key, section.on]));
+}
+
+module.exports = {
+  SECTIONS,
+  SECTION_KEYS,
+  SECTION_LABELS,
+  SECTION_ADD_ONS,
+  APPLICABLE_SECTIONS,
+  sectionsOfKind,
+  sectionDefaults,
+};
+});
+
 __define("settings-frame-view.js", function (module, exports, __require) {
 'use strict';
 
@@ -5211,6 +5276,7 @@ const {
   normalizeWeekStart,
   normalizeWeekendDays,
 } = __require('./weekdays.js');
+const { sectionDefaults } = __require('./sections.js');
 
 /** The five period kinds, shortest first. */
 const PERIODS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
@@ -5236,25 +5302,6 @@ const PERIOD_SHORT_LABELS = {
 /** The periods that are on, in period order. */
 function periodsOn(settings) {
   return PERIODS.filter((period) => ((settings.periods || {})[period] || {}).enabled === true);
-}
-
-/** Every section's base default; the ones defaulting off are strict opt-in. */
-function sectionDefaults() {
-  return {
-    total: true,
-    trackedDays: false,
-    average: false,
-    weekendShare: false,
-    focusSessions: false,
-    tasksDone: false,
-    tasksCreated: false,
-    change: false,
-    projectTable: true,
-    shareChange: false,
-    weekTable: false,
-    monthTable: false,
-    weekdayTable: false,
-  };
 }
 
 /** The filename format a fresh install fills in for each period. */
@@ -6386,21 +6433,6 @@ const BACKFILL_COMMAND_ID = 'backfill';
 // through the environment's `snapshotFile`.
 const SNAPSHOT_FILE_NAME = 'snapshot.json';
 
-const SECTION_LABELS = {
-  total: 'Total',
-  trackedDays: 'Tracked days',
-  average: 'Average',
-  weekendShare: 'Weekend',
-  focusSessions: 'Focus',
-  tasksDone: 'Tasks done',
-  tasksCreated: 'Tasks created',
-  change: 'Compared with last period',
-  projectTable: 'Project table',
-  shareChange: 'Share change',
-  weekTable: 'Week table',
-  monthTable: 'Month table',
-  weekdayTable: 'Weekday table',
-};
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -7002,7 +7034,6 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
-      sectionLabels: SECTION_LABELS,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
@@ -7015,7 +7046,6 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       settings: this.plugin.settings,
       state: this.previewState,
       renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, '', this.plugin),
-      sectionLabels: SECTION_LABELS,
       setIcon,
       onShow: (period) => grid.showColumn(period),
     });

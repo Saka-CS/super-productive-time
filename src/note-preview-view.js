@@ -26,7 +26,7 @@
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, periodsOn } = require('./engine.js');
+const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = require('./engine.js');
 const { card } = require('./settings-frame-view.js');
 const { glow } = require('./notes-page-view.js');
 
@@ -65,13 +65,11 @@ class NotePreviewView {
    * @param {object} options.settings  the live plugin settings
    * @param {{period: string|null, view: string}} options.state  what is picked; edited in place
    * @param {(markdown: string, el: HTMLElement) => Promise<void>} options.renderMarkdown  renders into `el`
-   * @param {Record<string, string>} options.sectionLabels  each section's visible name
    * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
    * @param {(period: string) => void} [options.onShow]  told which period's note is shown
    */
-  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, sectionLabels, setIcon, onShow = () => {} }) {
+  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, setIcon, onShow = () => {} }) {
     this.engine = engine;
-    this.sectionLabels = sectionLabels;
     this.setIcon = setIcon;
     this.settings = settings;
     this.state = state;
@@ -166,7 +164,7 @@ class NotePreviewView {
   async cannotShow(period, section, on) {
     if (this.state.view === 'example' || !this.shown) return false;
     const from = this.shown.label;
-    const what = this.sectionLabels[section] || section;
+    const what = SECTION_LABELS[section] || section;
     this.state.view = 'example';
     this.say(
       on

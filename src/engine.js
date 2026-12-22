@@ -242,6 +242,7 @@ const periods = require('./periods.js');
 const settingsModule = require('./settings.js');
 const snapshotModule = require('./snapshot.js');
 const renderModule = require('./render.js');
+const sectionsModule = require('./sections.js');
 const discoverModule = require('./discover.js');
 const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
@@ -363,8 +364,10 @@ module.exports = {
   PREVIEW_VIEWS: previewModule.PREVIEW_VIEWS,
   periodsOn: settingsModule.periodsOn,
   DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
-  APPLICABLE_SECTIONS: renderModule.APPLICABLE_SECTIONS,
-  SECTION_ADD_ONS: renderModule.SECTION_ADD_ONS,
+  APPLICABLE_SECTIONS: sectionsModule.APPLICABLE_SECTIONS,
+  SECTION_ADD_ONS: sectionsModule.SECTION_ADD_ONS,
+  SECTION_KEYS: sectionsModule.SECTION_KEYS,
+  SECTION_LABELS: sectionsModule.SECTION_LABELS,
   createDefaultSettings: settingsModule.createDefaultSettings,
   mergeSettings: settingsModule.mergeSettings,
   toggleWeekendDay: weekendModule.toggleWeekendDay,

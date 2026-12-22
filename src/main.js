@@ -66,21 +66,6 @@ const BACKFILL_COMMAND_ID = 'backfill';
 // through the environment's `snapshotFile`.
 const SNAPSHOT_FILE_NAME = 'snapshot.json';
 
-const SECTION_LABELS = {
-  total: 'Total',
-  trackedDays: 'Tracked days',
-  average: 'Average',
-  weekendShare: 'Weekend',
-  focusSessions: 'Focus',
-  tasksDone: 'Tasks done',
-  tasksCreated: 'Tasks created',
-  change: 'Compared with last period',
-  projectTable: 'Project table',
-  shareChange: 'Share change',
-  weekTable: 'Week table',
-  monthTable: 'Month table',
-  weekdayTable: 'Weekday table',
-};
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
@@ -682,7 +667,6 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
-      sectionLabels: SECTION_LABELS,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
       onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
@@ -695,7 +679,6 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       settings: this.plugin.settings,
       state: this.previewState,
       renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, '', this.plugin),
-      sectionLabels: SECTION_LABELS,
       setIcon,
       onShow: (period) => grid.showColumn(period),
     });

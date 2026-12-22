@@ -16,6 +16,8 @@ const {
   PERIOD_SHORT_LABELS,
   DEFAULT_FORMATS,
   SECTION_ADD_ONS,
+  SECTION_KEYS,
+  SECTION_LABELS,
   periodsOn,
 } = require('./engine.js');
 const { card } = require('./settings-frame-view.js');
@@ -67,7 +69,6 @@ function glow(el, { ring = false } = {}) {
  * @param {Function} options.SettingGroup  Obsidian's `SettingGroup`
  * @param {object} options.engine  the plugin's engine
  * @param {object} options.settings  the live plugin settings, edited in place
- * @param {Record<string, string>} options.sectionLabels  each section's visible name, in block order
  * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
@@ -156,7 +157,7 @@ function drawPeriodRows(body, { SettingGroup, engine, settings, persist, redraw 
   }
 }
 
-function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels, persist, onSectionChange = () => {} }) {
+function drawSectionsGrid(body, { SettingGroup, engine, settings, persist, onSectionChange = () => {} }) {
   const columns = periodsOn(settings);
   const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
   const showColumn = (shown) => {
@@ -167,7 +168,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   if (columns.length === 0) return { showColumn };
 
   const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
-  const sections = Object.keys(sectionLabels).filter((section) =>
+  const sections = SECTION_KEYS.filter((section) =>
     columns.some((period) => applicable[period].includes(section)),
   );
   const samples = engine.sectionSamples(columns);
@@ -193,7 +194,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       const off = settings.periods[period].sections[parent] !== true;
       cell.toggleClass('spt-grid-off', off);
       box.disabled = off;
-      cell.setAttr('title', off ? `Turn on ${sectionLabels[parent]} first` : '');
+      cell.setAttr('title', off ? `Turn on ${SECTION_LABELS[parent]} first` : '');
     }
   };
 
@@ -201,7 +202,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
   for (const section of sections) {
     const row = rows.createEl('tr', { cls: SECTION_ADD_ONS[section] ? ['spt-grid-add-on'] : [] });
     const name = row.createEl('th', { attr: { scope: 'row' } });
-    name.createDiv({ cls: 'spt-grid-name', text: sectionLabels[section] });
+    name.createDiv({ cls: 'spt-grid-name', text: SECTION_LABELS[section] });
     if (samples[section] && samples[section].text) {
       name.createEl('code', { cls: 'spt-grid-sample', text: samples[section].text });
     }
@@ -218,7 +219,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
       const box = cell.createEl('input', {
         attr: {
           type: 'checkbox',
-          'aria-label': `${sectionLabels[section]} in ${period} notes`,
+          'aria-label': `${SECTION_LABELS[section]} in ${period} notes`,
           'data-spt-period': period,
           'data-spt-section': section,
         },
