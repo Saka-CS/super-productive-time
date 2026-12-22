@@ -2538,6 +2538,11 @@ __define("note-preview-view.js", function (module, exports, __require) {
 // cleared one is struck out in red and fades. Every change and draw goes
 // through one queue, so rapid clicks never lose a strike-out or mark the
 // wrong note, and a pane no longer on the page drops its queued work.
+//
+// Example fallback (#73): a change the shown view's section list lacks (own
+// hours without it, such as no focus sessions yesterday) switches the preview
+// to Example, which shows every section, and a warning under the data switch
+// says why until the next change or view pick.
 
 const { PERIODS } = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
@@ -2579,10 +2584,14 @@ class NotePreviewView {
    * @param {object} options.settings  the live plugin settings
    * @param {{period: string|null, view: string}} options.state  what is picked; edited in place
    * @param {(markdown: string, el: HTMLElement) => Promise<void>} options.renderMarkdown  renders into `el`
+   * @param {Record<string, string>} options.sectionLabels  each section's visible name
+   * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
    * @param {(period: string) => void} [options.onShow]  told which period's note is shown
    */
-  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, onShow = () => {} }) {
+  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, sectionLabels, setIcon, onShow = () => {} }) {
     this.engine = engine;
+    this.sectionLabels = sectionLabels;
+    this.setIcon = setIcon;
     this.settings = settings;
     this.state = state;
     this.renderMarkdown = renderMarkdown;
@@ -2601,6 +2610,7 @@ class NotePreviewView {
     this.periodBar = group.headerEl.createDiv({ cls: 'spt-preview-periods' });
     const wrap = group.listEl.createDiv({ cls: 'spt-preview' });
     this.viewBar = wrap.createDiv({ cls: 'spt-preview-views' });
+    this.whyEl = wrap.createDiv({ cls: 'spt-preview-why', attr: { role: 'status', 'aria-live': 'polite' } });
     this.pageBox = wrap.createDiv({ cls: 'spt-preview-pagebox' });
     this.footEl = wrap.createDiv({ cls: 'spt-preview-foot' });
     this.page = null;
@@ -2637,21 +2647,22 @@ class NotePreviewView {
 
   async applyChange(period, section, on) {
     this.marked = null;
+    this.say(null);
     if (this.periods().includes(period)) this.state.period = period;
 
     if (!on) {
       // The note as it was, with the part struck out; then the note without it.
       if (!(await this.drawNow({ stillOn: section }))) return;
+      if (!this.shows(section) && !(await this.cannotShow(period, section, on))) return;
       const parts = this.partsOf(section);
-      if (parts.length === 0) await this.cannotShow(period, section, on);
-      else await this.strike(parts);
+      if (parts.length > 0) await this.strike(parts);
       await this.drawNow();
       return;
     }
 
     if (!(await this.drawNow())) return;
-    let parts = this.partsOf(section);
-    if (parts.length === 0 && (await this.cannotShow(period, section, on))) parts = this.partsOf(section);
+    if (!this.shows(section) && !(await this.cannotShow(period, section, on))) return;
+    const parts = this.partsOf(section);
     if (parts.length === 0) return;
     this.marked = { period, section };
     this.mark(parts);
@@ -2659,17 +2670,37 @@ class NotePreviewView {
     this.scrollTo(parts[0]);
   }
 
+  /** Whether the note shown has `section`, by `notePreview`'s section list. */
+  shows(section) {
+    return Boolean(this.shown && this.shown.sections.includes(section));
+  }
+
   /**
    * The note shown cannot show `section` (own hours without it, such as no
-   * focus sessions yesterday). Returns whether it redrew the note so that it
-   * can (#73: switch to Example and say why); until then the grid cell's glow
-   * is the only feedback.
+   * focus sessions yesterday): switch to Example, say why, and redraw it (as
+   * it was, for a cleared box). Returns whether the redrawn note is shown.
+   * Example itself has nowhere else to go; there the grid cell's glow is the
+   * only feedback (Share change with the share column hidden).
    */
   async cannotShow(period, section, on) {
-    void period;
-    void section;
-    void on;
-    return false;
+    if (this.state.view === 'example' || !this.shown) return false;
+    const from = this.shown.label;
+    const what = this.sectionLabels[section] || section;
+    this.state.view = 'example';
+    this.say(
+      on
+        ? `${from} has no ${what} to show, so the preview switched to Example.`
+        : `${from} has no ${what} to show, so the preview switched to Example to show it being removed.`,
+    );
+    return this.drawNow(on ? {} : { stillOn: section });
+  }
+
+  /** Shows `text` as the warning under the data switch, or clears it (`null`). */
+  say(text) {
+    this.whyEl.empty();
+    if (!text) return;
+    this.setIcon(this.whyEl.createSpan({ cls: 'spt-preview-why-icon' }), 'alert-circle');
+    this.whyEl.createSpan({ text });
   }
 
   /** The elements of `section`'s part in the note shown, as `notePreview` places it. */
@@ -2730,6 +2761,7 @@ class NotePreviewView {
 
   /** Shows `view` of the current note. */
   pickView(view) {
+    this.say(null);
     this.state.view = view;
     return this.draw();
   }
@@ -6973,6 +7005,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       settings: this.plugin.settings,
       state: this.previewState,
       renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, '', this.plugin),
+      sectionLabels: SECTION_LABELS,
+      setIcon,
       onShow: (period) => grid.showColumn(period),
     });
     preview.draw();

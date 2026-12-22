@@ -630,6 +630,32 @@
   margin-bottom: var(--size-4-2);
 }
 
+/* Why the preview switched to Example on its own (#73). */
+.spt-settings .spt-preview-why {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0 0 var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+  color: var(--text-warning);
+}
+
+.spt-settings .spt-preview-why:empty {
+  display: none;
+}
+
+.spt-settings .spt-preview-why-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 1px;
+}
+
+.spt-settings .spt-preview-why-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
 /* A segmented switch; the pill slides under the picked option. */
 .spt-settings .spt-switch {
   position: relative;

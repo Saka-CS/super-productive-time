@@ -694,6 +694,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       settings: this.plugin.settings,
       state: this.previewState,
       renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, '', this.plugin),
+      sectionLabels: SECTION_LABELS,
+      setIcon,
       onShow: (period) => grid.showColumn(period),
     });
     preview.draw();
