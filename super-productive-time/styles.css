@@ -1,5 +1,5 @@
 /*
- * Super Productive Time: the settings tab's week strip (#49).
+ * Super Productive Time: the settings tab's pages (#68) and week strip (#49).
  *
  * Hand-written (ADR-0003): Obsidian theme variables only, every selector
  * scoped to the plugin's own classes. The cell rules sit under
@@ -168,4 +168,75 @@
 
 .is-phone .spt-weekend-setting .spt-week-strip button.spt-week-day {
   height: 52px;
+}
+
+/*
+ * The settings frame (#68): General, Notes and Display as underline tabs, an
+ * icon and a label each, the current page underlined in the accent colour. The
+ * tab list sticks to the top of the settings pane while a page scrolls; the
+ * negative top cancels the pane's own top padding so it sits flush.
+ */
+.spt-settings .spt-page-tabs {
+  position: sticky;
+  top: calc(-1 * var(--size-4-12));
+  z-index: 3;
+  display: flex;
+  gap: var(--size-4-4);
+  margin-bottom: var(--size-4-6);
+  padding-top: var(--size-4-2);
+  background-color: var(--background-primary);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.spt-settings .spt-page-tabs button.spt-page-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  height: 40px;
+  margin: 0 0 -1px;
+  padding: 0 var(--size-4-1);
+  background-color: transparent;
+  color: var(--text-muted);
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  font-weight: var(--font-medium);
+  cursor: var(--cursor);
+}
+
+.spt-settings .spt-page-tabs button.spt-page-tab:hover {
+  background-color: transparent;
+  color: var(--text-normal);
+}
+
+.spt-settings .spt-page-tabs button.spt-page-tab.is-active {
+  color: var(--text-normal);
+  border-bottom-color: var(--interactive-accent);
+}
+
+.spt-settings .spt-page-tabs button.spt-page-tab:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 2px;
+}
+
+.spt-settings .spt-page-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.spt-settings .spt-page-tab-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.spt-settings .spt-page-tab.is-active .spt-page-tab-icon {
+  color: var(--interactive-accent);
+}
+
+/* Cards on a page keep the space the lab gave them. */
+.spt-settings .spt-page-body > * + .setting-group {
+  margin-top: var(--size-4-6);
 }

@@ -2,7 +2,7 @@
   "id": "super-productive-time",
   "name": "Super Productive Time",
   "version": "1.0.0",
-  "minAppVersion": "1.8.7",
+  "minAppVersion": "1.11.0",
   "description": "Writes tracked hours from Super Productivity into Calendar Plus periodic notes.",
   "author": "Saka404",
   "isDesktopOnly": false

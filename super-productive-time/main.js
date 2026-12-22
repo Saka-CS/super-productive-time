@@ -3966,6 +3966,153 @@ module.exports = {
 };
 });
 
+__define("settings-frame-view.js", function (module, exports, __require) {
+'use strict';
+
+// The settings tab's frame (#68): three pages, General, Notes and Display,
+// picked with underline tabs that stay at the top while the page scrolls, and
+// the native setting groups (cards) the pages are built from. Its look lives
+// in styles.css (ADR-0003).
+//
+// Part of the Obsidian adapter: it uses Obsidian's DOM helpers (`createDiv`,
+// `createEl`) and is handed `SettingGroup` and `setIcon`, but it never imports
+// `obsidian` itself. Which page shows is the tab's business, not the
+// settings': Settings always opens on General.
+
+const SETTINGS_PAGES = [
+  { id: 'general', label: 'General', icon: 'gauge' },
+  { id: 'notes', label: 'Notes', icon: 'notebook-pen' },
+  { id: 'display', label: 'Display', icon: 'palette' },
+];
+
+const FIRST_PAGE = SETTINGS_PAGES[0].id;
+
+const PANEL_ID = 'spt-page-panel';
+
+/** The keyboard model of the page tabs: the page `key` moves to from `index`, or null. */
+function pageForKey(index, key) {
+  const last = SETTINGS_PAGES.length - 1;
+  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last }[key];
+  if (next === undefined) return null;
+  return SETTINGS_PAGES[(next + SETTINGS_PAGES.length) % SETTINGS_PAGES.length].id;
+}
+
+/**
+ * Draws the frame into `containerEl`: the tab list, then an empty page body
+ * the caller fills (`frame.body`); `frame.tabs` holds each page's tab button.
+ *
+ * @param {object} options
+ * @param {string} options.page  the id of the page shown
+ * @param {(page: string) => void} options.pick  shows `page`
+ * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
+ */
+function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
+  const root = containerEl.createDiv({ cls: 'spt-settings' });
+  // No aria-label on the list: Obsidian shows any aria-label as a hover
+  // tooltip, and it would pop up over every tab. Each tab names itself.
+  const list = root.createDiv({ cls: 'spt-page-tabs', attr: { role: 'tablist' } });
+
+  const tabs = {};
+  SETTINGS_PAGES.forEach((entry, index) => {
+    const active = entry.id === page;
+    const button = list.createEl('button', {
+      cls: active ? ['spt-page-tab', 'is-active'] : ['spt-page-tab'],
+      attr: {
+        type: 'button',
+        role: 'tab',
+        id: `spt-page-tab-${entry.id}`,
+        'aria-selected': String(active),
+        'aria-controls': PANEL_ID,
+        tabindex: active ? '0' : '-1',
+        'data-spt-page': entry.id,
+        'data-spt-focus': `page:${entry.id}`,
+      },
+    });
+    const icon = button.createSpan({ cls: 'spt-page-tab-icon', attr: { 'aria-hidden': 'true' } });
+    setIcon(icon, entry.icon);
+    button.createSpan({ cls: 'spt-page-tab-label', text: entry.label });
+    tabs[entry.id] = button;
+
+    button.addEventListener('click', () => pick(entry.id));
+    button.addEventListener('keydown', (event) => {
+      const target = pageForKey(index, event.key);
+      if (!target) return;
+      event.preventDefault();
+      pick(target, { focusTab: true });
+    });
+  });
+
+  const body = root.createDiv({
+    cls: 'spt-page-body',
+    attr: { role: 'tabpanel', id: PANEL_ID, 'aria-labelledby': `spt-page-tab-${page}` },
+  });
+  return { root, list, tabs, body };
+}
+
+/**
+ * A native setting group (a card) under `el`. `add` builds one setting row in
+ * it and marks the row so a redraw can put focus back on the same control.
+ */
+function card(SettingGroup, el, heading, key = heading) {
+  const group = new SettingGroup(el);
+  if (heading) group.setHeading(heading);
+  let rows = 0;
+  return {
+    group,
+    add(configure) {
+      const row = (rows += 1);
+      group.addSetting((setting) => {
+        configure(setting);
+        setting.settingEl.setAttribute('data-spt-focus', `${key}:${row}`);
+      });
+      return this;
+    },
+  };
+}
+
+const FOCUSABLE = 'input, select, textarea, button, [tabindex]';
+
+/**
+ * Where focus is inside `containerEl`, as a key a later redraw can find again:
+ * the nearest marked element and the control's place among its focusables.
+ */
+function rememberFocus(containerEl) {
+  const doc = containerEl.ownerDocument;
+  const active = doc && doc.activeElement;
+  if (!active || !containerEl.contains(active) || typeof active.closest !== 'function') return null;
+  const marked = active.closest('[data-spt-focus]');
+  if (!marked) return null;
+  const key = marked.getAttribute('data-spt-focus');
+  // A row can be focusable itself (Obsidian gives rows a tabindex for its
+  // keyboard model), so remember whether the row or a control in it had focus.
+  if (active === marked) return { key, index: -1 };
+  return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)) };
+}
+
+/** Focuses the control `memory` names after a redraw, without scrolling. */
+function restoreFocus(containerEl, memory) {
+  if (!memory || typeof containerEl.querySelector !== 'function') return;
+  const marked = [...containerEl.querySelectorAll('[data-spt-focus]')].find(
+    (el) => el.getAttribute('data-spt-focus') === memory.key,
+  );
+  if (!marked) return;
+  const target =
+    memory.index < 0
+      ? marked
+      : marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
+  if (target) target.focus({ preventScroll: true });
+}
+
+module.exports = {
+  SETTINGS_PAGES,
+  FIRST_PAGE,
+  drawSettingsFrame,
+  card,
+  rememberFocus,
+  restoreFocus,
+};
+});
+
 __define("settings.js", function (module, exports, __require) {
 'use strict';
 
@@ -4713,6 +4860,8 @@ const {
   Notice,
   PluginSettingTab,
   Setting,
+  SettingGroup,
+  setIcon,
   Modal,
   Platform,
   TFile,
@@ -4744,6 +4893,13 @@ const {
 } = __require('./diagnosis.js');
 const { desktopOnly } = __require('./platform.js');
 const { WeekStripView } = __require('./week-strip-view.js');
+const {
+  FIRST_PAGE,
+  drawSettingsFrame,
+  card,
+  rememberFocus,
+  restoreFocus,
+} = __require('./settings-frame-view.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -5073,23 +5229,54 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    // The page shown lives only here, never in the settings: Settings always
+    // opens on General, and a redraw while it stays open keeps the page.
+    this.page = FIRST_PAGE;
     this.statusEl = null;
     this.statusRequest = 0;
     this.backupsDirText = null;
+    this.weekStrip = null;
   }
 
-  display() {
+  display({ focusTab = false } = {}) {
     const { containerEl } = this;
+    const focus = rememberFocus(containerEl);
+    const scrollTop = containerEl.scrollTop;
     containerEl.empty();
     this.statusEl = null;
     this.backupsDirText = null;
+    this.weekStrip = null;
 
-    this.renderData(containerEl);
-    this.renderDisplay(containerEl);
-    this.renderPeriods(containerEl);
-    this.renderWeeks(containerEl);
+    const frame = drawSettingsFrame(containerEl, {
+      page: this.page,
+      pick: (page, options) => this.showPage(page, options),
+      setIcon,
+    });
+    if (this.page === 'notes') this.renderNotes(frame.body);
+    else if (this.page === 'display') this.renderDisplay(frame.body);
+    else this.renderGeneral(frame.body);
+
+    containerEl.scrollTop = scrollTop;
+    if (focusTab) frame.tabs[this.page].focus();
+    else restoreFocus(containerEl, focus);
 
     this.refreshStatus();
+  }
+
+  /** Obsidian calls this when Settings closes or another tab is picked. */
+  hide() {
+    super.hide();
+    this.page = FIRST_PAGE;
+    this.statusEl = null;
+    this.weekStrip = null;
+  }
+
+  /** Shows `page` from its top; `focusTab` puts focus on its tab (keyboard). */
+  showPage(page, { focusTab = false } = {}) {
+    const changed = page !== this.page;
+    this.page = page;
+    if (changed) this.containerEl.scrollTop = 0;
+    this.display({ focusTab });
   }
 
   /** Saves first, then redraws the status panel so it never shows stale facts. */
@@ -5103,33 +5290,38 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     await this.refreshStatus();
   }
 
-  renderData(containerEl) {
-    new Setting(containerEl).setName('Data').setHeading();
+  /** General: the status for now (#69 replaces it), then the Backups and Weeks cards. */
+  renderGeneral(body) {
+    this.statusEl = body.createDiv({ cls: 'spt-status' });
+    this.renderBackups(body);
+    this.renderWeeks(body);
+  }
 
-    const setting = new Setting(containerEl)
-      .setName('Backups directory')
-      .setDesc(
-        'Super Productivity backup folder. Leave empty to detect it automatically on desktop.',
-      )
-      .addText((text) => {
-        this.backupsDirText = text;
-        text
-          .setPlaceholder('/path/to/backups')
-          .setValue(this.plugin.settings.backupsDir)
-          .onChange((value) =>
-            this.persist(() => {
-              this.plugin.settings.backupsDir = value.trim();
-            }),
-          );
-      });
+  renderBackups(body) {
+    card(SettingGroup, body, 'Backups').add((setting) => {
+      setting
+        .setName('Backups directory')
+        .setDesc(
+          'Super Productivity backup folder. Leave empty to detect it automatically on desktop.',
+        )
+        .addText((text) => {
+          this.backupsDirText = text;
+          text
+            .setPlaceholder('/path/to/backups')
+            .setValue(this.plugin.settings.backupsDir)
+            .onChange((value) =>
+              this.persist(() => {
+                this.plugin.settings.backupsDir = value.trim();
+              }),
+            );
+        });
 
-    if (Platform.isDesktopApp) {
-      setting.addButton((button) =>
-        button.setButtonText('Detect').onClick(() => this.detectBackups()),
-      );
-    }
-
-    this.statusEl = containerEl.createDiv();
+      if (Platform.isDesktopApp) {
+        setting.addButton((button) =>
+          button.setButtonText('Detect').onClick(() => this.detectBackups()),
+        );
+      }
+    });
   }
 
   /** Runs discovery, fills the field on success, and explains a failure. */
@@ -5241,179 +5433,190 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     }
   }
 
-  renderDisplay(containerEl) {
+  /** Display: the Hours block and Numbers cards, as in the lab. */
+  renderDisplay(body) {
     const settings = this.plugin.settings;
 
-    new Setting(containerEl).setName('Display').setHeading();
-
-    new Setting(containerEl)
-      .setName('Heading text')
-      .setDesc('The heading above the hours block. Leave empty to omit it.')
-      .addText((text) =>
-        text
-          .setPlaceholder('Tracked hours')
-          .setValue(settings.heading)
-          .onChange((value) =>
+    card(SettingGroup, body, 'Hours block')
+      .add((setting) =>
+        setting
+          .setName('Heading text')
+          .setDesc('The heading above the hours block. Leave empty to omit it.')
+          .addText((text) =>
+            text
+              .setPlaceholder('Tracked hours')
+              .setValue(settings.heading)
+              .onChange((value) =>
+                this.persist(() => {
+                  settings.heading = value;
+                }),
+              ),
+          ),
+      )
+      .add((setting) =>
+        setting.setName('Heading level').addDropdown((dropdown) => {
+          for (let level = 1; level <= 6; level += 1) {
+            dropdown.addOption(String(level), `Heading ${level}`);
+          }
+          dropdown.setValue(String(settings.headingLevel)).onChange((value) =>
             this.persist(() => {
-              settings.heading = value;
+              settings.headingLevel = Number(value);
             }),
+          );
+        }),
+      )
+      .add((setting) =>
+        setting
+          .setName('Insertion point')
+          .setDesc('Where a new block is placed in the note.')
+          .addDropdown((dropdown) =>
+            dropdown
+              .addOption('after-frontmatter', 'After frontmatter')
+              .addOption('end', 'End of note')
+              .setValue(settings.insertion)
+              .onChange((value) =>
+                this.persist(() => {
+                  settings.insertion = value;
+                }),
+              ),
           ),
       );
 
-    new Setting(containerEl).setName('Heading level').addDropdown((dropdown) => {
-      for (let level = 1; level <= 6; level += 1) {
-        dropdown.addOption(String(level), `Heading ${level}`);
-      }
-      dropdown.setValue(String(settings.headingLevel)).onChange((value) =>
-        this.persist(() => {
-          settings.headingLevel = Number(value);
-        }),
-      );
-    });
-
-    new Setting(containerEl)
-      .setName('Decimal places')
-      .setDesc('How many decimals hours are shown with.')
-      .addDropdown((dropdown) => {
-        for (const decimals of [0, 1, 2]) {
-          dropdown.addOption(String(decimals), String(decimals));
-        }
-        dropdown.setValue(String(settings.decimals)).onChange((value) =>
-          this.persist(() => {
-            settings.decimals = Number(value);
+    card(SettingGroup, body, 'Numbers')
+      .add((setting) =>
+        setting
+          .setName('Decimal places')
+          .setDesc('How many decimals hours are shown with.')
+          .addDropdown((dropdown) => {
+            for (const decimals of [0, 1, 2]) {
+              dropdown.addOption(String(decimals), String(decimals));
+            }
+            dropdown.setValue(String(settings.decimals)).onChange((value) =>
+              this.persist(() => {
+                settings.decimals = Number(value);
+              }),
+            );
           }),
-        );
-      });
-
-    new Setting(containerEl)
-      .setName('Show share column')
-      .setDesc('Show each project as a percentage of the period total.')
-      .addToggle((toggle) =>
-        toggle.setValue(settings.showShare !== false).onChange((value) =>
-          this.persist(() => {
-            settings.showShare = value;
-          }),
-        ),
-      );
-
-    new Setting(containerEl)
-      .setName('Show zero-value rows')
-      .setDesc('Include weeks and months that have no tracked hours.')
-      .addToggle((toggle) =>
-        toggle.setValue(settings.showZeroRows === true).onChange((value) =>
-          this.persist(() => {
-            settings.showZeroRows = value;
-          }),
-        ),
-      );
-
-    new Setting(containerEl)
-      .setName('Insertion point')
-      .setDesc('Where a new block is placed in the note.')
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption('after-frontmatter', 'After frontmatter')
-          .addOption('end', 'End of note')
-          .setValue(settings.insertion)
-          .onChange((value) =>
-            this.persist(() => {
-              settings.insertion = value;
-            }),
+      )
+      .add((setting) =>
+        setting
+          .setName('Show share column')
+          .setDesc('Show each project as a percentage of the period total.')
+          .addToggle((toggle) =>
+            toggle.setValue(settings.showShare !== false).onChange((value) =>
+              this.persist(() => {
+                settings.showShare = value;
+              }),
+            ),
+          ),
+      )
+      .add((setting) =>
+        setting
+          .setName('Show zero-value rows')
+          .setDesc('Include weeks and months that have no tracked hours.')
+          .addToggle((toggle) =>
+            toggle.setValue(settings.showZeroRows === true).onChange((value) =>
+              this.persist(() => {
+                settings.showZeroRows = value;
+              }),
+            ),
           ),
       );
   }
 
-  renderPeriods(containerEl) {
+  /** Notes: today's per-period controls, one card per period (#70 redesigns them). */
+  renderNotes(body) {
     const settings = this.plugin.settings;
-
-    new Setting(containerEl).setName('Per period').setHeading();
 
     for (const period of PERIODS) {
       const config = settings.periods[period];
+      const periodCard = card(SettingGroup, body, SETTINGS_PERIOD_LABELS[period]);
 
-      new Setting(containerEl).setName(SETTINGS_PERIOD_LABELS[period]).setHeading();
-
-      new Setting(containerEl)
-        .setName('Tracked hours block')
-        .setDesc(`Write the hours block into ${period} notes.`)
-        .addToggle((toggle) =>
-          toggle.setValue(config.enabled === true).onChange((value) =>
-            this.persist(() => {
-              config.enabled = value;
-            }),
-          ),
-        );
-
-      new Setting(containerEl)
-        .setName('Folder')
-        .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
-        .addText((text) =>
-          text.setValue(config.folder).onChange((value) =>
-            this.persist(() => {
-              config.folder = value.trim();
-            }),
-          ),
-        );
-
-      new Setting(containerEl)
-        .setName('Filename format')
-        .setDesc(`The moment.js format of ${period} note titles.`)
-        .addText((text) =>
-          text.setValue(config.format).onChange((value) =>
-            this.persist(() => {
-              config.format = value;
-            }),
-          ),
+      periodCard
+        .add((setting) =>
+          setting
+            .setName('Tracked hours block')
+            .setDesc(`Write the hours block into ${period} notes.`)
+            .addToggle((toggle) =>
+              toggle.setValue(config.enabled === true).onChange((value) =>
+                this.persist(() => {
+                  config.enabled = value;
+                }),
+              ),
+            ),
+        )
+        .add((setting) =>
+          setting
+            .setName('Folder')
+            .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
+            .addText((text) =>
+              text.setValue(config.folder).onChange((value) =>
+                this.persist(() => {
+                  config.folder = value.trim();
+                }),
+              ),
+            ),
+        )
+        .add((setting) =>
+          setting
+            .setName('Filename format')
+            .setDesc(`The moment.js format of ${period} note titles.`)
+            .addText((text) =>
+              text.setValue(config.format).onChange((value) =>
+                this.persist(() => {
+                  config.format = value;
+                }),
+              ),
+            ),
         );
 
       // The engine owns which sections a period can carry; the tab only asks.
       for (const section of this.plugin.engine.applicableSections(period)) {
-        new Setting(containerEl).setName(SECTION_LABELS[section] || section).addToggle((toggle) =>
-          toggle.setValue(config.sections[section] === true).onChange((value) =>
-            this.persist(() => {
-              config.sections[section] = value;
-            }),
+        periodCard.add((setting) =>
+          setting.setName(SECTION_LABELS[section] || section).addToggle((toggle) =>
+            toggle.setValue(config.sections[section] === true).onChange((value) =>
+              this.persist(() => {
+                config.sections[section] = value;
+              }),
+            ),
           ),
         );
       }
     }
   }
 
-  renderWeeks(containerEl) {
+  /** The Weeks card: first day of the week, then the weekend's week strip (#49). */
+  renderWeeks(body) {
     const settings = this.plugin.settings;
 
-    new Setting(containerEl).setName('Weeks').setHeading();
-
-    new Setting(containerEl)
-      .setName('First day of the week')
-      .setDesc(
-        'Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January.',
-      )
-      .addDropdown((dropdown) => {
-        for (const [day, label] of WEEKDAY_OPTIONS) dropdown.addOption(String(day), label);
-        dropdown.setValue(String(settings.weekStart)).onChange((value) =>
-          this.persist(() => {
-            settings.weekStart = Number(value);
-            if (this.weekStrip) this.weekStrip.draw();
+    card(SettingGroup, body, 'Weeks')
+      .add((setting) =>
+        setting
+          .setName('First day of the week')
+          .setDesc(
+            'Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January.',
+          )
+          .addDropdown((dropdown) => {
+            for (const [day, label] of WEEKDAY_OPTIONS) dropdown.addOption(String(day), label);
+            dropdown.setValue(String(settings.weekStart)).onChange((value) =>
+              this.persist(() => {
+                settings.weekStart = Number(value);
+                if (this.weekStrip) this.weekStrip.draw();
+              }),
+            );
           }),
-        );
+      )
+      .add((setting) => {
+        setting.setName('Weekend').setClass('spt-weekend-setting');
+        this.weekStrip = new WeekStripView(setting, {
+          read: () => this.plugin.engine.weekendStrip(),
+          toggle: (day, redraw) =>
+            this.persist(() => {
+              settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
+              redraw();
+            }),
+        });
       });
-
-    this.renderWeekend(containerEl);
-  }
-
-  /** The weekend's week strip (#49), on its own row under the setting's name and description. */
-  renderWeekend(containerEl) {
-    const settings = this.plugin.settings;
-    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
-    this.weekStrip = new WeekStripView(setting, {
-      read: () => this.plugin.engine.weekendStrip(),
-      toggle: (day, redraw) =>
-        this.persist(() => {
-          settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
-          redraw();
-        }),
-    });
   }
 }
 

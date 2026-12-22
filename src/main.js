@@ -12,6 +12,8 @@ const {
   Notice,
   PluginSettingTab,
   Setting,
+  SettingGroup,
+  setIcon,
   Modal,
   Platform,
   TFile,
@@ -43,6 +45,13 @@ const {
 } = require('./diagnosis.js');
 const { desktopOnly } = require('./platform.js');
 const { WeekStripView } = require('./week-strip-view.js');
+const {
+  FIRST_PAGE,
+  drawSettingsFrame,
+  card,
+  rememberFocus,
+  restoreFocus,
+} = require('./settings-frame-view.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -372,23 +381,54 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    // The page shown lives only here, never in the settings: Settings always
+    // opens on General, and a redraw while it stays open keeps the page.
+    this.page = FIRST_PAGE;
     this.statusEl = null;
     this.statusRequest = 0;
     this.backupsDirText = null;
+    this.weekStrip = null;
   }
 
-  display() {
+  display({ focusTab = false } = {}) {
     const { containerEl } = this;
+    const focus = rememberFocus(containerEl);
+    const scrollTop = containerEl.scrollTop;
     containerEl.empty();
     this.statusEl = null;
     this.backupsDirText = null;
+    this.weekStrip = null;
 
-    this.renderData(containerEl);
-    this.renderDisplay(containerEl);
-    this.renderPeriods(containerEl);
-    this.renderWeeks(containerEl);
+    const frame = drawSettingsFrame(containerEl, {
+      page: this.page,
+      pick: (page, options) => this.showPage(page, options),
+      setIcon,
+    });
+    if (this.page === 'notes') this.renderNotes(frame.body);
+    else if (this.page === 'display') this.renderDisplay(frame.body);
+    else this.renderGeneral(frame.body);
+
+    containerEl.scrollTop = scrollTop;
+    if (focusTab) frame.tabs[this.page].focus();
+    else restoreFocus(containerEl, focus);
 
     this.refreshStatus();
+  }
+
+  /** Obsidian calls this when Settings closes or another tab is picked. */
+  hide() {
+    super.hide();
+    this.page = FIRST_PAGE;
+    this.statusEl = null;
+    this.weekStrip = null;
+  }
+
+  /** Shows `page` from its top; `focusTab` puts focus on its tab (keyboard). */
+  showPage(page, { focusTab = false } = {}) {
+    const changed = page !== this.page;
+    this.page = page;
+    if (changed) this.containerEl.scrollTop = 0;
+    this.display({ focusTab });
   }
 
   /** Saves first, then redraws the status panel so it never shows stale facts. */
@@ -402,33 +442,38 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     await this.refreshStatus();
   }
 
-  renderData(containerEl) {
-    new Setting(containerEl).setName('Data').setHeading();
+  /** General: the status for now (#69 replaces it), then the Backups and Weeks cards. */
+  renderGeneral(body) {
+    this.statusEl = body.createDiv({ cls: 'spt-status' });
+    this.renderBackups(body);
+    this.renderWeeks(body);
+  }
 
-    const setting = new Setting(containerEl)
-      .setName('Backups directory')
-      .setDesc(
-        'Super Productivity backup folder. Leave empty to detect it automatically on desktop.',
-      )
-      .addText((text) => {
-        this.backupsDirText = text;
-        text
-          .setPlaceholder('/path/to/backups')
-          .setValue(this.plugin.settings.backupsDir)
-          .onChange((value) =>
-            this.persist(() => {
-              this.plugin.settings.backupsDir = value.trim();
-            }),
-          );
-      });
+  renderBackups(body) {
+    card(SettingGroup, body, 'Backups').add((setting) => {
+      setting
+        .setName('Backups directory')
+        .setDesc(
+          'Super Productivity backup folder. Leave empty to detect it automatically on desktop.',
+        )
+        .addText((text) => {
+          this.backupsDirText = text;
+          text
+            .setPlaceholder('/path/to/backups')
+            .setValue(this.plugin.settings.backupsDir)
+            .onChange((value) =>
+              this.persist(() => {
+                this.plugin.settings.backupsDir = value.trim();
+              }),
+            );
+        });
 
-    if (Platform.isDesktopApp) {
-      setting.addButton((button) =>
-        button.setButtonText('Detect').onClick(() => this.detectBackups()),
-      );
-    }
-
-    this.statusEl = containerEl.createDiv();
+      if (Platform.isDesktopApp) {
+        setting.addButton((button) =>
+          button.setButtonText('Detect').onClick(() => this.detectBackups()),
+        );
+      }
+    });
   }
 
   /** Runs discovery, fills the field on success, and explains a failure. */
@@ -540,179 +585,190 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     }
   }
 
-  renderDisplay(containerEl) {
+  /** Display: the Hours block and Numbers cards, as in the lab. */
+  renderDisplay(body) {
     const settings = this.plugin.settings;
 
-    new Setting(containerEl).setName('Display').setHeading();
-
-    new Setting(containerEl)
-      .setName('Heading text')
-      .setDesc('The heading above the hours block. Leave empty to omit it.')
-      .addText((text) =>
-        text
-          .setPlaceholder('Tracked hours')
-          .setValue(settings.heading)
-          .onChange((value) =>
+    card(SettingGroup, body, 'Hours block')
+      .add((setting) =>
+        setting
+          .setName('Heading text')
+          .setDesc('The heading above the hours block. Leave empty to omit it.')
+          .addText((text) =>
+            text
+              .setPlaceholder('Tracked hours')
+              .setValue(settings.heading)
+              .onChange((value) =>
+                this.persist(() => {
+                  settings.heading = value;
+                }),
+              ),
+          ),
+      )
+      .add((setting) =>
+        setting.setName('Heading level').addDropdown((dropdown) => {
+          for (let level = 1; level <= 6; level += 1) {
+            dropdown.addOption(String(level), `Heading ${level}`);
+          }
+          dropdown.setValue(String(settings.headingLevel)).onChange((value) =>
             this.persist(() => {
-              settings.heading = value;
+              settings.headingLevel = Number(value);
             }),
+          );
+        }),
+      )
+      .add((setting) =>
+        setting
+          .setName('Insertion point')
+          .setDesc('Where a new block is placed in the note.')
+          .addDropdown((dropdown) =>
+            dropdown
+              .addOption('after-frontmatter', 'After frontmatter')
+              .addOption('end', 'End of note')
+              .setValue(settings.insertion)
+              .onChange((value) =>
+                this.persist(() => {
+                  settings.insertion = value;
+                }),
+              ),
           ),
       );
 
-    new Setting(containerEl).setName('Heading level').addDropdown((dropdown) => {
-      for (let level = 1; level <= 6; level += 1) {
-        dropdown.addOption(String(level), `Heading ${level}`);
-      }
-      dropdown.setValue(String(settings.headingLevel)).onChange((value) =>
-        this.persist(() => {
-          settings.headingLevel = Number(value);
-        }),
-      );
-    });
-
-    new Setting(containerEl)
-      .setName('Decimal places')
-      .setDesc('How many decimals hours are shown with.')
-      .addDropdown((dropdown) => {
-        for (const decimals of [0, 1, 2]) {
-          dropdown.addOption(String(decimals), String(decimals));
-        }
-        dropdown.setValue(String(settings.decimals)).onChange((value) =>
-          this.persist(() => {
-            settings.decimals = Number(value);
+    card(SettingGroup, body, 'Numbers')
+      .add((setting) =>
+        setting
+          .setName('Decimal places')
+          .setDesc('How many decimals hours are shown with.')
+          .addDropdown((dropdown) => {
+            for (const decimals of [0, 1, 2]) {
+              dropdown.addOption(String(decimals), String(decimals));
+            }
+            dropdown.setValue(String(settings.decimals)).onChange((value) =>
+              this.persist(() => {
+                settings.decimals = Number(value);
+              }),
+            );
           }),
-        );
-      });
-
-    new Setting(containerEl)
-      .setName('Show share column')
-      .setDesc('Show each project as a percentage of the period total.')
-      .addToggle((toggle) =>
-        toggle.setValue(settings.showShare !== false).onChange((value) =>
-          this.persist(() => {
-            settings.showShare = value;
-          }),
-        ),
-      );
-
-    new Setting(containerEl)
-      .setName('Show zero-value rows')
-      .setDesc('Include weeks and months that have no tracked hours.')
-      .addToggle((toggle) =>
-        toggle.setValue(settings.showZeroRows === true).onChange((value) =>
-          this.persist(() => {
-            settings.showZeroRows = value;
-          }),
-        ),
-      );
-
-    new Setting(containerEl)
-      .setName('Insertion point')
-      .setDesc('Where a new block is placed in the note.')
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption('after-frontmatter', 'After frontmatter')
-          .addOption('end', 'End of note')
-          .setValue(settings.insertion)
-          .onChange((value) =>
-            this.persist(() => {
-              settings.insertion = value;
-            }),
+      )
+      .add((setting) =>
+        setting
+          .setName('Show share column')
+          .setDesc('Show each project as a percentage of the period total.')
+          .addToggle((toggle) =>
+            toggle.setValue(settings.showShare !== false).onChange((value) =>
+              this.persist(() => {
+                settings.showShare = value;
+              }),
+            ),
+          ),
+      )
+      .add((setting) =>
+        setting
+          .setName('Show zero-value rows')
+          .setDesc('Include weeks and months that have no tracked hours.')
+          .addToggle((toggle) =>
+            toggle.setValue(settings.showZeroRows === true).onChange((value) =>
+              this.persist(() => {
+                settings.showZeroRows = value;
+              }),
+            ),
           ),
       );
   }
 
-  renderPeriods(containerEl) {
+  /** Notes: today's per-period controls, one card per period (#70 redesigns them). */
+  renderNotes(body) {
     const settings = this.plugin.settings;
-
-    new Setting(containerEl).setName('Per period').setHeading();
 
     for (const period of PERIODS) {
       const config = settings.periods[period];
+      const periodCard = card(SettingGroup, body, SETTINGS_PERIOD_LABELS[period]);
 
-      new Setting(containerEl).setName(SETTINGS_PERIOD_LABELS[period]).setHeading();
-
-      new Setting(containerEl)
-        .setName('Tracked hours block')
-        .setDesc(`Write the hours block into ${period} notes.`)
-        .addToggle((toggle) =>
-          toggle.setValue(config.enabled === true).onChange((value) =>
-            this.persist(() => {
-              config.enabled = value;
-            }),
-          ),
-        );
-
-      new Setting(containerEl)
-        .setName('Folder')
-        .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
-        .addText((text) =>
-          text.setValue(config.folder).onChange((value) =>
-            this.persist(() => {
-              config.folder = value.trim();
-            }),
-          ),
-        );
-
-      new Setting(containerEl)
-        .setName('Filename format')
-        .setDesc(`The moment.js format of ${period} note titles.`)
-        .addText((text) =>
-          text.setValue(config.format).onChange((value) =>
-            this.persist(() => {
-              config.format = value;
-            }),
-          ),
+      periodCard
+        .add((setting) =>
+          setting
+            .setName('Tracked hours block')
+            .setDesc(`Write the hours block into ${period} notes.`)
+            .addToggle((toggle) =>
+              toggle.setValue(config.enabled === true).onChange((value) =>
+                this.persist(() => {
+                  config.enabled = value;
+                }),
+              ),
+            ),
+        )
+        .add((setting) =>
+          setting
+            .setName('Folder')
+            .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
+            .addText((text) =>
+              text.setValue(config.folder).onChange((value) =>
+                this.persist(() => {
+                  config.folder = value.trim();
+                }),
+              ),
+            ),
+        )
+        .add((setting) =>
+          setting
+            .setName('Filename format')
+            .setDesc(`The moment.js format of ${period} note titles.`)
+            .addText((text) =>
+              text.setValue(config.format).onChange((value) =>
+                this.persist(() => {
+                  config.format = value;
+                }),
+              ),
+            ),
         );
 
       // The engine owns which sections a period can carry; the tab only asks.
       for (const section of this.plugin.engine.applicableSections(period)) {
-        new Setting(containerEl).setName(SECTION_LABELS[section] || section).addToggle((toggle) =>
-          toggle.setValue(config.sections[section] === true).onChange((value) =>
-            this.persist(() => {
-              config.sections[section] = value;
-            }),
+        periodCard.add((setting) =>
+          setting.setName(SECTION_LABELS[section] || section).addToggle((toggle) =>
+            toggle.setValue(config.sections[section] === true).onChange((value) =>
+              this.persist(() => {
+                config.sections[section] = value;
+              }),
+            ),
           ),
         );
       }
     }
   }
 
-  renderWeeks(containerEl) {
+  /** The Weeks card: first day of the week, then the weekend's week strip (#49). */
+  renderWeeks(body) {
     const settings = this.plugin.settings;
 
-    new Setting(containerEl).setName('Weeks').setHeading();
-
-    new Setting(containerEl)
-      .setName('First day of the week')
-      .setDesc(
-        'Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January.',
-      )
-      .addDropdown((dropdown) => {
-        for (const [day, label] of WEEKDAY_OPTIONS) dropdown.addOption(String(day), label);
-        dropdown.setValue(String(settings.weekStart)).onChange((value) =>
-          this.persist(() => {
-            settings.weekStart = Number(value);
-            if (this.weekStrip) this.weekStrip.draw();
+    card(SettingGroup, body, 'Weeks')
+      .add((setting) =>
+        setting
+          .setName('First day of the week')
+          .setDesc(
+            'Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January.',
+          )
+          .addDropdown((dropdown) => {
+            for (const [day, label] of WEEKDAY_OPTIONS) dropdown.addOption(String(day), label);
+            dropdown.setValue(String(settings.weekStart)).onChange((value) =>
+              this.persist(() => {
+                settings.weekStart = Number(value);
+                if (this.weekStrip) this.weekStrip.draw();
+              }),
+            );
           }),
-        );
+      )
+      .add((setting) => {
+        setting.setName('Weekend').setClass('spt-weekend-setting');
+        this.weekStrip = new WeekStripView(setting, {
+          read: () => this.plugin.engine.weekendStrip(),
+          toggle: (day, redraw) =>
+            this.persist(() => {
+              settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
+              redraw();
+            }),
+        });
       });
-
-    this.renderWeekend(containerEl);
-  }
-
-  /** The weekend's week strip (#49), on its own row under the setting's name and description. */
-  renderWeekend(containerEl) {
-    const settings = this.plugin.settings;
-    const setting = new Setting(containerEl).setName('Weekend').setClass('spt-weekend-setting');
-    this.weekStrip = new WeekStripView(setting, {
-      read: () => this.plugin.engine.weekendStrip(),
-      toggle: (day, redraw) =>
-        this.persist(() => {
-          settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
-          redraw();
-        }),
-    });
   }
 }
 

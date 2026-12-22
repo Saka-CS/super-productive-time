@@ -322,6 +322,41 @@ class Setting {
   }
 }
 
+/**
+ * Obsidian's native setting group (a card): an optional heading over a list of
+ * settings. `groupEl.group` lets a test find a card by its heading.
+ */
+class SettingGroup {
+  constructor(containerEl) {
+    this.groupEl = containerEl.createDiv({ cls: 'setting-group' });
+    this.groupEl.group = this;
+    this.headerEl = this.groupEl.createDiv({ cls: 'setting-group-heading' });
+    this.listEl = this.groupEl.createDiv({ cls: 'setting-items' });
+    this.heading = '';
+  }
+
+  setHeading(text) {
+    this.heading = String(text);
+    this.headerEl.setText(text);
+    return this;
+  }
+
+  addClass(...names) {
+    this.groupEl.addClass(...names);
+    return this;
+  }
+
+  addSetting(configure) {
+    configure(new Setting(this.listEl));
+    return this;
+  }
+}
+
+/** Obsidian's `setIcon`: the stub records the icon's name. */
+function setIcon(el, name) {
+  el.setAttribute('data-icon', name);
+}
+
 class PluginSettingTab {
   constructor(app, plugin) {
     this.app = app;
@@ -332,7 +367,10 @@ class PluginSettingTab {
 
   display() {}
 
-  hide() {}
+  /** Obsidian empties the tab when Settings closes or another tab is picked. */
+  hide() {
+    this.containerEl.empty();
+  }
 }
 
 class Modal {
@@ -762,6 +800,8 @@ function createObsidian({ vaultRoot, fakeHome, desktop = true, configDir, fs, la
     Plugin,
     PluginSettingTab,
     Setting,
+    SettingGroup,
+    setIcon,
     Modal,
     Notice,
     TFile,
@@ -829,6 +869,8 @@ module.exports = {
   El,
   Component,
   Setting,
+  SettingGroup,
+  setIcon,
   Plugin,
   PluginSettingTab,
   Modal,

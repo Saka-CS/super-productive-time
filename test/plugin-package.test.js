@@ -68,7 +68,8 @@ test('the plugin manifest declares the agreed identity and packaging', () => {
   assert.equal(manifest.id, 'super-productive-time');
   assert.equal(manifest.name, 'Super Productive Time');
   assert.equal(manifest.version, '1.0.0');
-  assert.equal(manifest.minAppVersion, '1.8.7');
+  // 1.11.0 brings SettingGroup, the native cards the settings pages are built from (#68).
+  assert.equal(manifest.minAppVersion, '1.11.0');
   assert.equal(manifest.isDesktopOnly, false);
 });
 
