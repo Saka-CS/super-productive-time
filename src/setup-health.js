@@ -101,6 +101,7 @@ function periodProblem(entry) {
 /**
  * The problem a missing snapshot is: a desktop with backups builds it on the
  * next refresh, so it only needs attention; anywhere else nothing is written.
+ * Rebuild is offered only where backups were found to build it from.
  */
 function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
   if (snapshot.available) return null;
@@ -122,10 +123,12 @@ function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
       action: action('rebuild'),
     };
   }
+  // A rebuild reads the backups, so without them it cannot help: the
+  // backups problem's Detect is the fix.
   return {
     kind: 'error',
     text: `${what}, so no note gets an hours block.`,
-    action: action('rebuild'),
+    action: null,
   };
 }
 

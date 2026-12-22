@@ -492,7 +492,8 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     no problems, no count); a period on without a folder (`1 thing needs attention`; **Set folder**
     opens Notes with that period's folder box focused and scrolled into view; typing a folder clears
     the count while focus stays in the box); a bogus Backups directory with no snapshot (`Nothing is
-    being written`, two red problems; **Detect** fills the Backups field and leaves `There is no
+    being written`, two red problems, only the backups one with a button (**Detect**), since a
+    rebuild needs backups; **Detect** fills the Backups field and leaves `There is no
     snapshot yet…` with **Rebuild**; **Rebuild** writes the snapshot and the card turns to
     `Everything is set up`); the header Rebuild icon rewrites the snapshot; every period off
     (`No period is turned on…`; **Turn one on** opens Notes with Daily's switch focused, and Space
