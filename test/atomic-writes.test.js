@@ -205,18 +205,40 @@ test('a note that vanishes during the write is skipped as not found', async () =
 // Create decoration follows the same atomic path for an existing note
 // ---------------------------------------------------------------------------
 
-test('create writes through the atomic operation and refuses a block that arrived during the write', async () => {
+test('create keeps a complete block that arrived during the write, and says nothing', async () => {
   const harness = makeEnv('# Week 51\n');
   harness.beforeProcess((path, store) => {
-    store.set(path, `${BLOCK}\n`);
+    store.set(path, SYNCED);
   });
 
   const outcome = await harness.engine.onNoteCreated(WEEKLY_NOTE);
 
-  changedDuringWrite(outcome);
-  assert.equal(harness.readFile(WEEKLY_NOTE), `${BLOCK}\n`);
+  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.reason, 'already-has-markers');
+  assert.equal(outcome.changed, false);
+  assert.equal(outcome.notice, null, 'the note is fine, so nothing asks for a refresh');
+  assert.deepEqual(harness.processes, [WEEKLY_NOTE]);
+  assert.equal(harness.readFile(WEEKLY_NOTE), SYNCED);
   assert.deepEqual(harness.writesTo(WEEKLY_NOTE), []);
 });
+
+for (const [state, arrived] of [
+  ['ambiguous', AMBIGUOUS],
+  ['malformed', START_ONLY],
+]) {
+  test(`create on a note that becomes ${state} during the write says it changed`, async () => {
+    const harness = makeEnv('# Week 51\n');
+    harness.beforeProcess((path, store) => {
+      store.set(path, arrived);
+    });
+
+    const outcome = await harness.engine.onNoteCreated(WEEKLY_NOTE);
+
+    changedDuringWrite(outcome);
+    assert.equal(harness.readFile(WEEKLY_NOTE), arrived);
+    assert.deepEqual(harness.writesTo(WEEKLY_NOTE), []);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Backfill's existing-note path uses the same atomic operation

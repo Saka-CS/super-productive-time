@@ -106,7 +106,9 @@ Refresh replaces a complete block. Backfill and create keep it, at every point u
 to the write: when a note is planned, when it is read, and in the latest text
 inside the atomic write. The block may have just synced in from another device,
 so it is never overwritten by an operation that only adds missing blocks.
-Backfill counts a kept note as skipped, never as modified.
+Backfill counts a kept note as skipped, never as modified. Create is silent about
+a kept block whenever it arrived: the note is already fine, so there is nothing to
+ask the person to do.
 
 ### Atomic existing-note writes
 
@@ -121,10 +123,11 @@ and re-applies the block:
 - if it is already up to date, the callback returns it unchanged;
 - if it still needs the write, the callback returns the new content.
 
-Race outcomes are honest. A callback refusal because the note changed is reported
-as skipped with a changed-during-write Notice; an already-current race is reported
-as unchanged; a vanished note is reported as not found. The plugin never reports
-a write that the callback did not make.
+Race outcomes are honest. When the latest note is ambiguous or malformed, create
+and refresh report it as skipped with a changed-during-write Notice, and backfill
+counts it as skipped; an already-current race is reported as unchanged; a vanished
+note is reported as not found. The plugin never reports a write that the callback
+did not make.
 
 The marker strings, the Markdown body, the plain-text readability, and the
 existing commands and settings are unchanged. Block provenance, versions, a force

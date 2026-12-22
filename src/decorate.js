@@ -202,7 +202,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     const latest = await env.vault.process(path, (current) => {
       const reconciled = reconcileLatestBlock(current, {
         insertion,
-        refuseComplete: action === 'create',
+        keepComplete: action === 'create',
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
             calendar: calendarConfig,
@@ -217,6 +217,13 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     if (latest === null) {
       outcome.reason = 'note-not-found';
       outcome.notice = notFoundNotice();
+      return outcome;
+    }
+
+    // The block arrived during the write: the same silence as a note that had
+    // markers from the start.
+    if (decision && decision.kind === 'kept') {
+      outcome.reason = 'already-has-markers';
       return outcome;
     }
 

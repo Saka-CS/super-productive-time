@@ -428,14 +428,14 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          // Re-check the note immediately before writing. A refusal, including
-          // a complete block that just arrived, counts as skipped, never as
+          // Re-check the note immediately before writing. A refusal, or a
+          // complete block that just arrived, counts as skipped, never as
           // modified.
           let decision = null;
           const latest = await env.vault.process(note.path, (current) => {
             const reconciled = reconcileLatestBlock(current, {
               insertion,
-              refuseComplete: true,
+              keepComplete: true,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
                   calendar,

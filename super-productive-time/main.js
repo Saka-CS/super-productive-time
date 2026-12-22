@@ -456,14 +456,14 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          // Re-check the note immediately before writing. A refusal, including
-          // a complete block that just arrived, counts as skipped, never as
+          // Re-check the note immediately before writing. A refusal, or a
+          // complete block that just arrived, counts as skipped, never as
           // modified.
           let decision = null;
           const latest = await env.vault.process(note.path, (current) => {
             const reconciled = reconcileLatestBlock(current, {
               insertion,
-              refuseComplete: true,
+              keepComplete: true,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
                   calendar,
@@ -1144,7 +1144,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     const latest = await env.vault.process(path, (current) => {
       const reconciled = reconcileLatestBlock(current, {
         insertion,
-        refuseComplete: action === 'create',
+        keepComplete: action === 'create',
         render: (latestContent) =>
           renderBlock(recognition, read.snapshot, settings, {
             calendar: calendarConfig,
@@ -1159,6 +1159,13 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     if (latest === null) {
       outcome.reason = 'note-not-found';
       outcome.notice = notFoundNotice();
+      return outcome;
+    }
+
+    // The block arrived during the write: the same silence as a note that had
+    // markers from the start.
+    if (decision && decision.kind === 'kept') {
+      outcome.reason = 'already-has-markers';
       return outcome;
     }
 
@@ -5355,17 +5362,17 @@ function applyBlock(content, block, insertion = 'after-frontmatter') {
  * @param {object} options
  * @param {(content: string) => string} options.render renders the block for latest content
  * @param {string} options.insertion insertion point for a markerless note
- * @param {boolean} [options.refuseComplete] refuse a complete block that arrived during the write
+ * @param {boolean} [options.keepComplete] keep a complete block that arrived during the write
  * @returns {{content: string, decision: {kind: string, markers?: string, parse?: object}}}
  */
-function reconcileLatestBlock(current, { render, insertion, refuseComplete = false }) {
+function reconcileLatestBlock(current, { render, insertion, keepComplete = false }) {
   const markers = parseMarkers(current);
   if (markers.state === 'ambiguous' || markers.state === 'malformed') {
     return { content: current, decision: { kind: 'refused' } };
   }
   // Create and backfill never replace a block that arrived during the write.
-  if (refuseComplete && markers.state === 'complete') {
-    return { content: current, decision: { kind: 'refused' } };
+  if (keepComplete && markers.state === 'complete') {
+    return { content: current, decision: { kind: 'kept' } };
   }
 
   const applied = applyBlock(current, render(current), insertion);
