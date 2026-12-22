@@ -94,8 +94,18 @@ averages per occurrence of the weekday. Never "by weekday".
 matching window, stated in percentage points. Never "share shift", "mix delta" or "drift".
 
 **Renderable activity** — What a period has to show: tracked hours, or a positive focus-session or
-tasks-done count for a detail that period displays. A period without renderable activity gets no
+tasks-done count for a section that period shows. A period without renderable activity gets no
 hours block.
+
+**Section** — One part of an hours block that is turned on or off per period: a stat line (such as
+Total or Focus), a table (such as Project table or Weekday table), or a column added to a table.
+Each period offers only the sections it can have. Never "detail".
+
+**Add-on** — A section that only adds to another shown section and cannot appear without it:
+Tasks created adds to Tasks done, Share change adds to Project table.
+
+**Sample line** — What a section adds to a note, shown under its name in the settings, taken from
+the example.
 
 **Note preview** — The hours block a period's note would get under the current settings, shown
 before anything is written. It shows one of three views: last, so far or example.
@@ -107,8 +117,31 @@ before anything is written. It shows one of three views: last, so far or example
 **Example** — A made-up, complete period that ships with the plugin and is the same for everyone.
 It needs no hours snapshot, so it can show every section.
 
+**Part** — Where one section sits in a rendered hours block: its stat, its table, or its column.
+
+**Glow** — The brief highlight on a part, and on the grid cell that caused it, when a section is
+turned on. It appears at once, holds, then fades.
+
+**Strike-out** — The red line through a part when its section is turned off. It appears at once,
+then the part fades away.
+
+**Lasting mark** — The quiet tint that stays on the most recently changed part until the next
+change.
+
+**Example fallback** — Switching a note preview to the example on its own because the chosen view
+has no data for the section just changed, with a warning saying so.
+
 ## Setup
 
 **Setup health** — Whether the plugin can do its job: backups found, an hours snapshot built, and
 at least one period turned on with a folder. It lists each problem with an action that fixes it.
 Never "status" or "health card".
+
+**Problem** — One thing setup health finds wrong, such as no backups or a period turned on without
+a folder, paired with the one action that fixes it. Never "error" or "issue".
+
+**Period row** — A period's own line in the settings: whether it is turned on, its folder and its
+filename format.
+
+**Sections grid** — The settings table with sections as rows and the periods that are turned on
+as columns; a box at each crossing turns that section on for that period.

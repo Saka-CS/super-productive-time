@@ -1094,7 +1094,7 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     }
 
     const settings = env.settings();
-    // Nothing renderable (no tracked hours, no enabled detail with a positive
+    // Nothing renderable (no tracked hours, no section turned on with a positive
     // count, or no snapshot at all on mobile): write nothing, not even an old
     // `No tracked time.` replacement, and say why.
     if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
@@ -1494,7 +1494,7 @@ const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
 
 /**
  * A period with no renderable activity: no tracked hours and no enabled focus
- * or tasks-done detail with a positive count. The cause names the consequence
+ * or tasks-done section with a positive count. The cause names the consequence
  * itself and carries no hint, matching the spec's single-sentence warning.
  */
 const NO_RENDERABLE_ACTIVITY = (key, action) => ({
@@ -2208,7 +2208,7 @@ __define("engine.js", function (module, exports, __require) {
  *   `refreshed`  notes processed (written or already up to date)
  *   `written`    notes whose bytes changed
  *   `skipped`    notes left alone because their period has no renderable
- *                activity (no tracked hours and no enabled detail to show)
+ *                activity (no tracked hours and no section turned on to show)
  *   `failed`     notes that could not be refreshed
  *   `results`    one `{path,status,reason,changed,failed,notice}` per note
  *

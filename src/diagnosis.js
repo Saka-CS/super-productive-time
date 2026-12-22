@@ -311,7 +311,7 @@ const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
 
 /**
  * A period with no renderable activity: no tracked hours and no enabled focus
- * or tasks-done detail with a positive count. The cause names the consequence
+ * or tasks-done section with a positive count. The cause names the consequence
  * itself and carries no hint, matching the spec's single-sentence warning.
  */
 const NO_RENDERABLE_ACTIVITY = (key, action) => ({
