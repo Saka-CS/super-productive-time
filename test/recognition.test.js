@@ -65,7 +65,7 @@ test('notes outside every period folder or with unparseable titles are not perio
 
   for (const path of [
     '99 - Meta/01 - Periodic Notes/Weekly/2026-W51-notes.md',
-    '99 - Meta/01 - Periodic Notes/Weekly/2026-12-13.md',
+    '99 - Meta/01 - Periodic Notes/Weekly/meeting.md',
   ]) {
     const result = engine.recognizeNote(path);
     assert.equal(result.recognized, false, path);

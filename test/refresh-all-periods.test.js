@@ -351,8 +351,8 @@ test('refreshing a note that is not a periodic note says so clearly and writes n
   assert.equal(outside.reason, 'not-in-period-folder');
   assert.equal(
     outside.notice,
-    "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
-      'Daily folder. Move it into the Daily folder or change the Daily folder in Super ' +
+    "Super Productive Time: this Daily note isn't inside the Daily folder. " +
+      'Move it into the Daily folder or change the Daily folder in Super ' +
       'Productive Time settings; nothing was written.',
   );
 
@@ -361,7 +361,7 @@ test('refreshing a note that is not a periodic note says so clearly and writes n
   assert.equal(title.reason, 'title-does-not-match-format');
   assert.equal(
     title.notice,
-    "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+    "Super Productive Time: this note's title doesn't match the " +
       'Weekly filename format (gggg-[W]ww). Rename the note to match that format or change the ' +
       'format in Super Productive Time settings; nothing was written.',
   );

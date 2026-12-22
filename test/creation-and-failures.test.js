@@ -90,16 +90,16 @@ test('creating a note outside the period folders writes nothing', async () => {
     now: NOW,
     calendar: weeklyOnlyConfig(),
     backups: { '2026-12-14_095500.json': backupWith(5400000) },
-    files: { 'Journal/2026-12-14.md': 'A journal entry.\n' },
+    files: { 'Journal/2026-W51.md': 'A journal entry.\n' },
   });
 
-  const outcome = await createEngine(env).onNoteCreated('Journal/2026-12-14.md');
+  const outcome = await createEngine(env).onNoteCreated('Journal/2026-W51.md');
 
   assert.equal(outcome.status, 'skipped');
   assert.equal(outcome.reason, 'not-in-period-folder');
   assert.equal(outcome.notice, null);
   assert.deepEqual(writes, []);
-  assert.equal(readFile('Journal/2026-12-14.md'), 'A journal entry.\n');
+  assert.equal(readFile('Journal/2026-W51.md'), 'A journal entry.\n');
 });
 
 test('a fresh install with no folders is explained by a command and never writes on create', async () => {
@@ -293,7 +293,7 @@ test('the triggering case names the missing Daily folder in this plugin settings
   assert.equal(outcome.reason, 'no-usable-period');
   assert.equal(
     outcome.notice,
-    "Super Productive Time: this note isn't a periodic note: no Daily folder is set. " +
+    "Super Productive Time: no Daily folder is set. " +
       'Set the Daily folder in Super Productive Time settings; nothing was written.',
   );
   assert.deepEqual(writes, []);
@@ -314,7 +314,7 @@ test('an inferred period switched off in this plugin points at this plugin setti
   assert.equal(outcome.reason, 'no-usable-period');
   assert.equal(
     outcome.notice,
-    "Super Productive Time: this note isn't a periodic note: Daily is switched off. " +
+    "Super Productive Time: Daily is switched off. " +
       'Turn Daily on in Super Productive Time settings; nothing was written.',
   );
   assert.deepEqual(writes, []);
@@ -360,22 +360,56 @@ test('a basename matching several period kinds falls back to the generic message
   );
 });
 
-test('a note outside the folders names the inferred period folder when unambiguous', async () => {
+test('a switched-off period is named even while other periods are working', async () => {
+  const calendar = fivePeriodConfig();
+  calendar.daily.enabled = false;
+  // Outside every working folder, and inside one shared with a working period.
+  for (const path of [DAILY_NOTE, `${WEEKLY_NOTE.slice(0, WEEKLY_NOTE.lastIndexOf('/'))}/2026-12-14.md`]) {
+    const { env, writes } = createEnv({ now: NOW, calendar, files: { [path]: 'A day.\n' } });
+
+    const outcome = await createEngine(env).refreshNote(path);
+
+    assert.equal(outcome.reason, 'no-usable-period', path);
+    assert.equal(
+      outcome.notice,
+      'Super Productive Time: Daily is switched off. ' +
+        'Turn Daily on in Super Productive Time settings; nothing was written.',
+      path,
+    );
+    assert.deepEqual(writes, [], path);
+  }
+});
+
+test('a missing folder is named even while other periods are working', async () => {
   const calendar = fivePeriodConfig();
   calendar.daily.folder = '';
-  const { env, writes } = createEnv({
-    now: NOW,
-    calendar,
-    files: { [DAILY_NOTE]: 'A daily note.\n' },
-  });
+  const { env, writes } = createEnv({ now: NOW, calendar, files: { [DAILY_NOTE]: 'A day.\n' } });
 
   const outcome = await createEngine(env).refreshNote(DAILY_NOTE);
+
+  assert.equal(outcome.reason, 'no-usable-period');
+  assert.equal(
+    outcome.notice,
+    'Super Productive Time: no Daily folder is set. ' +
+      'Set the Daily folder in Super Productive Time settings; nothing was written.',
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('a note outside the folders names the inferred period folder when unambiguous', async () => {
+  const { env, writes } = createEnv({
+    now: NOW,
+    calendar: fivePeriodConfig(),
+    files: { 'Journal/2026-12-14.md': 'A daily note.\n' },
+  });
+
+  const outcome = await createEngine(env).refreshNote('Journal/2026-12-14.md');
 
   assert.equal(outcome.reason, 'not-in-period-folder');
   assert.equal(
     outcome.notice,
-    "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
-      'Daily folder. Move it into the Daily folder or change the Daily folder in Super ' +
+    "Super Productive Time: this Daily note isn't inside the Daily folder. " +
+      'Move it into the Daily folder or change the Daily folder in Super ' +
       'Productive Time settings; nothing was written.',
   );
   assert.deepEqual(writes, []);
@@ -411,7 +445,7 @@ test('a wrong title in one period folder names that period filename format', asy
   assert.equal(outcome.reason, 'title-does-not-match-format');
   assert.equal(
     outcome.notice,
-    "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+    "Super Productive Time: this note's title doesn't match the " +
       'Daily filename format (YYYY-MM-DD). Rename the note to match that format or change the ' +
       'format in Super Productive Time settings; nothing was written.',
   );

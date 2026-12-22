@@ -409,10 +409,10 @@ function recognitionText(recognition) {
 
     case 'no-usable-period': {
       if (label && diagnostics.reason) {
-        return `this note isn't a periodic note: ${withConsequence(
+        return withConsequence(
           describeReason(diagnostics.reason, { period: diagnostics.period }),
           written,
-        )}`;
+        );
       }
       return `this note isn't a periodic note because ${withConsequence(
         noPeriodsReady(),
@@ -423,7 +423,7 @@ function recognitionText(recognition) {
     case 'not-in-period-folder':
       if (label) {
         return (
-          `this note isn't a periodic note: it isn't inside a configured ${label} folder. ` +
+          `this ${label} note isn't inside the ${label} folder. ` +
           `Move it into the ${label} folder or change the ${label} folder in ` +
           `Super Productive Time settings; ${written}.`
         );
@@ -436,7 +436,7 @@ function recognitionText(recognition) {
     case 'title-does-not-match-format':
       if (label && diagnostics.format) {
         return (
-          `this note isn't a periodic note: its title doesn't match the ${label} ` +
+          `this note's title doesn't match the ${label} ` +
           `filename format (${diagnostics.format}). Rename the note to match that format or ` +
           `change the format in Super Productive Time settings; ${written}.`
         );

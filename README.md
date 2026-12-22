@@ -526,30 +526,32 @@ changes the note.
 A note is a periodic note only when it sits in the folder this plugin's settings give
 its period and its title parses as that period's filename format. When that check
 fails, the plugin matches the note's basename against every period's configured
-format. Exactly one matching period kind lets it name the setting to fix; zero or
-several matching kinds fall back to the generic guidance rather than guessing. Setup
+format. Exactly one matching period kind lets it name the setting to fix, and the
+message opens with the cause; zero or several matching kinds fall back to guidance
+that starts `this note isn't a periodic note`, rather than guessing. Setup
 health, the Notes page's period rows and the backfill dialog use the same cause and
 fix: e.g. a Notes row reads `Set a folder, or no note is written.` and setup health
 `Daily notes are on but have no folder, so none is written.`
 
 - **The period's folder is missing.** The triggering case reads `Super Productive Time:
-  this note isn't a periodic note: no Daily folder is set. Set the Daily folder in
-  Super Productive Time settings; nothing was written.` The same wording names
-  Weekly, Monthly, Quarterly or Yearly when the filename identifies that period.
-- **The period is switched off.** `Super Productive Time: this note isn't a periodic
-  note: Daily is switched off. Turn Daily on in Super Productive Time settings;
-  nothing was written.`
+  no Daily folder is set. Set the Daily folder in Super Productive Time settings;
+  nothing was written.` The same wording names Weekly, Monthly, Quarterly or Yearly
+  when the filename identifies that period.
+- **The period is switched off.** `Super Productive Time: Daily is switched off. Turn
+  Daily on in Super Productive Time settings; nothing was written.` This and the
+  missing folder are reported whenever the filename identifies that period, wherever
+  the note sits and whether or not other periods are working.
 - **The note is outside every configured folder.** A recognizable daily note elsewhere
-  gets `Super Productive Time: this note isn't a periodic note: it isn't inside a
-  configured Daily folder. Move it into the Daily folder or change the Daily folder in
-  Super Productive Time settings; nothing was written.` When the period kind is
-  unknown, the message says `it isn't inside a configured periodic-notes folder` and
-  asks you to move the note or set its folder in Super Productive Time settings.
+  gets `Super Productive Time: this Daily note isn't inside the Daily folder. Move it
+  into the Daily folder or change the Daily folder in Super Productive Time settings;
+  nothing was written.` When the period kind is unknown, the message reads `this note
+  isn't a periodic note: it isn't inside a configured periodic-notes folder` and asks
+  you to move the note or set its folder in Super Productive Time settings.
 - **The title does not match the filename format.** Inside one period's folder the
-  format is named: `Super Productive Time: this note isn't a periodic note: its title
-  doesn't match the Daily filename format (YYYY-MM-DD). Rename the note to match that
-  format or change the format in Super Productive Time settings; nothing was written.`
-  If several periods share the folder, the message stays generic.
+  format is named: `Super Productive Time: this note's title doesn't match the Daily
+  filename format (YYYY-MM-DD). Rename the note to match that format or change the
+  format in Super Productive Time settings; nothing was written.` If several periods
+  share the folder, the message stays generic.
 - **No period is set up and the filename matches no period, or more than one.** The
   generic fallback reads `Super Productive Time: this note isn't a periodic note
   because no periodic notes are set up. Turn on the periods you use and set their

@@ -1220,7 +1220,7 @@ async function scenarioG(runRoot) {
     await refreshActiveNote(ctx, triggerPath);
     assert.equal(
       ctx.lastNotice(),
-      "Super Productive Time: this note isn't a periodic note: no Daily folder is set. " +
+      "Super Productive Time: no Daily folder is set. " +
         'Set the Daily folder in Super Productive Time settings; nothing was written.',
     );
     assert.equal(ctx.read(triggerPath), triggerText);
@@ -1231,7 +1231,7 @@ async function scenarioG(runRoot) {
     await refreshActiveNote(ctx, triggerPath);
     assert.equal(
       ctx.lastNotice(),
-      "Super Productive Time: this note isn't a periodic note: Daily is switched off. " +
+      "Super Productive Time: Daily is switched off. " +
         'Turn Daily on in Super Productive Time settings; nothing was written.',
     );
     assert.equal(ctx.read(triggerPath), triggerText);
@@ -1270,8 +1270,8 @@ async function scenarioG(runRoot) {
     await refreshActiveNote(ctx, outsidePath);
     assert.equal(
       ctx.lastNotice(),
-      "Super Productive Time: this note isn't a periodic note: it isn't inside a configured " +
-        'Daily folder. Move it into the Daily folder or change the Daily folder in Super ' +
+      "Super Productive Time: this Daily note isn't inside the Daily folder. " +
+        'Move it into the Daily folder or change the Daily folder in Super ' +
         'Productive Time settings; nothing was written.',
     );
     assert.equal(ctx.read(outsidePath), outsideText);
@@ -1284,7 +1284,7 @@ async function scenarioG(runRoot) {
     await refreshActiveNote(ctx, nearMissPath);
     assert.equal(
       ctx.lastNotice(),
-      "Super Productive Time: this note isn't a periodic note: its title doesn't match the " +
+      "Super Productive Time: this note's title doesn't match the " +
         'Daily filename format (YYYY-MM-DD). Rename the note to match that format or change the ' +
         'format in Super Productive Time settings; nothing was written.',
     );

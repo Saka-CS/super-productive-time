@@ -172,24 +172,9 @@ function singleInferredPeriod(env, calendar, path) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-/**
- * Diagnosis for a note whose period is not ready. Exactly one matching period
- * is specific enough to name; zero or several fall back to the generic message.
- */
-function noUsablePeriodDiagnostics(env, calendar, path) {
-  const match = singleInferredPeriod(env, calendar, path);
-  if (!match) return null;
-  return {
-    period: match.period,
-    format: match.format || null,
-    reason: match.reason,
-  };
-}
-
-/** Diagnosis for a note outside every configured folder, when unambiguous. */
-function outsideFolderDiagnostics(env, calendar, path) {
-  const match = singleInferredPeriod(env, calendar, path);
-  return match ? { period: match.period } : null;
+/** Diagnosis for a note whose period is not ready, from its inferred entry. */
+function noUsablePeriodDiagnostics(match) {
+  return { period: match.period, format: match.format || null, reason: match.reason };
 }
 
 /** Diagnosis for a note inside exactly one period's folder but with a wrong title. */
@@ -270,13 +255,16 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
+  // A title that names one unready period is reported as that period's problem,
+  // wherever the note sits and whatever else is working.
+  const inferred = singleInferredPeriod(env, calendar, normalized);
+  const unready = inferred && !inferred.usable ? inferred : null;
   const usable = usablePeriods(calendar);
-  if (usable.length === 0) {
-    const diagnostics = noUsablePeriodDiagnostics(env, calendar, normalized);
+  if (unready || usable.length === 0) {
     return {
       recognized: false,
       reason: 'no-usable-period',
-      ...(diagnostics ? { diagnostics } : {}),
+      ...(unready ? { diagnostics: noUsablePeriodDiagnostics(unready) } : {}),
     };
   }
 
@@ -286,11 +274,10 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     .sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
 
   if (candidates.length === 0) {
-    const diagnostics = outsideFolderDiagnostics(env, calendar, normalized);
     return {
       recognized: false,
       reason: 'not-in-period-folder',
-      ...(diagnostics ? { diagnostics } : {}),
+      ...(inferred ? { diagnostics: { period: inferred.period } } : {}),
     };
   }
 
