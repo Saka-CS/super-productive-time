@@ -6,7 +6,14 @@ Amends: ADR-0002
 
 > **Amended by [ADR-0008](0008-tasks-created-rides-on-tasks-done.md):** each `activity` day
 > carries a third count, `tasksCreated`, after `tasksDone`. The "both keys" wording below is
-> superseded; everything else still holds.
+> superseded.
+>
+> **Amended 2026-12-22:** Tasks done and Tasks created are on by default for every period, so by
+> default a period with tasks done but no tracked hours gets an hours block, and backfill creates
+> its missing note. Average, focus sessions and change still default off with strict opt-in. The
+> statements below that every new section defaults off, so that an update rewrites no note, are
+> superseded; the plugin is unpublished, so there are no notes to protect. Everything else still
+> holds.
 
 ## Context
 

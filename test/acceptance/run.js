@@ -2357,12 +2357,18 @@ async function scenarioM(runRoot) {
   const dailyPath = ctx.periodPath('daily');
   let dailyBefore = null;
 
-  await check('with default settings no new section appears', async () => {
+  await check('with default settings only tasks done and created are on', async () => {
     const note = await createPeriodNote(ctx, 'daily');
     dailyBefore = note.text;
-    assert.equal(parts(note.text).inside, `\n${expected.daily.body}\n`);
-    for (const name of ACTIVITY_SECTIONS) {
-      assert.equal(ctx.plugin.settings.periods.weekly.sections[name], false, `${name} defaults off`);
+    assert.equal(parts(note.text).inside, `\n${blocks.dailyDefaults.body}\n`);
+    for (const period of PERIODS) {
+      const { sections } = ctx.plugin.settings.periods[period];
+      for (const name of ['average', 'focusSessions', 'change']) {
+        assert.equal(sections[name], false, `${period} ${name} defaults off`);
+      }
+      for (const name of ['tasksDone', 'tasksCreated']) {
+        assert.equal(sections[name], true, `${period} ${name} defaults on`);
+      }
     }
   });
 
@@ -2478,7 +2484,12 @@ async function scenarioM(runRoot) {
   const fill = await setup({ runRoot, label: 'm-activity-backfill', backup: 'activity' });
   const dailySections = fill.plugin.settings.periods.daily.sections;
 
+  await check('with default settings backfill includes the day with only tasks done', async () => {
+    assert.deepEqual(backfillCreates(await fill.plugin.engine.planBackfill()), expected.activity.backfillDefaults);
+  });
+
   await check('backfill stays hours-only while the activity sections are off', async () => {
+    for (const period of PERIODS) fill.plugin.settings.periods[period].sections.tasksDone = false;
     assert.deepEqual(backfillCreates(await fill.plugin.engine.planBackfill()), expected.activity.backfillHoursOnly);
   });
 

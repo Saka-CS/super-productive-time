@@ -26,8 +26,12 @@ function storedSnapshot({ days = {}, activity } = {}) {
   return JSON.stringify(value);
 }
 
+/** Settings showing only the named activity sections, whatever the defaults are. */
 function withSections(sectionsByPeriod) {
   const settings = createDefaultSettings();
+  for (const period of Object.values(settings.periods)) {
+    Object.assign(period.sections, { focusSessions: false, tasksDone: false, tasksCreated: false });
+  }
   for (const [period, names] of Object.entries(sectionsByPeriod)) {
     for (const name of names) settings.periods[period].sections[name] = true;
   }
@@ -50,6 +54,29 @@ function keysByPeriod(plan) {
     plan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
   );
 }
+
+test('with default settings a tasks-done day is planned for every period, a focus-only or created-only day for none', async () => {
+  const { env: e } = env({
+    snapshot: storedSnapshot({
+      activity: {
+        '2026-03-10': { focusSessions: 3, tasksDone: 0, tasksCreated: 0 },
+        '2026-05-10': { focusSessions: 0, tasksDone: 0, tasksCreated: 4 },
+        '2026-07-03': { focusSessions: 0, tasksDone: 2, tasksCreated: 1 },
+      },
+    }),
+  });
+
+  const plan = await createEngine(e).planBackfill();
+
+  assert.deepEqual(keysByPeriod(plan), {
+    daily: ['2026-07-03'],
+    weekly: ['2026-W27'],
+    monthly: ['2026-07'],
+    quarterly: ['2026-Q3'],
+    yearly: ['2026'],
+  });
+  assert.equal(plan.trackedDays, 0);
+});
 
 test('a focus-only day is planned only for the period whose focus section is enabled', async () => {
   const { env: e, writes } = env({
@@ -116,6 +143,7 @@ test('each period gates on its own switches, while tracked-hour days qualify eve
 
 test('with both detail sections off, backfill stays hours-only', async () => {
   const { env: e } = env({
+    settings: withSections({}),
     snapshot: storedSnapshot({
       days: { '2026-12-14': { 'Draw A Box': 2 * HOUR } },
       activity: {
@@ -137,6 +165,7 @@ test('with both detail sections off, backfill stays hours-only', async () => {
 
 test('activity with every detail section off is nothing to backfill', async () => {
   const { env: e, writes } = env({
+    settings: withSections({}),
     snapshot: storedSnapshot({
       activity: { '2026-12-14': { focusSessions: 5, tasksDone: 3 } },
     }),

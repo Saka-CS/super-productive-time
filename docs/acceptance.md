@@ -3,7 +3,7 @@
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 182/182 checks (run on the #48 review-fixes branch: each period's switch,
+- **Result:** PASS — 183/183 checks (run with Tasks done and Tasks created on by default: each period's switch,
   folder and filename format, the first day of the week and the weekend set in this plugin's own
   settings tab, reached through its General and Notes pages, with no other community plugin
   installed; scenario U plants other tools' saved settings files to import from)
@@ -63,8 +63,9 @@ Tracked days in the base backup: `2026-12-13`, `14`, `15`, `20`, `31` and `2027-
 Elapsed days run from the period's start through the fixed clock (Monday 2026-12-14): week 51
 started on Sunday 13 December (2), December has 14, Q4 has 31 + 30 + 14 = 75 and 2026 has
 334 + 14 = 348. The weekly note tracks more days than have elapsed because the fixture holds hours
-dated 15 December. The new sections (average, focus sessions, tasks done, change) stay off by
-default, so these default-settings blocks have no secondary stat line.
+dated 15 December. Tasks done and Tasks created are on by default, but the base backup has no
+completed tasks, so these default-settings blocks have no secondary stat line; scenario M covers
+the defaults with completed tasks.
 
 The 2027-01-01 day (1 h) is in `2027-W01` and `2027-Q1`; it correctly did not leak into the 2026
 yearly note. Each note carried only its own sections (no week table in a weekly note, no month
@@ -307,8 +308,9 @@ Checks, with every new section switched on for every period (plus `change` on ye
   serialised last with sorted days and `focusSessions`, `tasksDone`, `tasksCreated` key order,
   compared as text;
   the `days` map still holds only project milliseconds.
-- **Defaults** — with default settings the daily note is the same block as scenario A, and every
-  new section reads `false`. The settings tab offers `Total`, `Tracked days`, `Average`, `Weekend share`,
+- **Defaults** — with default settings the daily note is scenario A's block with `Tasks done: 2`
+  added to its stat line; on every period Tasks done and Tasks created read `true`, and Average,
+  Focus and Compared with last period read `false`. The settings tab offers `Total`, `Tracked days`, `Average`, `Weekend share`,
   `Focus`, `Tasks done`, `Tasks created`, `Compared with last period`, `Project table`,
   `Share change`, `Week table`, `Month table` and `Weekday table`, and shows none of the old labels
   (`Days worked`, `Share shift`, `By project`, `By weekday`).
@@ -325,7 +327,7 @@ Checks, with every new section switched on for every period (plus `change` on ye
   | monthly `2026-12` | `Total: 13.00 h` - `Tracked days: 6 / 14` - `Average: 2.17 h` | `Focus: 6 sessions` - `Tasks done: 3` - `vs Nov: +0.21 h/day (+75%) (14 / 31)` |
   | monthly `2026-11` | `Total: 4.00 h` - `Tracked days: 1 / 30` - `Average: 4.00 h` | `vs Oct: -0.03 h/day (-17%)` (complete, so no suffix) |
   | quarterly `2026-Q4` | `Total: 22.00 h` - `Tracked days: 8 / 75` - `Average: 2.75 h` | `Focus: 6 sessions` - `Tasks done: 3` - `vs Q3: +0.14 h/day (+191%) (75 / 92)` |
-  | yearly `2026` | `Total: 27.50 h` - `Tracked days: 9 / 348` - `Average: 3.06 h` | `Focus: 6 sessions` - `Tasks done: 3` (yearly never shows change) |
+  | yearly `2026` | `Total: 27.50 h` - `Tracked days: 9 / 348` - `Average: 3.06 h` | `Focus: 6 sessions` - `Tasks done: 3 (19 created)` (yearly never shows change) |
 
   Example of the working: December's change compares Dec 1–14 (7 h / 14 = 0.50 h/day) with
   Nov 1–14 (4 h / 14 = 0.2857 h/day), a delta of +0.2143 → `+0.21 h/day`, which is 75% of the
@@ -349,12 +351,13 @@ Checks, with every new section switched on for every period (plus `change` on ye
 
   | Daily sections | Daily | Weekly | Monthly | Quarterly | Yearly |
   | --- | --- | --- | --- | --- | --- |
+  | defaults (tasks on, focus off) | 11 (adds 12-11) | 7 | 5 | 3 | 2 |
   | focus and tasks off | 10 | 7 | 5 | 3 | 2 |
   | focus on | 11 (adds 12-12) | 7 | 5 | 3 | 2 |
   | focus and tasks on | 12 (adds 12-11) | 7 | 5 | 3 | 2 |
 
-  Weekly stays at 7 because its own activity sections are off (and 12-11/12-12 fall in a week that
-  already has hours). Running the daily backfill created 12 notes; the 12-11 and 12-12 notes hold
+  The other periods never change because 12-11 and 12-12 fall in a week that already has hours. In
+  every row but the first, their own Tasks done is off too. Running the daily backfill created 12 notes; the 12-11 and 12-12 notes hold
   exactly the activity-only blocks, and no note appeared for 12-10.
 
 ## Bytes outside the block
@@ -468,9 +471,8 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     with the "left the note unchanged" warning. — *automated against the platform flag;
     real-hardware sync is manual.*
 12. On the **Notes** page, confirm Daily offers only Total, Focus, Tasks done, Tasks created and Project table,
-    Yearly has no Compared with last period, and the new toggles (Average, Focus, Tasks done,
-    Compared with last period) start
-    off. Turn them on for Weekly and refresh the weekly note: the block gains a second bold stat
+    Yearly has no Compared with last period, Tasks done and Tasks created start on, and Average,
+    Focus and Compared with last period start off. Turn those three on for Weekly and refresh the weekly note: the block gains a second bold stat
     line (`Focus` - `Tasks done` - `vs last week …`) and the first line gains `Average`. —
     *automated except the toggle clicks; the harness sets the same settings directly.*
 13. On a day with focus sessions or completed tasks but no tracked time, with Daily Focus

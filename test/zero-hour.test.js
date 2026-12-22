@@ -140,8 +140,14 @@ test('a zero-hour month with both details omits average and every table, even wi
   );
 });
 
+function withTasksOff() {
+  const settings = createDefaultSettings();
+  settings.periods.weekly.sections.tasksDone = false;
+  return settings;
+}
+
 const NOTHING_TO_SHOW = [
-  ['activity present but focus and tasks sections off', createDefaultSettings(), { '2026-12-14': { focusSessions: 2, tasksDone: 5 } }],
+  ['activity present but focus and tasks sections off', withTasksOff(), { '2026-12-14': { focusSessions: 2, tasksDone: 5 } }],
   ['enabled sections with zero counts in the period', withSections(['weekly'], ['focusSessions', 'tasksDone']), { '2026-12-01': { focusSessions: 2, tasksDone: 5 } }],
   ['an older snapshot without activity', withSections(['weekly'], ['focusSessions', 'tasksDone']), undefined],
 ];
@@ -175,6 +181,26 @@ for (const [label, settings, activity] of NOTHING_TO_SHOW) {
     });
   }
 }
+
+test('with default settings, creating a zero-hour note for a day with tasks done adds a block', async () => {
+  const { env: e, readFile } = env({
+    snapshot: storedSnapshot({ activity: { '2026-12-14': { focusSessions: 0, tasksDone: 2, tasksCreated: 1 } } }),
+    files: { [NOTES.daily]: '' },
+  });
+
+  const outcome = await createEngine(e).onNoteCreated(NOTES.daily);
+
+  assert.equal(outcome.status, 'written');
+  assert.equal(
+    readFile(NOTES.daily),
+    `<!-- sp-hours:start -->
+## Tracked hours
+
+**Total: 0.00 h** - **Tasks done: 2 (1 created)**
+<!-- sp-hours:end -->
+`,
+  );
+});
 
 test('creating a zero-hour note with nothing renderable adds nothing and warns', async () => {
   const content = '---\ntags: journal\n---\n# Day\n';

@@ -55,8 +55,8 @@ You choose the sections for each kind of note on the **Notes** page, which also 
 
 ![Preview of a yearly note with totals, hours per project, hours per month and hours per weekday](docs/images/yearly-preview.png)
 
-- **On by default:** total hours and hours per project. Longer periods also show tracked days, and monthly, quarterly and yearly notes add a table by week or month.
-- **Off by default:** average per tracked day, weekend share, focus sessions, tasks done, tasks created, comparison with the last period, change in each project's share, and hours by weekday.
+- **On by default:** total hours, tasks done, tasks created and hours per project. Longer periods also show tracked days, and monthly, quarterly and yearly notes add a table by week or month.
+- **Off by default:** average per tracked day, weekend share, focus sessions, comparison with the last period, change in each project's share, and hours by weekday.
 
 The images on this page have some of the optional sections switched on. The heading, decimal places and position of the block are on the **Display** page.
 
@@ -72,7 +72,7 @@ All devices must use the same config folder name. If you uninstall the plugin, t
 
 ## Common problems
 
-**No hours appear in a note.** Check that this kind of note is switched on, that the note is in the folder you chose, and that its title matches the filename format. A period with nothing tracked gets no block.
+**No hours appear in a note.** Check that this kind of note is switched on, that the note is in the folder you chose, and that its title matches the filename format. A period with no tracked hours gets a block only if it has tasks done or focus sessions and that section is on.
 
 **The phone shows no hours.** The snapshot file has not reached it. See [Sync and phones](#sync-and-phones).
 

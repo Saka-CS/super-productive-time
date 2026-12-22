@@ -300,32 +300,39 @@ test('an older snapshot without activity omits focus and tasks done instead of s
   assert.doesNotMatch(content, /Focus|Tasks done/);
 });
 
-test('focus sessions and tasks done are off by default for every period', async () => {
+test('focus sessions is off and tasks done is on by default for every period', async () => {
   const settings = createDefaultSettings();
   for (const period of Object.keys(NOTES)) {
     assert.equal(settings.periods[period].sections.focusSessions, false, period);
-    assert.equal(settings.periods[period].sections.tasksDone, false, period);
+    assert.equal(settings.periods[period].sections.tasksDone, true, period);
     const { content } = await render(NOTES[period]);
-    assert.doesNotMatch(content, /Focus|Tasks done/, period);
+    assert.doesNotMatch(content, /Focus/, period);
+    assert.match(content, /\*\*Tasks done: \d+\*\*/, period);
   }
 });
 
-test('focus sessions and tasks done opt in strictly, and legacy settings keep them off', async () => {
+test('focus sessions opts in strictly, and settings that never mention it keep it off', async () => {
   for (const value of ['true', 1, 'yes', null]) {
     const settings = createDefaultSettings();
     settings.periods.weekly.sections.focusSessions = value;
-    settings.periods.weekly.sections.tasksDone = value;
     const { content } = await render(NOTES.weekly, { settings });
-    assert.doesNotMatch(content, /Focus|Tasks done/, String(value));
+    assert.doesNotMatch(content, /Focus/, String(value));
   }
 
-  const legacy = mergeSettings({
-    periods: { weekly: { enabled: true, sections: { total: true, trackedDays: true, projectTable: true } } },
-  });
+  const partial = mergeSettings({ periods: { weekly: { sections: { total: true } } } });
   for (const period of Object.keys(NOTES)) {
-    assert.equal(legacy.periods[period].sections.focusSessions, false, period);
-    assert.equal(legacy.periods[period].sections.tasksDone, false, period);
+    assert.equal(partial.periods[period].sections.focusSessions, false, period);
   }
+});
+
+test('tasks done stays on unless a person turns it off', async () => {
+  const partial = mergeSettings({ periods: { weekly: { sections: { total: true } } } });
+  assert.equal(partial.periods.weekly.sections.tasksDone, true);
+
+  const off = mergeSettings({ periods: { weekly: { sections: { tasksDone: false } } } });
+  assert.equal(off.periods.weekly.sections.tasksDone, false);
+  const { content } = await render(NOTES.weekly, { settings: off });
+  assert.doesNotMatch(content, /Tasks done/);
 });
 
 test('focus sessions and tasks done are offered for every period, in settings order', () => {

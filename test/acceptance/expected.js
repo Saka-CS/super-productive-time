@@ -287,6 +287,16 @@ const activity = {
 
 ${daily.body.split('\n\n').slice(2).join('\n\n')}`,
     },
+    // Fresh-install sections: tasks done is on, focus is off.
+    dailyDefaults: {
+      period: 'daily',
+      key: '2026-12-14',
+      body: `## Tracked hours
+
+**Total: 3.50 h** - **Tasks done: 2**
+
+${daily.body.split('\n\n').slice(2).join('\n\n')}`,
+    },
     // Zero hours, focus only: Total plus Focus, no zero Tasks done, no table.
     dailyFocusOnly: {
       period: 'daily',
@@ -410,7 +420,8 @@ ${projectTable([
 | Dec | 13.00 h |`,
     },
     // 2026: Aug 5.5 + Q4 22 = 27.5 h over 9 tracked days of 348 elapsed;
-    // average 27.5 / 9 = 3.0555… → 3.06 h. Focus 6, tasks 3. Yearly never
+    // average 27.5 / 9 = 3.0555… → 3.06 h. Focus 6, tasks 3, and the 19 created
+    // on 21 September, which no other note here covers. Yearly never
     // carries a change item, even when the settings file asks for one.
     // Projects: Draw 20.5 (74.5%), العمل 3.5 (12.7%), Inbox 3 (10.9%), Pipe 0.5 (1.8%).
     yearly: {
@@ -419,7 +430,7 @@ ${projectTable([
       body: `## Tracked hours
 
 **Total: 27.50 h** - **Tracked days: 9 / 348** - **Average: 3.06 h**
-**Focus: 6 sessions** - **Tasks done: 3**
+**Focus: 6 sessions** - **Tasks done: 3 (19 created)**
 
 ${projectTable([
   ['Draw A Box', '20.50 h', '75%'],
@@ -446,6 +457,8 @@ ${projectTable([
   backfillDailyActivityOn: { daily: 12, weekly: 7, monthly: 5, quarterly: 3, yearly: 2 },
   // Daily focus on, tasks off: Dec 12 qualifies, Dec 11 does not.
   backfillDailyFocusOnly: { daily: 11, weekly: 7, monthly: 5, quarterly: 3, yearly: 2 },
+  // Default sections: tasks on and focus off everywhere, so Dec 11 qualifies.
+  backfillDefaults: { daily: 11, weekly: 7, monthly: 5, quarterly: 3, yearly: 2 },
   // Both off: hours only.
   backfillHoursOnly: { daily: 10, weekly: 7, monthly: 5, quarterly: 3, yearly: 2 },
 };

@@ -206,7 +206,9 @@ test('the created count is left out when it is zero, when Tasks done is not show
   assert.match(zero.content, /^\*\*Tasks done: 2\*\*$/m);
 
   // Tasks done is off: no line to attach the footnote to.
-  const doneOff = await render(NOTES.weekly, { settings: withSections(['focusSessions', 'tasksCreated'], ['weekly']) });
+  const doneOffSettings = withSections(['focusSessions', 'tasksCreated'], ['weekly']);
+  doneOffSettings.periods.weekly.sections.tasksDone = false;
+  const doneOff = await render(NOTES.weekly, { settings: doneOffSettings });
   assert.match(doneOff.content, /^\*\*Focus: 4 sessions\*\*$/m);
   assert.doesNotMatch(doneOff.content, /created/);
 
@@ -223,17 +225,18 @@ test('the created count is left out when it is zero, when Tasks done is not show
   assert.doesNotMatch(none.content, /Tasks done|created/);
 });
 
-test('tasks created is a strict opt-in, off by default', async () => {
+test('tasks created is on by default, and turning it off leaves the plain Tasks done line', async () => {
   const defaults = createDefaultSettings();
   for (const period of Object.keys(NOTES)) {
-    assert.equal(defaults.periods[period].sections.tasksCreated, false, period);
+    assert.equal(defaults.periods[period].sections.tasksCreated, true, period);
   }
-  for (const value of [false, 'true', 1, null, undefined]) {
-    const settings = withSections(['tasksDone'], ['weekly']);
-    settings.periods.weekly.sections.tasksCreated = value;
-    const { content } = await render(NOTES.weekly, { settings });
-    assert.match(content, /^\*\*Tasks done: 3\*\*$/m, String(value));
-  }
+  const on = await render(NOTES.weekly);
+  assert.match(on.content, /^\*\*Tasks done: 3 \(6 created\)\*\*$/m);
+
+  const settings = createDefaultSettings();
+  settings.periods.weekly.sections.tasksCreated = false;
+  const off = await render(NOTES.weekly, { settings });
+  assert.match(off.content, /^\*\*Tasks done: 3\*\*$/m);
 });
 
 // ---------------------------------------------------------------------------

@@ -167,6 +167,7 @@ test('the renderable-activity gate and activity-day reporting match the English 
     },
   });
   const settings = createDefaultSettings();
+  for (const period of Object.values(settings.periods)) period.sections.tasksDone = false;
   settings.periods.weekly.sections.focusSessions = true;
   settings.periods.monthly.sections.tasksDone = true;
 

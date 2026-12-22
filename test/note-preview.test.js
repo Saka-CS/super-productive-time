@@ -49,7 +49,7 @@ test('the Example note path is the path a refresh writes, and a period without a
 const EXAMPLE_DAILY = [
   '## Tracked hours',
   '',
-  '**Total: 6.50 h**',
+  '**Total: 6.50 h** - **Tasks done: 2 (1 created)**',
   '',
   '| Project | Hours | Share |',
   '| :--- | ---: | ---: |',
@@ -59,13 +59,13 @@ const EXAMPLE_DAILY = [
   '| Admin | 0.75 h | 12% |',
 ].join('\n');
 
-test('a fresh install previews the Example daily note with its total and project table', async () => {
+test('a fresh install previews the Example daily note with its total, tasks and project table', async () => {
   const { engine } = previewEngine();
 
   const preview = await engine.notePreview('daily', 'example');
 
   assert.equal(preview.markdown, EXAMPLE_DAILY);
-  assert.deepEqual(preview.sections, ['total', 'projectTable']);
+  assert.deepEqual(preview.sections, ['total', 'tasksDone', 'tasksCreated', 'projectTable']);
 });
 
 test('Example ignores the hours snapshot and today', async () => {
@@ -86,6 +86,7 @@ test('the Example note follows the sections, decimals and share column in the se
   Object.assign(settings.periods.monthly.sections, {
     projectTable: false,
     trackedDays: true,
+    tasksDone: false,
     change: true,
     weekTable: true,
   });
@@ -123,7 +124,7 @@ test('the section list names only what the Example note shows, add-ons included'
     shareChange: true,
   });
   // Tasks created rides on Tasks done (ADR-0008): alone it shows nothing.
-  Object.assign(settings.periods.daily.sections, { tasksCreated: true, projectTable: false });
+  Object.assign(settings.periods.daily.sections, { tasksDone: false, tasksCreated: true, projectTable: false });
 
   assert.deepEqual((await engine.notePreview('weekly', 'example')).sections, [
     'tasksDone',
@@ -467,10 +468,10 @@ test('a preview can show one section as still on, without changing the settings'
 
   const preview = await engine.notePreview('daily', 'example', { stillOn: 'projectTable' });
 
-  assert.deepEqual(preview.sections, ['total', 'projectTable']);
+  assert.deepEqual(preview.sections, ['total', 'tasksDone', 'tasksCreated', 'projectTable']);
   assert.deepEqual(preview.parts.projectTable, { kind: 'table', index: 0 });
   assert.equal(settings.periods.daily.sections.projectTable, false);
-  assert.deepEqual((await engine.notePreview('daily', 'example')).sections, ['total']);
+  assert.deepEqual((await engine.notePreview('daily', 'example')).sections, ['total', 'tasksDone', 'tasksCreated']);
 });
 
 // The Example fallback (#73): when a tick adds a section the shown view's
