@@ -156,6 +156,7 @@ function mergeSettings(stored = {}) {
 module.exports = {
   PERIODS,
   PERIOD_LABELS,
+  DEFAULT_FORMATS,
   createDefaultSettings,
   mergeSettings,
   sectionDefaults,

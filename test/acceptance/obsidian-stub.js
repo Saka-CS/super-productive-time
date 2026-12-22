@@ -275,6 +275,9 @@ class Setting {
 
   component(kind) {
     const component = new Component(kind);
+    // The elements Obsidian's components expose, children of the control area.
+    if (kind === 'text') component.inputEl = this.controlEl.createEl('input', { attr: { type: 'text' } });
+    if (kind === 'toggle') component.toggleEl = this.controlEl.createDiv({ cls: 'checkbox-container' });
     this.components.push(component);
     return component;
   }
