@@ -2384,8 +2384,8 @@ function createEngine(env) {
       return setupHealth(env);
     },
 
-    notePreview(period, view) {
-      return previewModule.notePreview(env, period, view);
+    notePreview(period, view, options) {
+      return previewModule.notePreview(env, period, view, options);
     },
 
     sectionSamples(periods) {
@@ -2533,16 +2533,26 @@ __define("note-preview-view.js", function (module, exports, __require) {
 // moved with an element animation, and a note of another period slides in.
 // Never requestAnimationFrame: Settings is its own window, and the main
 // window's frames stop while it is hidden. Reduced motion jumps instead.
+//
+// Change feedback (#72): a ticked section's part glows and stays marked, a
+// cleared one is struck out in red and fades. Every change and draw goes
+// through one queue, so rapid clicks never lose a strike-out or mark the
+// wrong note, and a pane no longer on the page drops its queued work.
 
 const { PERIODS } = __require('./engine.js');
 const { card } = __require('./settings-frame-view.js');
-const { PERIOD_SHORT } = __require('./notes-page-view.js');
+const { PERIOD_SHORT, glow } = __require('./notes-page-view.js');
 
 const VIEWS = ['example', 'last', 'soFar'];
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 const PILL_MS = 380;
 const SLIDE_MS = 400;
 const SLIDE_PX = 36;
+/** A struck-out part stays fully visible for the first third, then fades. */
+const GONE_MS = 900;
+const GONE_REDUCED_MS = 250;
+/** Room left above a part scrolled to, so the line before it still shows. */
+const SCROLL_MARGIN_PX = 28;
 
 /** A fresh preview state: no period picked yet, Example. The tab keeps it while Settings stays open. */
 function createPreviewState() {
@@ -2552,6 +2562,10 @@ function createPreviewState() {
 function prefersReducedMotion(el) {
   const win = (el.ownerDocument && el.ownerDocument.defaultView) || globalThis;
   return Boolean(win && typeof win.matchMedia === 'function' && win.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 class NotePreviewView {
@@ -2576,6 +2590,10 @@ class NotePreviewView {
     this.queue = Promise.resolve();
     this.generation = 0;
     this.shownPeriod = null;
+    this.shown = null;
+    this.block = null;
+    // The last change's part, marked until the next change: {period, section}.
+    this.marked = null;
     this.pillAt = {};
 
     const group = card(SettingGroup, body, 'Preview', 'preview').group;
@@ -2598,8 +2616,105 @@ class NotePreviewView {
    * change (#72) always lands on the note drawn before it.
    */
   enqueue(job) {
-    this.queue = this.queue.then(job).catch((error) => console.error('Super Productive Time: preview', error));
+    this.queue = this.queue
+      .then(() => (this.live() ? job() : null))
+      .catch((error) => console.error('Super Productive Time: preview', error));
     return this.queue;
+  }
+
+  /** Whether the card is still on the page: a redraw of the tab replaces it, and the old one goes quiet. */
+  live() {
+    return this.pageBox.isConnected !== false;
+  }
+
+  /**
+   * A grid box was ticked (`on`) or cleared: show `period`'s note and its
+   * part going in or out. The grid has already applied the change.
+   */
+  changed(period, section, on) {
+    return this.enqueue(() => this.applyChange(period, section, on));
+  }
+
+  async applyChange(period, section, on) {
+    this.marked = null;
+    if (this.periods().includes(period)) this.state.period = period;
+
+    if (!on) {
+      // The note as it was, with the part struck out; then the note without it.
+      if (!(await this.drawNow({ stillOn: section }))) return;
+      const parts = this.partsOf(section);
+      if (parts.length === 0) await this.cannotShow(period, section, on);
+      else await this.strike(parts);
+      await this.drawNow();
+      return;
+    }
+
+    if (!(await this.drawNow())) return;
+    let parts = this.partsOf(section);
+    if (parts.length === 0 && (await this.cannotShow(period, section, on))) parts = this.partsOf(section);
+    if (parts.length === 0) return;
+    this.marked = { period, section };
+    this.mark(parts);
+    for (const part of parts) glow(part, { ring: part.tagName === 'STRONG' });
+    this.scrollTo(parts[0]);
+  }
+
+  /**
+   * The note shown cannot show `section` (own hours without it, such as no
+   * focus sessions yesterday). Returns whether it redrew the note so that it
+   * can (#73: switch to Example and say why); until then the grid cell's glow
+   * is the only feedback.
+   */
+  async cannotShow(period, section, on) {
+    void period;
+    void section;
+    void on;
+    return false;
+  }
+
+  /** The elements of `section`'s part in the note shown, as `notePreview` places it. */
+  partsOf(section) {
+    const part = this.shown && this.shown.parts && this.shown.parts[section];
+    const block = this.block;
+    if (!part || !block || typeof block.querySelectorAll !== 'function') return [];
+    if (part.kind === 'stat') {
+      const stats = [...block.querySelectorAll('strong')].filter((el) => !el.closest('table'));
+      return stats[part.index] ? [stats[part.index]] : [];
+    }
+    const table = block.querySelectorAll('table')[part.index];
+    if (!table) return [];
+    if (part.kind === 'table') return [table];
+    return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean);
+  }
+
+  /** Marks the last change's part until the next change. */
+  mark(parts) {
+    for (const part of parts) part.addClass('spt-preview-mark');
+  }
+
+  /** Strikes `parts` out in red at once, fades them, and waits until they are gone. */
+  async strike(parts) {
+    this.scrollTo(parts[0]);
+    const reduced = prefersReducedMotion(parts[0]);
+    for (const part of parts) {
+      part.addClass('spt-preview-gone');
+      if (!reduced && typeof part.animate === 'function') {
+        part.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35, easing: 'ease-in' }, { opacity: 0 }], {
+          duration: GONE_MS,
+          fill: 'forwards',
+        });
+      }
+    }
+    await sleep(reduced ? GONE_REDUCED_MS : GONE_MS);
+  }
+
+  /** Scrolls the note so `part` is in view: smoothly, or at once with reduced motion. */
+  scrollTo(part) {
+    const page = this.page;
+    if (!page || typeof page.scrollTo !== 'function' || typeof part.getBoundingClientRect !== 'function') return;
+    const top =
+      part.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - SCROLL_MARGIN_PX;
+    page.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion(page) ? 'auto' : 'smooth' });
   }
 
   /** Redraws the card with the current settings and picks. */
@@ -2619,7 +2734,12 @@ class NotePreviewView {
     return this.draw();
   }
 
-  async drawNow() {
+  /**
+   * Draws the picked period's note now (callers queue it). `stillOn` draws it
+   * with that section still on: the note as it was before a box was cleared.
+   * Returns whether this draw is the one shown.
+   */
+  async drawNow({ stillOn = null } = {}) {
     const periods = this.periods();
     if (periods.length === 0) return false;
     const generation = (this.generation += 1);
@@ -2627,7 +2747,7 @@ class NotePreviewView {
     const period = this.state.period;
 
     const previews = {};
-    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view);
+    for (const view of VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
     if (generation !== this.generation) return false;
     if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = 'example';
     const preview = previews[this.state.view];
@@ -2653,7 +2773,7 @@ class NotePreviewView {
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
-    if (this.nothingOn(period)) {
+    if (!stillOn && this.nothingOn(period)) {
       block.createDiv({ cls: 'spt-preview-empty', text: 'Nothing is turned on, so this note gets no block.' });
     } else {
       await this.renderMarkdown(preview.markdown, block);
@@ -2664,11 +2784,16 @@ class NotePreviewView {
     }
 
     const previous = this.shownPeriod;
+    // The same note keeps its place; another note starts at its top.
+    const keep = previous === period && this.page ? this.page.scrollTop : 0;
     if (this.page) this.page.remove();
     next.removeClass('is-pending');
+    if (keep) next.scrollTop = keep;
     this.page = next;
     this.block = block;
+    this.shown = preview;
     this.shownPeriod = period;
+    if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
     this.footEl.setText(
       this.state.view === 'example'
         ? 'Example: a made-up full period, the same for everyone.'
@@ -2779,6 +2904,41 @@ const PERIOD_SHORT = {
   yearly: 'Yearly',
 };
 
+/** How long a change's glow holds at full strength, then how long it fades (#72). */
+const GLOW_HOLD_MS = 1600;
+const GLOW_FADE_MS = 2000;
+const GLOW_ID = 'spt-glow';
+
+/**
+ * Makes `el` glow in the accent colour at once, hold for about 1.6 s, then
+ * fade over about 2 s into whatever its own style is then (a lasting mark, a
+ * shown column's tint, or nothing). A glow already running on `el` starts
+ * over. An element animation, not a class: no keyframes in styles.css and no
+ * timers, and it never waits on a frame of the hidden main window. Colour
+ * only, so it also runs with reduced motion.
+ *
+ * @param {HTMLElement} el
+ * @param {{ring?: boolean}} [options]  `ring` also draws a halo around `el` (a stat in running text)
+ */
+function glow(el, { ring = false } = {}) {
+  if (typeof el.animate !== 'function') return;
+  if (typeof el.getAnimations === 'function') {
+    for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
+  }
+  const strong = 'color-mix(in srgb, var(--interactive-accent) 45%, transparent)';
+  const lit = ring ? { backgroundColor: strong, boxShadow: `0 0 0 3px ${strong}` } : { backgroundColor: strong };
+  const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
+  // No last keyframe: the glow fades into the element's own style.
+  const animation = el.animate(
+    [
+      { ...lit, offset: 0 },
+      { ...lit, offset: hold, easing: 'ease-in' },
+    ],
+    { duration: GLOW_HOLD_MS + GLOW_FADE_MS },
+  );
+  animation.id = GLOW_ID;
+}
+
 /**
  * Draws the Notes page into `body`.
  *
@@ -2796,7 +2956,8 @@ const PERIOD_SHORT = {
  *   and refreshes setup health
  * @param {() => void} options.redraw  redraws the page
  * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
- *   told when a grid box is ticked or cleared
+ *   told when a grid box is ticked or cleared, after the change is applied
+ *   and the box's cell has started to glow
  * @returns {{showColumn: (period: string) => void}} tints the grid column of
  *   the period the note preview shows
  */
@@ -2956,6 +3117,8 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
           settings.periods[period].sections[section] = on;
         });
         paintAddOns();
+        // The cell answers the click at once; the preview follows in turn.
+        glow(cell);
         onSectionChange(period, section, on);
         return saved;
       });
@@ -2974,6 +3137,7 @@ function drawSectionsGrid(body, { SettingGroup, engine, settings, sectionLabels,
 module.exports = {
   PERIOD_SHORT,
   drawNotesPage,
+  glow,
 };
 });
 
@@ -3376,6 +3540,13 @@ function withSections(settings, period, sections) {
   return { ...settings, periods };
 }
 
+/** The settings with `section` of `period` on, when a section is named; `settings` itself otherwise. */
+function withStillOn(settings, period, section) {
+  if (!section) return settings;
+  const sections = { ...(((settings.periods || {})[period] || {}).sections || {}), [section]: true };
+  return withSections(settings, period, sections);
+}
+
 /** The Example rendering of `period` under `settings`: {body, sections, date}. */
 function renderExample(env, calendar, settings, period) {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
@@ -3403,33 +3574,39 @@ function noteName(calendar, period, date) {
  * before the current one) or `soFar` (the current period up to now). Last and
  * So far read the hours snapshot and are unavailable without one.
  *
+ * `stillOn` names a section to draw as if it were still on (a box just
+ * cleared), so the note can be shown as it was; the settings are not changed.
+ *
  * @returns {Promise<{period: string, view: string, label: string, available: boolean,
- *   title: string, path: string, markdown: string, sections: string[]}>}
+ *   title: string, path: string, markdown: string, sections: string[], parts: object}>}
  *   `markdown` is the block without its markers; `sections` are the sections
- *   that actually appear in it, in block order.
+ *   that actually appear in it, in block order; `parts` says where each of
+ *   them sits in the rendered block: `{kind: 'stat', index}` is the index-th
+ *   bold stat, `{kind: 'table', index}` the index-th table and
+ *   `{kind: 'column', index, column}` one column of the index-th table.
  */
-async function notePreview(env, period, view) {
+async function notePreview(env, period, view, { stillOn = null } = {}) {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
   if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
   const calendar = readCalendarConfiguration(env);
-  const settings = env.settings();
+  const settings = withStillOn(env.settings(), period, stillOn);
   const label = viewLabel(period, view);
   if (view === 'example') {
-    const { body, sections, date } = renderExample(env, calendar, settings, period);
-    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections };
+    const { body, sections, parts, date } = renderExample(env, calendar, settings, period);
+    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
   }
 
   const { snapshot } = await readSnapshot(env);
   if (!snapshot) {
-    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [] };
+    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
   }
   const now = calendar.now();
   const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  const { body, sections } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
     calendar,
     now,
   });
-  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections };
+  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
 }
 
 /** The settings a sample needs: no heading, and only `section` (with what it rides on) on. */
@@ -4116,6 +4293,36 @@ const APPLICABLE_SECTIONS = {
  */
 const SECTION_ADD_ONS = { tasksCreated: 'tasksDone', shareChange: 'projectTable' };
 
+/** The sections written as one bold stat each, and those written as a table of their own. */
+const STAT_SECTIONS = ['total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'change'];
+const TABLE_SECTIONS = ['projectTable', 'weekTable', 'monthTable', 'weekdayTable'];
+
+/** Where Share change's Δ share column sits in the project table: after Project, Hours and Share. */
+const SHARE_CHANGE_COLUMN = 3;
+
+/**
+ * Where each of `shown` (sections in block order, as `renderBlockBody` gives
+ * them) sits in the rendered block: `stat` is the index-th bold stat,
+ * `table` the index-th table, and `column` one column of the index-th table.
+ * An add-on lives inside the part it adds to.
+ *
+ * @returns {Record<string, {kind: 'stat'|'table'|'column', index: number, column?: number}>}
+ */
+function sectionParts(shown) {
+  const parts = {};
+  let stats = 0;
+  let tables = 0;
+  for (const section of shown) {
+    if (STAT_SECTIONS.includes(section)) parts[section] = { kind: 'stat', index: stats++ };
+    else if (TABLE_SECTIONS.includes(section)) parts[section] = { kind: 'table', index: tables++ };
+  }
+  if (parts.tasksDone && shown.includes('tasksCreated')) parts.tasksCreated = { ...parts.tasksDone };
+  if (parts.projectTable && shown.includes('shareChange')) {
+    parts.shareChange = { kind: 'column', index: parts.projectTable.index, column: SHARE_CHANGE_COLUMN };
+  }
+  return parts;
+}
+
 /** The sections this period's shape can carry, in block order. */
 function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
@@ -4549,7 +4756,9 @@ function renderBody({
   // rendered for its activity details has none to show.
   if (totals.totalMs <= 0) return chunks.join(`${eol}${eol}`);
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
-    const projectShareChange = sectionEnabled(period, sections, 'shareChange') ? shareChange : null;
+    // Without the share column there is no share to compare (hoursTable).
+    const projectShareChange =
+      sectionEnabled(period, sections, 'shareChange') && settings.showShare !== false ? shareChange : null;
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
     shown.push('projectTable');
     if (projectShareChange) shown.push('shareChange');
@@ -4626,7 +4835,9 @@ function renderBlock(recognition, snapshot, settings, context) {
  * in block order. A section switched on can still be missing: a table with no
  * rows, Focus with no sessions. Same `context` as `renderBlock`.
  *
- * @returns {{body: string, sections: string[]}}
+ * `parts` says where each shown section sits in the block (`sectionParts`).
+ *
+ * @returns {{body: string, sections: string[], parts: object}}
  */
 function renderBlockBody(recognition, snapshot, settings, context) {
   const { calendar, now } = context;
@@ -4662,7 +4873,7 @@ function renderBlockBody(recognition, snapshot, settings, context) {
     eol,
     shown: sections,
   });
-  return { body, sections };
+  return { body, sections, parts: sectionParts(sections) };
 }
 
 /** The byte offset after a closed frontmatter, or after the BOM when there is none. */
@@ -6739,7 +6950,10 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       );
   }
 
-  /** Notes: the period rows and the sections grid (#70), then the note preview (#71). */
+  /**
+   * Notes: the period rows and the sections grid (#70), then the note preview
+   * (#71), which shows each grid change (#72). Text boxes never redraw it.
+   */
   renderNotes(body) {
     let preview = null;
     const grid = drawNotesPage(body, {
@@ -6749,7 +6963,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       sectionLabels: SECTION_LABELS,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
-      onSectionChange: () => preview && preview.draw(),
+      onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
     });
     // No card while every period is off: there is no note to preview.
     if (!Object.values(this.plugin.settings.periods).some((config) => config.enabled === true)) return;

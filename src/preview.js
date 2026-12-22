@@ -41,6 +41,13 @@ function withSections(settings, period, sections) {
   return { ...settings, periods };
 }
 
+/** The settings with `section` of `period` on, when a section is named; `settings` itself otherwise. */
+function withStillOn(settings, period, section) {
+  if (!section) return settings;
+  const sections = { ...(((settings.periods || {})[period] || {}).sections || {}), [section]: true };
+  return withSections(settings, period, sections);
+}
+
 /** The Example rendering of `period` under `settings`: {body, sections, date}. */
 function renderExample(env, calendar, settings, period) {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
@@ -68,33 +75,39 @@ function noteName(calendar, period, date) {
  * before the current one) or `soFar` (the current period up to now). Last and
  * So far read the hours snapshot and are unavailable without one.
  *
+ * `stillOn` names a section to draw as if it were still on (a box just
+ * cleared), so the note can be shown as it was; the settings are not changed.
+ *
  * @returns {Promise<{period: string, view: string, label: string, available: boolean,
- *   title: string, path: string, markdown: string, sections: string[]}>}
+ *   title: string, path: string, markdown: string, sections: string[], parts: object}>}
  *   `markdown` is the block without its markers; `sections` are the sections
- *   that actually appear in it, in block order.
+ *   that actually appear in it, in block order; `parts` says where each of
+ *   them sits in the rendered block: `{kind: 'stat', index}` is the index-th
+ *   bold stat, `{kind: 'table', index}` the index-th table and
+ *   `{kind: 'column', index, column}` one column of the index-th table.
  */
-async function notePreview(env, period, view) {
+async function notePreview(env, period, view, { stillOn = null } = {}) {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
   if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
   const calendar = readCalendarConfiguration(env);
-  const settings = env.settings();
+  const settings = withStillOn(env.settings(), period, stillOn);
   const label = viewLabel(period, view);
   if (view === 'example') {
-    const { body, sections, date } = renderExample(env, calendar, settings, period);
-    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections };
+    const { body, sections, parts, date } = renderExample(env, calendar, settings, period);
+    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
   }
 
   const { snapshot } = await readSnapshot(env);
   if (!snapshot) {
-    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [] };
+    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
   }
   const now = calendar.now();
   const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  const { body, sections } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
     calendar,
     now,
   });
-  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections };
+  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
 }
 
 /** The settings a sample needs: no heading, and only `section` (with what it rides on) on. */

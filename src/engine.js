@@ -339,8 +339,8 @@ function createEngine(env) {
       return setupHealth(env);
     },
 
-    notePreview(period, view) {
-      return previewModule.notePreview(env, period, view);
+    notePreview(period, view, options) {
+      return previewModule.notePreview(env, period, view, options);
     },
 
     sectionSamples(periods) {

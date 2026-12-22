@@ -671,7 +671,10 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       );
   }
 
-  /** Notes: the period rows and the sections grid (#70), then the note preview (#71). */
+  /**
+   * Notes: the period rows and the sections grid (#70), then the note preview
+   * (#71), which shows each grid change (#72). Text boxes never redraw it.
+   */
   renderNotes(body) {
     let preview = null;
     const grid = drawNotesPage(body, {
@@ -681,7 +684,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       sectionLabels: SECTION_LABELS,
       persist: (mutate) => this.persist(mutate),
       redraw: () => this.display(),
-      onSectionChange: () => preview && preview.draw(),
+      onSectionChange: (period, section, on) => preview && preview.changed(period, section, on),
     });
     // No card while every period is off: there is no note to preview.
     if (!Object.values(this.plugin.settings.periods).some((config) => config.enabled === true)) return;
