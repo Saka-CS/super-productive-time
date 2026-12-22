@@ -318,6 +318,50 @@ test('Last on a yearly note is last year, and So far is this year', async () => 
   assert.match(soFar.markdown, /\*\*Total: 6\.00 h\*\*/);
 });
 
+test('Last on a monthly note is last month, and So far is this month', async () => {
+  const { engine } = previewEngine({
+    snapshot: ownHours({
+      '2026-10-31': { Thesis: 7 * HOUR },
+      '2026-11-01': { Thesis: 2 * HOUR },
+      '2026-11-30': { Thesis: 3 * HOUR },
+      '2026-12-01': { Thesis: HOUR },
+      '2026-12-20': { Thesis: 6 * HOUR },
+    }),
+  });
+
+  const last = await engine.notePreview('monthly', 'last');
+  const soFar = await engine.notePreview('monthly', 'soFar');
+
+  assert.equal(last.label, 'Last month');
+  assert.equal(last.title, '2026-11');
+  assert.match(last.markdown, /\*\*Total: 5\.00 h\*\* - \*\*Tracked days: 2 \/ 30\*\*/);
+  assert.equal(soFar.label, 'This month so far');
+  assert.equal(soFar.title, '2026-12');
+  assert.match(soFar.markdown, /\*\*Total: 7\.00 h\*\* - \*\*Tracked days: 2 \/ 20\*\*/);
+});
+
+test('Last on a quarterly note is last quarter, and So far is this quarter', async () => {
+  const { engine } = previewEngine({
+    snapshot: ownHours({
+      '2026-06-30': { Thesis: 11 * HOUR },
+      '2026-07-01': { Thesis: 4 * HOUR },
+      '2026-09-30': { Thesis: 5 * HOUR },
+      '2026-10-01': { Thesis: 2 * HOUR },
+      '2026-12-20': { Thesis: 6 * HOUR },
+    }),
+  });
+
+  const last = await engine.notePreview('quarterly', 'last');
+  const soFar = await engine.notePreview('quarterly', 'soFar');
+
+  assert.equal(last.label, 'Last quarter');
+  assert.equal(last.title, '2026-Q3');
+  assert.match(last.markdown, /\*\*Total: 9\.00 h\*\* - \*\*Tracked days: 2 \/ 92\*\*/);
+  assert.equal(soFar.label, 'This quarter so far');
+  assert.equal(soFar.title, '2026-Q4');
+  assert.match(soFar.markdown, /\*\*Total: 8\.00 h\*\* - \*\*Tracked days: 2 \/ 81\*\*/);
+});
+
 test('the section list of own hours names only what shows: no focus line without focus sessions', async () => {
   const { engine, settings } = previewEngine({
     snapshot: ownHours(
