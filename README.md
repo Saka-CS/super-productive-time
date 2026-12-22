@@ -4,11 +4,12 @@ An Obsidian plugin that writes the hours you tracked in [Super Productivity](htt
 
 Integrate and work seamlessly with templates and periodic notes.
 
-![A weekly note: tracked hours at the top, then a line, then the user's own note template](docs/images/weekly-note.png)
-
 You choose what each kind of note shows:
 
-![The settings table with sections as rows and daily, weekly, monthly, quarterly and yearly notes as columns](docs/images/settings-sections.png)
+<div align="center">
+  <img src="docs/images/weekly-note.png" alt="A weekly note: tracked hours at the top, then a line, then the user's own note template" width="45%">
+  <img src="docs/images/settings-sections.png" alt="The settings table with sections as rows and daily, weekly, monthly, quarterly and yearly notes as columns" width="45%">
+</div>
 
 ## What it does
 
@@ -53,7 +54,9 @@ Backfill can change many notes at once, so back up your vault first. It shows ho
 
 You choose the sections for each kind of note on the **Notes** page, which also shows a preview. This is the preview of a yearly note, filled with the plugin's built-in example data:
 
-![Preview of a yearly note with totals, hours per project, hours per month and hours per weekday](docs/images/yearly-preview.png)
+<p align="center">
+  <img src="docs/images/yearly-preview.png" alt="Preview of a yearly note with totals, hours per project, hours per month and hours per weekday" width="45%">
+</p>
 
 - **On by default:** total hours, tasks done, tasks created and hours per project. Longer periods also show tracked days, and monthly, quarterly and yearly notes add a table by week or month.
 - **Off by default:** average per tracked day, weekend share, focus sessions, comparison with the last period, change in each project's share, and hours by weekday.
