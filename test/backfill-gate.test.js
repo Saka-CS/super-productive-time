@@ -151,7 +151,7 @@ test('activity with every detail section off is nothing to backfill', async () =
   assert.equal(
     plan.notice,
     'Super Productive Time: there are no tracked hours or enabled activity to backfill. ' +
-      'Track time in Super Productivity, or turn on Focus sessions or Tasks done for a period ' +
+      'Track time in Super Productivity, or turn on Focus or Tasks done for a period ' +
         'that has them, then try again.',
   );
   assert.deepEqual(writes, []);

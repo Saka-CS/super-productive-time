@@ -335,7 +335,7 @@ const NO_SNAPSHOT_DESKTOP = {
 const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
   cause: 'there are no tracked hours or enabled activity to backfill',
   hint:
-    'Track time in Super Productivity, or turn on Focus sessions or Tasks done for a period ' +
+    'Track time in Super Productivity, or turn on Focus or Tasks done for a period ' +
     'that has them, then try again.',
 };
 

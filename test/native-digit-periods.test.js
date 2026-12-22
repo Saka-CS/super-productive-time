@@ -71,12 +71,12 @@ function allSections(period) {
   const settings = createDefaultSettings();
   Object.assign(settings.periods[period].sections, {
     total: true,
-    daysWorked: true,
+    trackedDays: true,
     average: true,
     change: true,
-    byProject: true,
-    byWeek: period === 'monthly',
-    byMonth: period === 'quarterly' || period === 'yearly',
+    projectTable: true,
+    weekTable: period === 'monthly',
+    monthTable: period === 'quarterly' || period === 'yearly',
   });
   return settings;
 }

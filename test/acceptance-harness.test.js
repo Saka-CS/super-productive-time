@@ -104,7 +104,7 @@ test('the hand-computed period totals agree with the synthetic backup', () => {
   // The weekly note's total is the days of its week and nothing else.
   const weekTotal = expected.weekly.days.reduce((sum, day) => sum + projectSum(day), 0);
   assert.equal(weekTotal, ms(expected.weekly.totalHours));
-  assert.equal(expected.weekly.daysWorked, expected.weekly.days.length);
+  assert.equal(expected.weekly.trackedDays, expected.weekly.days.length);
 
   // The month catches every tracked day of December 2026, and the quarter too.
   const decemberDays = Object.keys(days).filter((day) => day.startsWith('2026-12-'));

@@ -405,17 +405,17 @@ test('per-period section toggles are respected and a section of another period n
   const settings = createDefaultSettings();
   settings.periods.daily.sections = {
     total: true,
-    daysWorked: false,
-    byProject: true,
-    byWeek: true, // inapplicable on a daily note
-    byMonth: true, // inapplicable on a daily note
+    trackedDays: false,
+    projectTable: true,
+    weekTable: true, // inapplicable on a daily note
+    monthTable: true, // inapplicable on a daily note
   };
   settings.periods.weekly.sections = {
     total: true,
-    daysWorked: false,
-    byProject: false,
-    byWeek: true, // inapplicable on a weekly note
-    byMonth: true, // inapplicable on a weekly note
+    trackedDays: false,
+    projectTable: false,
+    weekTable: true, // inapplicable on a weekly note
+    monthTable: true, // inapplicable on a weekly note
   };
 
   const daily = '99 - Meta/01 - Periodic Notes/Daily/2026-12-14.md';

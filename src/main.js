@@ -58,19 +58,18 @@ const SNAPSHOT_FILE_NAME = 'snapshot.json';
 
 const SECTION_LABELS = {
   total: 'Total',
-  // The stored key stays `daysWorked`; only the visible label changed.
-  daysWorked: 'Tracked days',
+  trackedDays: 'Tracked days',
   average: 'Average',
-  weekendShare: 'Weekend share',
-  focusSessions: 'Focus sessions',
+  weekendShare: 'Weekend',
+  focusSessions: 'Focus',
   tasksDone: 'Tasks done',
   tasksCreated: 'Tasks created',
-  change: 'Change',
-  byProject: 'By project',
-  shareShift: 'Share shift',
-  byWeek: 'By week',
-  byMonth: 'By month',
-  byWeekday: 'By weekday',
+  change: 'Compared with last period',
+  projectTable: 'Project table',
+  shareChange: 'Share change',
+  weekTable: 'Week table',
+  monthTable: 'Month table',
+  weekdayTable: 'Weekday table',
 };
 
 module.exports = class SuperProductiveTimePlugin extends Plugin {

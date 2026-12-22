@@ -2065,7 +2065,7 @@ async function scenarioL(runRoot) {
     assert.equal(
       notices.lastNotice(),
       'Super Productive Time: there are no tracked hours or enabled activity to backfill. ' +
-        'Track time in Super Productivity, or turn on Focus sessions or Tasks done for a period ' +
+        'Track time in Super Productivity, or turn on Focus or Tasks done for a period ' +
         'that has them, then try again.',
     );
   });
@@ -2133,7 +2133,7 @@ function enableActivitySections(ctx) {
     for (const name of ACTIVITY_SECTIONS) ctx.plugin.settings.periods[period].sections[name] = true;
   }
   // A hand-edited settings file may ask for these; they are inapplicable.
-  ctx.plugin.settings.periods.daily.sections.daysWorked = true;
+  ctx.plugin.settings.periods.daily.sections.trackedDays = true;
 }
 
 function oldNoTrackedTimeNote(key) {
@@ -2182,13 +2182,15 @@ async function scenarioM(runRoot) {
   await check('the settings tab shows the renamed and new section labels', async () => {
     const text = await panelText(ctx.plugin.settingTabs[0]);
     const labels = [
-      'Tracked days', 'Average', 'Weekend share', 'Focus sessions', 'Tasks done', 'Tasks created', 'Change',
-      'Share shift', 'By weekday',
+      'Total', 'Tracked days', 'Average', 'Weekend', 'Focus', 'Tasks done', 'Tasks created',
+      'Compared with last period', 'Project table', 'Share change', 'Week table', 'Month table', 'Weekday table',
     ];
     for (const label of labels) {
       assert.ok(text.includes(label), `settings should offer "${label}"`);
     }
-    assert.equal(text.includes('Days worked'), false, 'the old label is gone');
+    for (const old of ['Days worked', 'Share shift', 'By project', 'By weekday']) {
+      assert.equal(text.includes(old), false, `the old label "${old}" is gone`);
+    }
   });
 
   enableActivitySections(ctx);
@@ -2495,7 +2497,12 @@ async function scenarioO(runRoot) {
 function weekStripView(plugin, { redraw = true } = {}) {
   const tab = plugin.settingTabs[0];
   if (redraw) tab.display();
-  const setting = tab.containerEl.settings.find((candidate) => candidate.name === 'Weekend');
+  // The Weekly notes "Weekend" section toggle shares the name; the strip's
+  // setting is the one holding the strip.
+  const setting = tab.containerEl.settings.find(
+    (candidate) =>
+      candidate.name === 'Weekend' && candidate.infoEl.findAll((el) => el.hasClass('spt-week-strip')).length > 0,
+  );
   assert.ok(setting, 'the settings tab has a "Weekend" setting');
   const [strip] = setting.infoEl.findAll((el) => el.hasClass('spt-week-strip'));
   const [note] = setting.infoEl.findAll((el) => el.hasClass('spt-week-strip-note'));
@@ -2637,7 +2644,7 @@ async function scenarioP(runRoot) {
     const tab = ctx.plugin.settingTabs[0];
     tab.display();
     const heading = tab.containerEl.settings.findIndex((setting) => setting.heading && setting.name === 'Weekly notes');
-    const toggle = tab.containerEl.settings.slice(heading + 1).find((setting) => setting.name === 'Weekend share');
+    const toggle = tab.containerEl.settings.slice(heading + 1).find((setting) => setting.name === 'Weekend');
     await toggleOf(toggle).change(true);
 
     // Mon 14 Dec 3.5 h, Tue 15 Dec 3 h, Sun 20 Dec 1 h: 7.5 h in W51.

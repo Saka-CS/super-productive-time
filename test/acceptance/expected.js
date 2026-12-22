@@ -83,7 +83,7 @@ const weekly = {
   key: '2026-W51',
   days: ['2026-12-13', '2026-12-14', '2026-12-15'],
   totalHours: 8,
-  daysWorked: 3,
+  trackedDays: 3,
   projects: [
     { title: 'العمل', hours: 3.5, share: 44 },
     { title: 'Draw A Box', hours: 3, share: 38 },
@@ -106,7 +106,7 @@ const monthly = {
   period: 'monthly',
   key: '2026-12',
   totalHours: 11,
-  daysWorked: 5,
+  trackedDays: 5,
   projects: [
     { title: 'Draw A Box', hours: 4, share: 36 },
     { title: 'العمل', hours: 3.5, share: 32 },
@@ -135,7 +135,7 @@ const quarterly = {
   period: 'quarterly',
   key: '2026-Q4',
   totalHours: 11,
-  daysWorked: 5,
+  trackedDays: 5,
   projects: monthly.projects,
   body: `## Tracked hours
 
@@ -159,7 +159,7 @@ const yearly = {
   period: 'yearly',
   key: '2026',
   totalHours: 11,
-  daysWorked: 5,
+  trackedDays: 5,
   projects: monthly.projects,
   // 1 January to 14 December 2026: 334 + 14 = 348 elapsed days.
   body: quarterly.body.replace('Tracked days: 5 / 75', 'Tracked days: 5 / 348'),
@@ -180,7 +180,7 @@ const monthlyJanuary2027 = {
   period: 'monthly',
   key: '2027-01',
   totalHours: 1,
-  daysWorked: 1,
+  trackedDays: 1,
   body: `## Tracked hours
 
 **Total: 1.00 h** - **Tracked days: 1 / 0**
@@ -215,7 +215,7 @@ const periodsA = { daily, weekly, monthly, quarterly, yearly };
 //   appears. Activity days = 10 tracked + Dec 11 + Dec 12 = 12.
 //
 // Every new section is switched on for every period (and `change` on yearly,
-// `daysWorked` on daily, which the renderer must ignore). CLOCK is Monday
+// `trackedDays` on daily, which the renderer must ignore). CLOCK is Monday
 // 2026-12-14; weeks start on Sunday.
 
 const projectTable = (rows) =>

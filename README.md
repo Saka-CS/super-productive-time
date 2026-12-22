@@ -63,7 +63,7 @@ note, refresh one, or run a backfill.
 
    A change takes effect on the next operation, with no reload.
 2. Under **Weeks**, set **First day of the week** (Monday by default). Weekly note
-   titles, the days a weekly note covers and the by-weekday order all follow it.
+   titles, the days a weekly note covers and the weekday table's order all follow it.
 3. Check the **Periods** list in the status panel: each period reads `set up`, or
    names what is missing, e.g. `Daily: not set up — no Daily folder is set. Set the
    Daily folder in Super Productive Time settings.`
@@ -169,7 +169,7 @@ For each of the five periods there is a **Tracked hours block** master switch, a
 **Folder** and a **Filename format** (see [First-run configuration](#first-run-configuration)),
 and the section toggles that period's shape can carry:
 
-| Period | Total | Tracked days | Average | Weekend share | Focus sessions | Tasks done | Tasks created | Change | By project | Share shift | By week | By month | By weekday |
+| Period | Total | Tracked days | Average | Weekend | Focus | Tasks done | Tasks created | Compared with last period | Project table | Share change | Week table | Month table | Weekday table |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Daily notes | on | — | — | — | off | off | off | — | on | — | — | — | — |
 | Weekly notes | on | on | off | off | off | off | off | off | on | off | — | — | — |
@@ -178,10 +178,9 @@ and the section toggles that period's shape can carry:
 | Yearly notes | on | on | off | off | off | off | off | — | on | off | — | on | off |
 
 `on` and `off` are the defaults; `—` means the period cannot carry that section.
-**Average**, **Weekend share**, **Focus sessions**, **Tasks done**, **Tasks created**, **Change**, **Share shift** and **By weekday** are opt-in: they
-are off for every period until switched on here. **Tracked days** was labelled "Days
-worked" in earlier versions; the stored preference is unchanged, so an existing choice
-carries over.
+**Average**, **Weekend**, **Focus**, **Tasks done**, **Tasks created**, **Compared with last
+period**, **Share change** and **Weekday table** are opt-in: they are off for every period
+until switched on here.
 
 Sections a period cannot carry are not offered, and the renderer refuses them even if
 a hand-edited settings file asks for them. Switching a period off only stops this
@@ -192,7 +191,7 @@ plugin decorating that period; it never deletes a block already written.
 - **First day of the week** — any of the seven weekdays, **Monday** by default. Week 1
   of a year is always the week containing 1 January. Weekly note titles (`gggg`,
   `ww`), the seven days a weekly note covers, the monthly week rows and the
-  by-weekday order all follow it.
+  weekday table's order all follow it.
 - **Weekend** — the days counted as the weekend for the weekend share, **Saturday and
   Sunday** by default. Pick them on the week strip under the description: seven days in
   the order of your week, weekend days filled, neighbouring weekend days joined into one
@@ -214,7 +213,7 @@ The defaults reproduce these shapes, in this order:
 - **Quarterly** and **yearly** — total and tracked days, the per-project table, then a
   short-month table that omits months without tracked hours unless zero-value rows are
   enabled.
-- **By weekday** (opt-in, monthly, quarterly and yearly) — after the week or month
+- **Weekday table** (opt-in, monthly, quarterly and yearly) — after the week or month
   table, each weekday's total tracked hours in the period, with a share column when
   shares are shown. Rows start on the **First day of the week** and use the display
   language's short weekday names. Values are totals, not averages, so a month with five Fridays weighs
@@ -280,9 +279,9 @@ on, a partial week reads:
   omitted whenever the snapshot predates activity data (see
   [The hours snapshot](#the-hours-snapshot)).
 
-### Change vs the previous period
+### Compared with last period
 
-**Change** is offered for weekly, monthly and quarterly notes, never daily or yearly.
+**Compared with last period** is offered for weekly, monthly and quarterly notes, never daily or yearly.
 It compares average tracked hours per elapsed day with the period before:
 
 - A completed period (today is on or after its last day) is compared in full with the
@@ -301,9 +300,9 @@ It compares average tracked hours per elapsed day with the period before:
 - The item is hidden when the period has not started, when either window has no
   tracked days, or when the previous average is zero.
 
-### Share shift vs the previous period
+### Share change vs the previous period
 
-**Share shift** is offered for weekly, monthly, quarterly and yearly notes. It adds a
+**Share change** is offered for weekly, monthly, quarterly and yearly notes. It adds a
 **Δ share** column to the per-project table with each project's change in share
 against the previous period, in percentage points:
 
@@ -320,18 +319,18 @@ against the previous period, in percentage points:
   `+N pp`, `−N pp` or `±0 pp`, so it is always the difference of the share you see
   and the previous one. A project with no hours in the previous window shows `new`.
   Projects that dropped to zero get no row.
-- The previous window is the one **Change** uses: the full previous period for a
+- The previous window is the one **Compared with last period** uses: the full previous period for a
   completed period, and for a partial one the previous period's first K days, K being
   the elapsed days capped at the previous period's length. On 30 March, against a
   28-day February, the shares shown for March to date are compared with February
-  1–28. Yearly notes are included, compared with the previous year, even though Change
-  is not offered there.
+  1–28. Yearly notes are included, compared with the previous year, even though Compared with
+  last period is not offered there.
 - The column is left out when **Share** is off, when the period has not started, when
   the previous window has no tracked hours, and in periods with no tracked hours.
 
 ### Periods with no tracked hours
 
-A period with no tracked hours still gets a block when an enabled Focus sessions or
+A period with no tracked hours still gets a block when an enabled Focus or
 Tasks done section has something to show: `Total: 0.00 h` (and `Tracked days: 0 / N`
 where enabled) plus the positive details, with average, change and every table
 omitted, e.g. `**Total: 0.00 h** - **Focus: 3 sessions**`.
@@ -396,9 +395,9 @@ The backfill writes history. It never does so silently:
   so cancelling leaves the vault byte-identical.
 - Each row is a period with a checkbox and its own counts. A note is planned for a
   period key with tracked hours, or with focus sessions or tasks done when that
-  period's Focus sessions or Tasks done section is enabled, because section settings
+  period's Focus or Tasks done section is enabled, because section settings
   are per period. With both sections off a period stays hours-only; switching on daily
-  Focus sessions, for instance, adds daily notes for focus-only days without adding
+  Focus, for instance, adds daily notes for focus-only days without adding
   weekly ones. Periods with nothing to show are not offered, and a note is never
   created for a key that has nothing to show by the time the backfill runs. A period
   that cannot be decorated appears disabled with the cause, its fix and the
@@ -420,7 +419,7 @@ The backfill writes history. It never does so silently:
 An empty or stopped backfill always says why and what to do next:
 
 - Nothing to backfill: `Super Productive Time: there are no tracked hours or enabled activity to backfill.
-  Track time in Super Productivity, or turn on Focus sessions or Tasks done for a period
+  Track time in Super Productivity, or turn on Focus or Tasks done for a period
   that has them, then try again.`
 - Nothing selected: `Super Productive Time: nothing was selected; no notes were
   written. Select at least one period and try again.`

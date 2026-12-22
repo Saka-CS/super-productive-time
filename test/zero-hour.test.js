@@ -111,7 +111,7 @@ test('a zero-hour day with only tasks done renders Total 0.00 h and tasks done, 
 });
 
 test('a zero-hour month with both details omits average and every table, even with zero rows on', async () => {
-  const settings = withSections(['monthly'], ['average', 'focusSessions', 'tasksDone', 'byWeek']);
+  const settings = withSections(['monthly'], ['average', 'focusSessions', 'tasksDone', 'weekTable']);
   settings.showZeroRows = true;
   const { env: e, readFile } = env({
     settings,

@@ -56,8 +56,8 @@ Tracked days in the base backup: `2026-12-13`, `14`, `15`, `20`, `31` and `2027-
 | daily | `2026-12-14` | 3.50 h (Draw A Box 2.00 / Inbox 1.00 / Client \| Portal 0.50) | — | matches |
 | weekly | `2026-W51` | 8.00 h (العمل 3.50 / Draw A Box 3.00 / Inbox 1.00 / Client \| Portal 0.50) | 3 / 2 | matches |
 | monthly | `2026-12` | 11.00 h (Draw A Box 4.00 / العمل 3.50 / Inbox 3.00 / Client \| Portal 0.50) | 5 / 14 | matches |
-| quarterly | `2026-Q4` | 11.00 h, by month: Dec 11.00 h | 5 / 75 | matches |
-| yearly | `2026` | 11.00 h, by month: Dec 11.00 h | 5 / 348 | matches |
+| quarterly | `2026-Q4` | 11.00 h, month table: Dec 11.00 h | 5 / 75 | matches |
+| yearly | `2026` | 11.00 h, month table: Dec 11.00 h | 5 / 348 | matches |
 
 Elapsed days run from the period's start through the fixed clock (Monday 2026-12-14): week 51
 started on Sunday 13 December (2), December has 14, Q4 has 31 + 30 + 14 = 75 and 2026 has
@@ -66,7 +66,7 @@ dated 15 December. The new sections (average, focus sessions, tasks done, change
 default, so these default-settings blocks have no secondary stat line.
 
 The 2027-01-01 day (1 h) is in `2027-W01` and `2027-Q1`; it correctly did not leak into the 2026
-yearly note. Each note carried only its own sections (no by-week table in a weekly note, no by-month
+yearly note. Each note carried only its own sections (no week table in a weekly note, no month
 table in a monthly one). Shares were whole percentages of the period total and the pipe in
 `Client | Portal` was escaped as `Client \| Portal`.
 
@@ -224,16 +224,17 @@ An empty focus array on 12-09 and a malformed one on 12-10 add nothing. Activity
 backup.
 
 Checks, with every new section switched on for every period (plus `change` on yearly and
-`daysWorked` on daily, which the renderer must ignore):
+`trackedDays` on daily, which the renderer must ignore):
 
 - **Snapshot** — keys in order `generatedAt`, `sourceBackup`, `days`, `activity`; `activity`
   serialised last with sorted days and `focusSessions`, `tasksDone`, `tasksCreated` key order,
   compared as text;
   the `days` map still holds only project milliseconds.
 - **Defaults** — with default settings the daily note is the same block as scenario A, and every
-  new section reads `false`. The settings tab offers `Tracked days`, `Average`, `Weekend share`,
-  `Focus sessions`, `Tasks done`, `Tasks created`, `Change`, `Share shift` and `By weekday`, and no
-  longer shows `Days worked`.
+  new section reads `false`. The settings tab offers `Total`, `Tracked days`, `Average`, `Weekend`,
+  `Focus`, `Tasks done`, `Tasks created`, `Compared with last period`, `Project table`,
+  `Share change`, `Week table`, `Month table` and `Weekday table`, and shows none of the old labels
+  (`Days worked`, `Share shift`, `By project`, `By weekday`).
 - **Rendered blocks** (exact bytes, worked out in `expected.js`):
 
   | Note | Primary line | Secondary line |
@@ -389,12 +390,13 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     added" warning, and that refreshing an existing block with no snapshot leaves it byte for byte
     with the "left the note unchanged" warning. — *automated against the platform flag;
     real-hardware sync is manual.*
-12. In **Per period**, confirm Daily offers only Total, Focus sessions, Tasks done and By project,
-    Yearly has no Change, and the new toggles (Average, Focus sessions, Tasks done, Change) start
+12. In **Per period**, confirm Daily offers only Total, Focus, Tasks done, Tasks created and Project table,
+    Yearly has no Compared with last period, and the new toggles (Average, Focus, Tasks done,
+    Compared with last period) start
     off. Turn them on for Weekly and refresh the weekly note: the block gains a second bold stat
     line (`Focus` - `Tasks done` - `vs last week …`) and the first line gains `Average`. —
     *automated except the toggle clicks; the harness sets the same settings directly.*
-13. On a day with focus sessions or completed tasks but no tracked time, with Daily Focus sessions
+13. On a day with focus sessions or completed tasks but no tracked time, with Daily Focus
     or Tasks done on, create the daily note and confirm it shows `Total: 0.00 h` plus those
     details; with both off, confirm nothing is added and a warning Notice appears. —
     *automated.*

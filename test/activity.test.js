@@ -256,7 +256,7 @@ test('every period sums its own days, and a lone stat line still sits above the 
   const settings = withActivity();
   for (const period of ['weekly', 'monthly', 'quarterly', 'yearly']) {
     settings.periods[period].sections.total = false;
-    settings.periods[period].sections.daysWorked = false;
+    settings.periods[period].sections.trackedDays = false;
   }
   // Week 51 holds the 13th and 14th; December, Q4 and 2026 also hold the 2nd.
   const expected = {
@@ -320,7 +320,7 @@ test('focus sessions and tasks done opt in strictly, and legacy settings keep th
   }
 
   const legacy = mergeSettings({
-    periods: { weekly: { enabled: true, sections: { total: true, daysWorked: true, byProject: true } } },
+    periods: { weekly: { enabled: true, sections: { total: true, trackedDays: true, projectTable: true } } },
   });
   for (const period of Object.keys(NOTES)) {
     assert.equal(legacy.periods[period].sections.focusSessions, false, period);
@@ -330,22 +330,22 @@ test('focus sessions and tasks done opt in strictly, and legacy settings keep th
 
 test('focus sessions and tasks done are offered for every period, in settings order', () => {
   const engine = createEngine(createEnv({ calendar: fivePeriodConfig({ withQuarterly: true }) }).env);
-  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject']);
+  assert.deepEqual(engine.applicableSections('daily'), ['total', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable']);
   assert.deepEqual(engine.applicableSections('weekly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
-    'shareShift',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'projectTable',
+    'shareChange',
   ]);
   assert.deepEqual(engine.applicableSections('monthly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
-    'shareShift', 'byWeek', 'byWeekday',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'projectTable',
+    'shareChange', 'weekTable', 'weekdayTable',
   ]);
   assert.deepEqual(engine.applicableSections('quarterly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'byProject',
-    'shareShift', 'byMonth', 'byWeekday',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'change', 'projectTable',
+    'shareChange', 'monthTable', 'weekdayTable',
   ]);
   assert.deepEqual(engine.applicableSections('yearly'), [
-    'total', 'daysWorked', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'byProject',
-    'shareShift', 'byMonth', 'byWeekday',
+    'total', 'trackedDays', 'average', 'weekendShare', 'focusSessions', 'tasksDone', 'tasksCreated', 'projectTable',
+    'shareChange', 'monthTable', 'weekdayTable',
   ]);
 });
 
