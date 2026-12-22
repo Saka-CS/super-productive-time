@@ -558,7 +558,16 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     followed). Reduced motion, emulated through the Settings window's DevTools protocol
     (`Emulation.setEmulatedMedia`): the note did not slide, the pill moved in 0 ms, the scroll
     jumped, and the glow and mark appeared. Dark theme not re-checked for #72; the fallback when a
-    view has nothing to show for the section is step 19.*
+    view has nothing to show for the section is step 19. Re-checked after the code review on
+    2026-12-22 (same vault, real mouse, Moonstone and Obsidian), sampling computed styles in the
+    Settings window: a tick glowed the part at full strength from 0 ms, held to 1.5 s and faded
+    into the 28% mark by 3.8 s; a clear struck the part through in red from 0 ms and only its
+    opacity faded; hovering the Total row lit `Total: 40.00 h`; ticking Weekly Share change
+    outlined the Δ share column as one column; with Show share column off the Share change box was
+    disabled (`Turn on Show share column first`) and a click on it changed nothing, while its
+    sample kept `Δ share`; the Yearly Check format chip opened Notes with the Yearly format box
+    focused. This found that the hover light overrode the mark and delayed a strike-out's red;
+    fixed.*
 19. **Example fallback and its warning (#73).** On the **Notes** page, pick Yesterday (or Last
     week, …, or So far) and tick a section your own hours do not have for that note (for example
     Tasks done on Yesterday with no tasks done, or Share change on Last year with no year before
