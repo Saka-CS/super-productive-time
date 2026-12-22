@@ -737,10 +737,6 @@
   border-radius: var(--radius-m);
 }
 
-.spt-settings .spt-preview-page.is-pending {
-  display: none;
-}
-
 .spt-settings .spt-preview-path {
   margin-bottom: 2px;
   font-size: var(--font-ui-smaller);

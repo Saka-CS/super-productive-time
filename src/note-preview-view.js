@@ -281,9 +281,11 @@ class NotePreviewView {
       (key) => this.pickView(key),
     );
 
-    // The next note is built hidden beside the shown one, then swapped in, so
-    // the card never shows half a note; a newer draw drops this one.
-    const next = this.pageBox.createDiv({ cls: ['spt-preview-page', 'is-pending'] });
+    // The next note is built detached, off the page, and put in only if it is
+    // still the current draw, so the card never shows half a note; a newer
+    // draw drops this one.
+    const next = this.pageBox.ownerDocument.createElement('div');
+    next.addClass('spt-preview-page');
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
@@ -292,16 +294,13 @@ class NotePreviewView {
     } else {
       await this.renderMarkdown(preview.markdown, block);
     }
-    if (generation !== this.generation) {
-      next.remove();
-      return false;
-    }
+    if (generation !== this.generation) return false;
 
     const previous = this.shownPeriod;
     // The same note keeps its place; another note starts at its top.
     const keep = previous === period && this.page ? this.page.scrollTop : 0;
     if (this.page) this.page.remove();
-    next.removeClass('is-pending');
+    this.pageBox.appendChild(next);
     if (keep) next.scrollTop = keep;
     this.page = next;
     this.block = block;

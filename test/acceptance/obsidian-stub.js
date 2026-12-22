@@ -132,6 +132,19 @@ class El {
     El.activeElement = this;
   }
 
+  /** The document that makes elements: one shared fake for every element. */
+  get ownerDocument() {
+    return FAKE_DOCUMENT;
+  }
+
+  /** Puts `child` (detached or elsewhere) last among this element's children. */
+  appendChild(child) {
+    child.remove();
+    child.parent = this;
+    this.children.push(child);
+    return child;
+  }
+
   /** Takes this element out of its parent. */
   remove() {
     if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
@@ -175,6 +188,9 @@ class El {
 }
 
 El.activeElement = null;
+
+/** Makes detached elements, as `document.createElement` does. */
+const FAKE_DOCUMENT = { createElement: (tag) => new El(tag) };
 
 class Component {
   constructor(kind) {
