@@ -152,6 +152,9 @@
  *                        `period`'s note would get in `view` ('example',
  *                        'last' or 'soFar'), with its title, path, the
  *                        sections it shows and where each sits. Never writes.
+ * `notePreviews(period, {stillOn})`
+ *                        every view of that note at once, keyed by view, from
+ *                        one read of the hours snapshot.
  * `sectionSamples(periods)`
  *                        the sample line under each section of the settings
  *                        tab's grid, rendered from the Example.
@@ -323,6 +326,10 @@ function createEngine(env) {
 
     notePreview(period, view, options) {
       return previewModule.notePreview(env, period, view, options);
+    },
+
+    notePreviews(period, options) {
+      return previewModule.notePreviews(env, period, options);
     },
 
     sectionSamples(periods) {

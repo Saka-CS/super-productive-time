@@ -47,7 +47,7 @@ function withStillOn(settings, period, section) {
 }
 
 /** The Example rendering of `period` under `settings`: {body, sections, date}. */
-function renderExample(env, calendar, settings, period) {
+function renderExample(calendar, settings, period) {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
   const rendered = renderBlockBody(
     { period, days: periodDaysAt(period, date) },
@@ -67,6 +67,25 @@ function noteName(calendar, period, date) {
   if (!config.format.trim()) return { title: '', path: '' };
   const path = periodNotePath(config.folder, config.format, date);
   return { title: basenameOf(path).replace(/\.md$/i, ''), path };
+}
+
+/** One view of `period`'s note, from an already read snapshot (null when there is none). */
+function previewOf(calendar, settings, period, view, snapshot) {
+  const label = viewLabel(period, view);
+  if (view === 'example') {
+    const { body, sections, parts, date } = renderExample(calendar, settings, period);
+    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  }
+  if (!snapshot) {
+    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
+  }
+  const now = calendar.now();
+  const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
+  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+    calendar,
+    now,
+  });
+  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
 }
 
 /**
@@ -91,23 +110,23 @@ async function notePreview(env, period, view, { stillOn = null } = {}) {
   if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
   const calendar = readCalendarConfiguration(env);
   const settings = withStillOn(env.settings(), period, stillOn);
-  const label = viewLabel(period, view);
-  if (view === 'example') {
-    const { body, sections, parts, date } = renderExample(env, calendar, settings, period);
-    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
-  }
+  const snapshot = view === 'example' ? null : (await readSnapshot(env)).snapshot;
+  return previewOf(calendar, settings, period, view, snapshot);
+}
 
+/**
+ * Every view of `period`'s note at once, keyed by view in `PREVIEW_VIEWS`
+ * order, from a single read of the hours snapshot: what the preview card
+ * draws each time. Same views and `stillOn` as `notePreview`.
+ *
+ * @returns {Promise<Record<string, object>>}
+ */
+async function notePreviews(env, period, { stillOn = null } = {}) {
+  if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
+  const calendar = readCalendarConfiguration(env);
+  const settings = withStillOn(env.settings(), period, stillOn);
   const { snapshot } = await readSnapshot(env);
-  if (!snapshot) {
-    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
-  }
-  const now = calendar.now();
-  const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
-    calendar,
-    now,
-  });
-  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  return Object.fromEntries(PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)]));
 }
 
 /**
@@ -150,7 +169,7 @@ function sectionSamples(env, periods = []) {
   for (const period of order) {
     for (const section of applicableSections(period)) {
       if (samples[section]) continue;
-      const { body } = renderExample(env, calendar, sampleSettings(settings, period, section), period);
+      const { body } = renderExample(calendar, sampleSettings(settings, period, section), period);
       samples[section] = { period, text: sampleText(body) };
     }
   }
@@ -160,5 +179,6 @@ function sectionSamples(env, periods = []) {
 module.exports = {
   PREVIEW_VIEWS,
   notePreview,
+  notePreviews,
   sectionSamples,
 };

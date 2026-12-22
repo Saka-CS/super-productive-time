@@ -257,8 +257,7 @@ class NotePreviewView {
     if (!periods.includes(this.state.period)) this.state.period = periods[0];
     const period = this.state.period;
 
-    const previews = {};
-    for (const view of PREVIEW_VIEWS) previews[view] = await this.engine.notePreview(period, view, { stillOn });
+    const previews = await this.engine.notePreviews(period, { stillOn });
     if (generation !== this.generation) return false;
     if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = 'example';
     const preview = previews[this.state.view];

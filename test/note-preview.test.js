@@ -523,3 +523,26 @@ test('an add-on cannot be ticked while what it adds to is off, nor Share change 
   settings.periods.weekly.sections.projectTable = false;
   assert.equal(engine.sectionBlocker('weekly', 'shareChange'), 'Turn on Project table first');
 });
+
+test('all three views of a note come from one read of the hours snapshot', async () => {
+  const { env } = createEnv({
+    settings: createDefaultSettings(),
+    weekStart: null,
+    snapshot: ownHours({ '2026-12-19': { Thesis: 3 * HOUR }, '2026-12-20': { Thesis: HOUR } }),
+  });
+  let reads = 0;
+  const read = env.snapshotFile.read.bind(env.snapshotFile);
+  env.snapshotFile.read = async () => {
+    reads += 1;
+    return read();
+  };
+  const engine = createEngine(env);
+
+  const previews = await engine.notePreviews('daily');
+
+  assert.equal(reads, 1);
+  assert.deepEqual(Object.keys(previews), ['example', 'last', 'soFar']);
+  assert.deepEqual(previews.last, await engine.notePreview('daily', 'last'));
+  assert.match(previews.soFar.markdown, /\*\*Total: 1\.00 h\*\*/);
+  assert.equal(previews.example.label, 'Example');
+});
