@@ -125,10 +125,6 @@ function groupByKey(moment, days, format) {
   return groups;
 }
 
-function notePath(folder, key) {
-  return periods.normalizePath(`${periods.normalizeFolder(folder)}/${key}.md`);
-}
-
 /**
  * Builds the plan. `write` is false for the read-only plan the modal shows and
  * true for execution, which persists the snapshot once before writing notes.
@@ -205,7 +201,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const groups = groupByKey(calendarConfig.moment, days, options.format);
       for (const key of groups.keys()) {
-        const path = notePath(options.folder, key);
+        const path = periods.notePathOf(options.folder, key);
         const note = { key, path, state: 'create', reason: null };
 
         const exists = await env.vault.exists(path);

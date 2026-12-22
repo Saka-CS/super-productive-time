@@ -10,9 +10,9 @@
 
 const { readCalendarConfiguration } = require('./calendar.js');
 const { readSnapshot } = require('./snapshot.js');
-const { UNIT_BY_PERIOD, normalizeFolder, periodDaysAt } = require('./periods.js');
+const { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = require('./render.js');
-const { PERIODS, DEFAULT_FORMATS } = require('./settings.js');
+const { PERIODS } = require('./settings.js');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = require('./example.js');
 
 /** The views of the note preview, in the order the data switch lists them. */
@@ -58,13 +58,15 @@ function renderExample(env, calendar, settings, period) {
   return { ...rendered, date };
 }
 
-/** The note a period's reference date names: its title and its path. */
+/**
+ * The note a period's reference date names, by the path a refresh writes:
+ * its title and its path. Without a filename format no note is named.
+ */
 function noteName(calendar, period, date) {
   const config = calendar.periods[period];
-  const formatted = date.format(config.format.trim() || DEFAULT_FORMATS[period]);
-  const title = formatted.split('/').pop() || formatted;
-  const folder = normalizeFolder(config.folder);
-  return { title, path: `${folder ? `${folder}/` : ''}${formatted}.md` };
+  if (!config.format.trim()) return { title: '', path: '' };
+  const path = periodNotePath(config.folder, config.format, date);
+  return { title: basenameOf(path).replace(/\.md$/i, ''), path };
 }
 
 /**

@@ -30,6 +30,22 @@ test('the Example daily note is 18 June 2025, named by the daily format inside i
   assert.equal(preview.path, 'Journal/Daily/2025-06-18.md');
 });
 
+test('the Example note path is the path a refresh writes, and a period without a format names none', async () => {
+  const { engine, settings } = previewEngine();
+  settings.periods.daily.folder = 'Journal/Daily';
+  settings.periods.daily.format = 'YYYY//MM-DD';
+
+  const preview = await engine.notePreview('daily', 'example');
+
+  assert.equal(preview.path, 'Journal/Daily/2025/06-18.md');
+  assert.equal(preview.title, '06-18');
+
+  settings.periods.daily.format = '  ';
+  const unnamed = await engine.notePreview('daily', 'example');
+  assert.equal(unnamed.path, '');
+  assert.equal(unnamed.title, '');
+});
+
 const EXAMPLE_DAILY = [
   '## Tracked hours',
   '',

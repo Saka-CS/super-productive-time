@@ -153,10 +153,6 @@ function groupByKey(moment, days, format) {
   return groups;
 }
 
-function notePath(folder, key) {
-  return periods.normalizePath(`${periods.normalizeFolder(folder)}/${key}.md`);
-}
-
 /**
  * Builds the plan. `write` is false for the read-only plan the modal shows and
  * true for execution, which persists the snapshot once before writing notes.
@@ -233,7 +229,7 @@ async function computePlan(env, { write, calendar = null }) {
 
       const groups = groupByKey(calendarConfig.moment, days, options.format);
       for (const key of groups.keys()) {
-        const path = notePath(options.folder, key);
+        const path = periods.notePathOf(options.folder, key);
         const note = { key, path, state: 'create', reason: null };
 
         const exists = await env.vault.exists(path);
@@ -3212,6 +3208,19 @@ function normalizeFolder(folder) {
   return normalizePath(folder).replace(/^\/+|\/+$/g, '');
 }
 
+/**
+ * The vault path of the note named `key` in `folder`: the one path rule
+ * refresh, backfill, the period rows and the note preview all share.
+ */
+function notePathOf(folder, key) {
+  return normalizePath(`${normalizeFolder(folder)}/${key}.md`);
+}
+
+/** The vault path of the note `format` names for `date` in `folder`. */
+function periodNotePath(folder, format, date) {
+  return notePathOf(folder, date.format(format));
+}
+
 function basenameOf(path) {
   const normalized = normalizePath(path);
   const index = normalized.lastIndexOf('/');
@@ -3396,8 +3405,8 @@ function periodRow(env, period) {
     const { cause } = describeReason(entry.reason, { period });
     return { line: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`, warn: true, folderWarn: false };
   }
-  const name = calendar.now().format(entry.format);
-  return { line: `Today's note: ${entry.folder}/${name}.md`, warn: false, folderWarn: false };
+  const path = periodNotePath(entry.folder, entry.format, calendar.now());
+  return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 
 function rangeDays(parsed, unit) {
@@ -3488,6 +3497,8 @@ module.exports = {
   UNIT_BY_PERIOD,
   normalizePath,
   normalizeFolder,
+  notePathOf,
+  periodNotePath,
   basenameOf,
   parentOf,
   effectiveFormat,
@@ -3539,9 +3550,9 @@ __define("preview.js", function (module, exports, __require) {
 
 const { readCalendarConfiguration } = __require('./calendar.js');
 const { readSnapshot } = __require('./snapshot.js');
-const { UNIT_BY_PERIOD, normalizeFolder, periodDaysAt } = __require('./periods.js');
+const { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = __require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = __require('./render.js');
-const { PERIODS, DEFAULT_FORMATS } = __require('./settings.js');
+const { PERIODS } = __require('./settings.js');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = __require('./example.js');
 
 /** The views of the note preview, in the order the data switch lists them. */
@@ -3587,13 +3598,15 @@ function renderExample(env, calendar, settings, period) {
   return { ...rendered, date };
 }
 
-/** The note a period's reference date names: its title and its path. */
+/**
+ * The note a period's reference date names, by the path a refresh writes:
+ * its title and its path. Without a filename format no note is named.
+ */
 function noteName(calendar, period, date) {
   const config = calendar.periods[period];
-  const formatted = date.format(config.format.trim() || DEFAULT_FORMATS[period]);
-  const title = formatted.split('/').pop() || formatted;
-  const folder = normalizeFolder(config.folder);
-  return { title, path: `${folder ? `${folder}/` : ''}${formatted}.md` };
+  if (!config.format.trim()) return { title: '', path: '' };
+  const path = periodNotePath(config.folder, config.format, date);
+  return { title: basenameOf(path).replace(/\.md$/i, ''), path };
 }
 
 /**
@@ -3704,6 +3717,7 @@ const {
   usablePeriods,
   recognizeNote,
   normalizePath,
+  periodNotePath,
   basenameOf,
 } = __require('./periods.js');
 const { readCalendarConfiguration } = __require('./calendar.js');
@@ -3736,10 +3750,6 @@ function noPeriodOutcome() {
   };
 }
 
-/** The exact path of this period's note for a date. */
-function periodNotePath(entry, date) {
-  return normalizePath(`${entry.folder}/${date.format(entry.format)}.md`);
-}
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
 async function todayPaths(env, calendar, usable) {
@@ -3748,7 +3758,7 @@ async function todayPaths(env, calendar, usable) {
   const seen = new Set();
 
   for (const entry of usable) {
-    const path = periodNotePath(entry, today);
+    const path = periodNotePath(entry.folder, entry.format, today);
     if (seen.has(path)) continue;
     seen.add(path);
 

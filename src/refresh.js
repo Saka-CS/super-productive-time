@@ -10,6 +10,7 @@ const {
   usablePeriods,
   recognizeNote,
   normalizePath,
+  periodNotePath,
   basenameOf,
 } = require('./periods.js');
 const { readCalendarConfiguration } = require('./calendar.js');
@@ -42,10 +43,6 @@ function noPeriodOutcome() {
   };
 }
 
-/** The exact path of this period's note for a date. */
-function periodNotePath(entry, date) {
-  return normalizePath(`${entry.folder}/${date.format(entry.format)}.md`);
-}
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
 async function todayPaths(env, calendar, usable) {
@@ -54,7 +51,7 @@ async function todayPaths(env, calendar, usable) {
   const seen = new Set();
 
   for (const entry of usable) {
-    const path = periodNotePath(entry, today);
+    const path = periodNotePath(entry.folder, entry.format, today);
     if (seen.has(path)) continue;
     seen.add(path);
 
