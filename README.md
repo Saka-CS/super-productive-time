@@ -194,7 +194,7 @@ the section above it, so its box appears once that section is on. Under each sec
 grey sample shows what it adds to a note, rendered from a made-up example period with
 your decimals and share column. The sections and their defaults:
 
-| Period | Total | Tracked days | Average | Weekend | Focus | Tasks done | Tasks created | Compared with last period | Project table | Share change | Week table | Month table | Weekday table |
+| Period | Total | Tracked days | Average | Weekend share | Focus | Tasks done | Tasks created | Compared with last period | Project table | Share change | Week table | Month table | Weekday table |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Daily notes | on | — | — | — | off | off | off | — | on | — | — | — | — |
 | Weekly notes | on | on | off | off | off | off | off | off | on | off | — | — | — |
@@ -203,7 +203,7 @@ your decimals and share column. The sections and their defaults:
 | Yearly notes | on | on | off | off | off | off | off | — | on | off | — | on | off |
 
 `on` and `off` are the defaults; `—` means the period cannot carry that section.
-**Average**, **Weekend**, **Focus**, **Tasks done**, **Tasks created**, **Compared with last
+**Average**, **Weekend share**, **Focus**, **Tasks done**, **Tasks created**, **Compared with last
 period**, **Share change** and **Weekday table** are opt-in: they are off for every period
 until switched on here.
 
@@ -287,7 +287,7 @@ on, a partial week reads:
   future can make the first number larger than the second.
 - **Average** — total hours divided by tracked days, so `Average × tracked days`
   matches the total. It is omitted when there are no tracked days.
-- **Weekend** — `Weekend: <hours> h (<share>%)`: tracked hours on weekend days and their
+- **Weekend share** — `Weekend: <hours> h (<share>%)`: tracked hours on weekend days and their
   whole-percent share of the total, rounded like project shares. The weekend is the
   **Weekend** setting (Saturday and Sunday by default). The line is omitted when the
   total is zero, or when the weekend has no days or all seven.

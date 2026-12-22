@@ -291,7 +291,7 @@ Checks, with every new section switched on for every period (plus `change` on ye
   compared as text;
   the `days` map still holds only project milliseconds.
 - **Defaults** — with default settings the daily note is the same block as scenario A, and every
-  new section reads `false`. The settings tab offers `Total`, `Tracked days`, `Average`, `Weekend`,
+  new section reads `false`. The settings tab offers `Total`, `Tracked days`, `Average`, `Weekend share`,
   `Focus`, `Tasks done`, `Tasks created`, `Compared with last period`, `Project table`,
   `Share change`, `Week table`, `Month table` and `Weekday table`, and shows none of the old labels
   (`Days worked`, `Share shift`, `By project`, `By weekday`).

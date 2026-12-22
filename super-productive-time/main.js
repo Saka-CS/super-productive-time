@@ -5065,7 +5065,7 @@ const SECTIONS = [
   { key: 'total', label: 'Total', kind: 'stat', on: true, periods: ALL },
   { key: 'trackedDays', label: 'Tracked days', kind: 'stat', on: false, periods: LONGER },
   { key: 'average', label: 'Average', kind: 'stat', on: false, periods: LONGER },
-  { key: 'weekendShare', label: 'Weekend', kind: 'stat', on: false, periods: LONGER },
+  { key: 'weekendShare', label: 'Weekend share', kind: 'stat', on: false, periods: LONGER },
   { key: 'focusSessions', label: 'Focus', kind: 'stat', on: false, periods: ALL },
   { key: 'tasksDone', label: 'Tasks done', kind: 'stat', on: false, periods: ALL },
   { key: 'tasksCreated', label: 'Tasks created', kind: 'stat', addsTo: 'tasksDone', on: false, periods: ALL },

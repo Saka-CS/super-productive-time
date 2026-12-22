@@ -83,7 +83,8 @@ phone gets the hours snapshot, and most methods need it turned on per device.
 
 **Period total** — The sum of tracked hours inside one period.
 
-**Weekend share** — The fraction of a period total tracked on weekend days.
+**Weekend share** — The fraction of a period total tracked on weekend days. Never just "weekend",
+which names the days themselves.
 
 **Project share** — One project's fraction of a period total.
 

@@ -2327,7 +2327,7 @@ async function scenarioM(runRoot) {
   await check('the settings tab shows the renamed and new section labels', async () => {
     const text = await pageText(ctx.plugin.settingTabs[0], 'notes');
     const labels = [
-      'Total', 'Tracked days', 'Average', 'Weekend', 'Focus', 'Tasks done', 'Tasks created',
+      'Total', 'Tracked days', 'Average', 'Weekend share', 'Focus', 'Tasks done', 'Tasks created',
       'Compared with last period', 'Project table', 'Share change', 'Week table', 'Month table', 'Weekday table',
     ];
     for (const label of labels) {
@@ -3022,12 +3022,7 @@ function weekStripView(plugin, { redraw = true } = {}) {
     tab.hide();
     tab.display();
   }
-  // The Weekly notes "Weekend" section toggle shares the name; the strip's
-  // setting is the one holding the strip.
-  const setting = allSettings(tab.containerEl).find(
-    (candidate) =>
-      candidate.name === 'Weekend' && candidate.infoEl.findAll((el) => el.hasClass('spt-week-strip')).length > 0,
-  );
+  const setting = allSettings(tab.containerEl).find((candidate) => candidate.name === 'Weekend');
   assert.ok(setting, 'the settings tab has a "Weekend" setting');
   const [strip] = setting.infoEl.findAll((el) => el.hasClass('spt-week-strip'));
   const [note] = setting.infoEl.findAll((el) => el.hasClass('spt-week-strip-note'));
