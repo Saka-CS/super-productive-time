@@ -2190,7 +2190,15 @@ __define("engine.js", function (module, exports, __require) {
  *                        tracked hours, focus sessions or tasks done, and
  *                        falls back to `trackedDays` for a snapshot without
  *                        activity data.
- * `discoverBackups()`    scans Super Productivity's known backup locations
+ * `setupHealth()`        read-only setup health for the settings tab's
+ *                        General page (src/setup-health.js): {kind ('ok' |
+ *                        'warn' | 'error'), headline, snapshot, backups,
+ *                        periods, problems, canRebuild, canDetect}. Each
+ *                        problem is {kind, text, action} with an action id
+ *                        the view maps to rebuild, detect or navigation;
+ *                        rebuild and detect only where a filesystem exists.
+ *                        Never builds, detects or writes.
+ * `discoverBackups()`   scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
  *                        the automatic backup files it holds and picking the
@@ -2284,6 +2292,7 @@ const backfillModule = __require('./backfill.js');
 const { decorateNote } = __require('./decorate.js');
 const refreshModule = __require('./refresh.js');
 const weekendModule = __require('./weekend.js');
+const { setupHealth } = __require('./setup-health.js');
 const { DAY_NAMES } = __require('./weekdays.js');
 
 /**
@@ -2368,6 +2377,10 @@ function createEngine(env) {
 
     weekendStrip() {
       return weekendModule.weekendStrip(env);
+    },
+
+    setupHealth() {
+      return setupHealth(env);
     },
   };
 }
@@ -3999,7 +4012,8 @@ function pageForKey(index, key) {
 
 /**
  * Draws the frame into `containerEl`: the tab list, then an empty page body
- * the caller fills (`frame.body`); `frame.tabs` holds each page's tab button.
+ * the caller fills (`frame.body`); `frame.tabs` holds each page's tab button
+ * and `frame.badge` the empty problem count on General's tab.
  *
  * @param {object} options
  * @param {string} options.page  the id of the page shown
@@ -4013,6 +4027,7 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
   const list = root.createDiv({ cls: 'spt-page-tabs', attr: { role: 'tablist' } });
 
   const tabs = {};
+  let badge = null;
   SETTINGS_PAGES.forEach((entry, index) => {
     const active = entry.id === page;
     const button = list.createEl('button', {
@@ -4031,6 +4046,8 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
     const icon = button.createSpan({ cls: 'spt-page-tab-icon', attr: { 'aria-hidden': 'true' } });
     setIcon(icon, entry.icon);
     button.createSpan({ cls: 'spt-page-tab-label', text: entry.label });
+    // General carries setup health's problem count, filled in once it is known.
+    if (entry.id === FIRST_PAGE) badge = button.createSpan({ cls: 'spt-page-tab-badge' });
     tabs[entry.id] = button;
 
     button.addEventListener('click', () => pick(entry.id));
@@ -4046,7 +4063,7 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
     cls: 'spt-page-body',
     attr: { role: 'tabpanel', id: PANEL_ID, 'aria-labelledby': `spt-page-tab-${page}` },
   });
-  return { root, list, tabs, body };
+  return { root, list, tabs, body, badge };
 }
 
 /**
@@ -4103,6 +4120,32 @@ function restoreFocus(containerEl, memory) {
   if (target) target.focus({ preventScroll: true });
 }
 
+const FIELD_ATTRIBUTE = 'data-spt-field';
+
+/**
+ * Marks `control` as `period`'s `field` ('enabled', 'folder' or 'format') on
+ * the Notes page, so setup health's actions can land on it.
+ */
+function markSettingsField(control, period, field) {
+  control.setAttribute(FIELD_ATTRIBUTE, `${period}:${field}`);
+}
+
+/**
+ * Focuses and scrolls to the control `target` names after a redraw: the
+ * period's `field`, or its switch when that field is not shown. Returns
+ * whether a control took focus.
+ */
+function focusSettingsField(containerEl, { period, field }) {
+  if (typeof containerEl.querySelector !== 'function') return false;
+  const control = [`${period}:${field}`, `${period}:enabled`]
+    .map((key) => containerEl.querySelector(`[${FIELD_ATTRIBUTE}="${key}"]`))
+    .find(Boolean);
+  if (!control) return false;
+  control.focus({ preventScroll: true });
+  control.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 module.exports = {
   SETTINGS_PAGES,
   FIRST_PAGE,
@@ -4110,6 +4153,8 @@ module.exports = {
   card,
   rememberFocus,
   restoreFocus,
+  markSettingsField,
+  focusSettingsField,
 };
 });
 
@@ -4276,6 +4321,381 @@ module.exports = {
   mergeSettings,
   sectionDefaults,
 };
+});
+
+__define("setup-health-view.js", function (module, exports, __require) {
+'use strict';
+
+// The setup health card (#69): the DOM half of `engine.setupHealth()`, drawn
+// first on the settings tab's General page as the lab's refined health card.
+// One headline with its icon, the snapshot's age and a Rebuild snapshot icon,
+// then the backups, snapshot and notes facts, then every problem with the
+// button that fixes it. Its look lives in styles.css (ADR-0003).
+//
+// Part of the Obsidian adapter: it uses Obsidian's DOM helpers and is handed
+// `setIcon`, but it never imports `obsidian` itself. It never decides what an
+// action does: every button hands its action to `run`.
+
+const KIND_ICONS = {
+  ok: 'circle-check',
+  warn: 'triangle-alert',
+  error: 'circle-x',
+};
+
+const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
+
+const SHORT_LABELS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+function icon(el, name, setIcon, cls) {
+  const span = el.createSpan({
+    cls: cls ? ['spt-health-glyph', cls] : ['spt-health-glyph'],
+    attr: { 'aria-hidden': 'true' },
+  });
+  setIcon(span, name);
+  return span;
+}
+
+/** Where a period's chip takes you: its folder box, or its switch while it is off. */
+function chipAction(entry) {
+  return entry.state === 'off'
+    ? { id: 'turn-on', period: entry.period }
+    : { id: 'set-folder', period: entry.period };
+}
+
+/**
+ * Draws `health` into `host`, replacing what was there.
+ *
+ * @param {HTMLElement} host
+ * @param {object} health  what `engine.setupHealth()` resolved to
+ * @param {object} options
+ * @param {(action: {id: string, period?: string}) => void} options.run
+ * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
+ */
+function drawSetupHealth(host, health, { run, setIcon }) {
+  host.empty();
+  const el = host.createDiv({ cls: ['spt-health', `is-${health.kind}`] });
+
+  const head = el.createDiv({ cls: 'spt-health-head' });
+  icon(head, KIND_ICONS[health.kind], setIcon, 'spt-health-icon');
+  const title = head.createDiv({ cls: 'spt-health-title' });
+  title.createDiv({ cls: 'spt-health-headline', text: health.headline });
+  title.createDiv({ cls: 'spt-health-sub', text: health.snapshot.built });
+  // Rebuilding needs a filesystem; where there is none the control is hidden.
+  if (health.canRebuild) {
+    const rebuild = head.createEl('button', {
+      cls: ['clickable-icon', 'spt-health-rebuild'],
+      attr: { type: 'button', 'aria-label': 'Rebuild snapshot' },
+    });
+    setIcon(rebuild, 'refresh-cw');
+    rebuild.addEventListener('click', () => run({ id: 'rebuild' }));
+  }
+
+  const facts = el.createDiv({ cls: 'spt-health-facts' });
+  const fact = (glyph, label, kind) => {
+    const row = facts.createDiv({ cls: ['spt-health-fact', `is-${kind}`] });
+    icon(row, glyph, setIcon);
+    row.createSpan({ cls: 'spt-health-fact-label', text: label });
+    return row;
+  };
+  fact('archive', 'Backups', health.backups.kind).createSpan({
+    cls: 'spt-health-fact-value',
+    text: `${health.backups.value} · ${health.backups.detail}`,
+  });
+  fact('database', 'Snapshot', health.snapshot.kind).createSpan({
+    cls: 'spt-health-fact-value',
+    text: `${health.snapshot.trackedDays} tracked days · ${health.snapshot.activityDays} activity days`,
+  });
+  const chips = fact('notebook-pen', 'Notes', 'ok').createDiv({ cls: 'spt-health-chips' });
+  for (const entry of health.periods) {
+    const chip = chips.createEl('button', {
+      cls: ['spt-health-chip', `is-${entry.kind}`],
+      attr: { type: 'button', 'aria-label': `${entry.label}: ${entry.text}. Edit.` },
+    });
+    icon(chip, CHIP_ICONS[entry.kind] || CHIP_ICONS.warn, setIcon);
+    chip.createSpan({ text: SHORT_LABELS[entry.period] || entry.period });
+    chip.addEventListener('click', () => run(chipAction(entry)));
+  }
+
+  if (health.problems.length === 0) return;
+  const list = el.createDiv({ cls: 'spt-health-problems' });
+  for (const problem of health.problems) {
+    const row = list.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
+    icon(row, KIND_ICONS[problem.kind], setIcon);
+    row.createSpan({ cls: 'spt-health-problem-text', text: problem.text });
+    if (problem.action) {
+      const button = row.createEl('button', {
+        cls: 'spt-health-problem-button',
+        text: problem.action.label,
+        attr: { type: 'button' },
+      });
+      button.addEventListener('click', () => run(problem.action));
+    }
+  }
+}
+
+/**
+ * Fills General's tab badge with setup health's problem count, coloured by
+ * its kind; it stays empty (and hidden) when nothing needs attention.
+ */
+function drawHealthBadge(badge, health) {
+  const count = health ? health.problems.length : 0;
+  badge.setText(count ? String(count) : '');
+  badge.toggleClass('is-warn', count > 0 && health.kind === 'warn');
+  badge.toggleClass('is-error', count > 0 && health.kind === 'error');
+}
+
+module.exports = { drawSetupHealth, drawHealthBadge };
+});
+
+__define("setup-health.js", function (module, exports, __require) {
+'use strict';
+
+// Setup health (#69): whether the plugin can do its job, as the read-only view
+// model the settings tab's General page draws. It combines the status, the
+// backups status and the period status into one headline, the snapshot and
+// backups facts, each period's state and every problem with the action that
+// fixes it. Reading it never builds a snapshot, detects backups or writes.
+//
+// Actions are ids the view maps to engine calls or navigation:
+//   {id: 'rebuild'}                    rebuild the hours snapshot now
+//   {id: 'detect'}                     detect the backups folder
+//   {id: 'set-folder', period}         go to Notes, that period's folder box
+//   {id: 'set-format', period}         go to Notes, that period's format box
+//   {id: 'turn-on'}                    go to Notes to turn a period on
+// Rebuild and detect are only offered where the device has a filesystem.
+
+const periods = __require('./periods.js');
+const snapshotModule = __require('./snapshot.js');
+const discoverModule = __require('./discover.js');
+const { PERIOD_LABELS } = __require('./settings.js');
+const { describeReason, safeBackupCause } = __require('./diagnosis.js');
+
+const RANK = { ok: 0, warn: 1, error: 2 };
+
+const ACTION_LABELS = {
+  rebuild: 'Rebuild',
+  detect: 'Detect',
+  'set-folder': 'Set folder',
+  'set-format': 'Set format',
+  'turn-on': 'Turn one on',
+};
+
+function action(id, extra = {}) {
+  return { id, label: ACTION_LABELS[id], ...extra };
+}
+
+/** Whether this device can reach the filesystem: rebuild and detect need it. */
+function hasFilesystem(env) {
+  try {
+    if (typeof env.isDesktop === 'function') return env.isDesktop() === true;
+    return typeof env.backups === 'function' && env.backups() !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** "Snapshot built 12 minutes ago", from the shared age wording. */
+function builtText(ageMs) {
+  const age = snapshotModule.formatAge(ageMs);
+  if (age === 'age unknown') return 'Snapshot age unknown';
+  if (age === 'just now') return 'Snapshot built just now';
+  return `Snapshot built ${age.replace(/ old$/, ' ago')}`;
+}
+
+function snapshotFacts(env, read) {
+  const snapshot = read.snapshot;
+  return {
+    path: env.snapshotFile.path,
+    available: Boolean(snapshot),
+    reason: snapshot ? null : read.reason || 'no-snapshot',
+    ageMs: snapshot ? read.ageMs : null,
+    built: snapshot ? builtText(read.ageMs) : 'No snapshot yet',
+    trackedDays: snapshotModule.trackedDayCount(snapshot),
+    activityDays: snapshotModule.activityDayCount(snapshot),
+  };
+}
+
+function periodState(row) {
+  const base = { period: row.period, label: PERIOD_LABELS[row.period] };
+  if (row.usable) return { ...base, state: 'set-up', kind: 'ok', text: 'Set up' };
+  if (row.reason === 'disabled-in-settings')
+    return { ...base, state: 'off', kind: 'off', text: 'Off' };
+  if (row.reason === 'empty-folder')
+    return { ...base, state: 'no-folder', kind: 'warn', text: 'No folder' };
+  // On with a folder, but its filename format cannot name a note.
+  return { ...base, state: 'bad-format', kind: 'warn', text: 'Check format', reason: row.reason };
+}
+
+function periodProblem(entry) {
+  if (entry.state === 'no-folder') {
+    return {
+      kind: 'warn',
+      text: `${entry.label} are on but have no folder, so none is written.`,
+      action: action('set-folder', { period: entry.period }),
+    };
+  }
+  const { cause, hint } = describeReason(entry.reason, { period: entry.period });
+  // Set format already says what to do about a missing format; any other
+  // cause keeps its hint, without sending the person to the page they are on.
+  const advice =
+    entry.reason === 'empty-format'
+      ? ''
+      : ` ${hint.replace(/ in Super Productive Time settings\./, '.')}`;
+  return {
+    kind: 'warn',
+    text: `${entry.label} are on but none is written: ${cause}.${advice}`,
+    action: action('set-format', { period: entry.period }),
+  };
+}
+
+/**
+ * The problem a missing snapshot is: a desktop with backups builds it on the
+ * next refresh, so it only needs attention; anywhere else nothing is written.
+ */
+function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
+  if (snapshot.available) return null;
+  const what =
+    snapshot.reason === 'no-snapshot'
+      ? 'There is no snapshot yet'
+      : 'The snapshot file could not be read';
+  if (!filesystem) {
+    return {
+      kind: 'error',
+      text: `${what}, so no note gets an hours block. It arrives through plugin-folder sync.`,
+      action: null,
+    };
+  }
+  if (backupsAvailable) {
+    return {
+      kind: 'warn',
+      text: `${what}. Rebuild it now, or it is built when a note is refreshed.`,
+      action: action('rebuild'),
+    };
+  }
+  return {
+    kind: 'error',
+    text: `${what}, so no note gets an hours block.`,
+    action: action('rebuild'),
+  };
+}
+
+/** Why detection found nothing, as safe prose; the usual case reads as one phrase. */
+function notFoundCause(backups) {
+  const cause = backups ? safeBackupCause(backups, null) : null;
+  if (!cause) return '';
+  if (cause === 'in the known locations') return ` ${cause}`;
+  return ` (${cause})`;
+}
+
+async function readBackups(env) {
+  try {
+    return await discoverModule.backupsStatus(env);
+  } catch {
+    return null;
+  }
+}
+
+async function setupHealth(env) {
+  const filesystem = hasFilesystem(env);
+  const [read, backups] = await Promise.all([
+    snapshotModule.readSnapshot(env),
+    filesystem ? readBackups(env) : Promise.resolve(null),
+  ]);
+  const snapshot = snapshotFacts(env, read);
+  const periodStates = periods.periodStatus(env).map(periodState);
+  const problems = [];
+
+  // Backups: only a desktop reads them. Without them an existing snapshot
+  // keeps serving notes but goes stale; with no snapshot either, nothing can
+  // be written.
+  let backupsFacts;
+  if (!filesystem) {
+    backupsFacts = {
+      kind: 'ok',
+      available: false,
+      directory: null,
+      source: null,
+      value: 'Not used on this device',
+      detail: 'The snapshot arrives through plugin-folder sync',
+    };
+  } else if (backups && backups.ok) {
+    backupsFacts = {
+      kind: 'ok',
+      available: true,
+      directory: backups.directory,
+      source: backups.source,
+      value: backups.directory,
+      detail: backups.source === 'setting' ? 'Set manually' : 'Detected automatically',
+    };
+  } else {
+    const kind = snapshot.available ? 'warn' : 'error';
+    const consequence = snapshot.available
+      ? `so the snapshot (${snapshotModule.formatAge(snapshot.ageMs)}) is not refreshed`
+      : 'so no snapshot can be built';
+    const directory = backups ? backups.directory : null;
+    const text = directory
+      ? `The backups folder ${directory} could not be used (${safeBackupCause(
+          backups,
+          'the backups directory could not be used',
+        )}), ${consequence}.`
+      : `No Super Productivity backups were found${notFoundCause(backups)}, ${consequence}.`;
+    backupsFacts = {
+      kind,
+      available: false,
+      directory,
+      source: backups ? backups.source : null,
+      value: directory || 'Not found',
+      detail: directory ? 'Set manually, cannot be used' : 'Not in the usual places',
+    };
+    problems.push({ kind, text, action: action('detect') });
+  }
+
+  const snapshotProblem = missingSnapshotProblem(snapshot, filesystem, backupsFacts.available);
+  if (snapshotProblem) problems.push(snapshotProblem);
+  snapshot.kind = snapshotProblem ? snapshotProblem.kind : 'ok';
+
+  for (const entry of periodStates.filter((item) => item.kind === 'warn')) {
+    problems.push(periodProblem(entry));
+  }
+  if (periodStates.every((entry) => entry.state === 'off')) {
+    problems.push({
+      kind: 'warn',
+      text: 'No period is turned on, so no note gets an hours block.',
+      action: action('turn-on'),
+    });
+  }
+
+  const kind = problems.reduce(
+    (worst, item) => (RANK[item.kind] > RANK[worst] ? item.kind : worst),
+    'ok',
+  );
+  const count = problems.length;
+  const headline =
+    kind === 'ok'
+      ? 'Everything is set up'
+      : kind === 'error'
+        ? 'Nothing is being written'
+        : `${count} ${count === 1 ? 'thing needs' : 'things need'} attention`;
+
+  return {
+    kind,
+    headline,
+    snapshot,
+    backups: backupsFacts,
+    periods: periodStates,
+    problems,
+    canRebuild: filesystem,
+    canDetect: filesystem,
+  };
+}
+
+module.exports = { setupHealth };
 });
 
 __define("snapshot.js", function (module, exports, __require) {
@@ -4883,22 +5303,22 @@ const {
 } = __require('./engine.js');
 const {
   RETRY_REPORT,
-  PERIOD_LABELS: PERIOD_KIND_LABELS,
   detectionFailureText,
-  safeBackupCause,
   snapshotBuildFailureText,
-  snapshotUnavailableText,
   withFullStop,
   noRenderableActivityToBackfillText,
 } = __require('./diagnosis.js');
 const { desktopOnly } = __require('./platform.js');
 const { WeekStripView } = __require('./week-strip-view.js');
+const { drawSetupHealth, drawHealthBadge } = __require('./setup-health-view.js');
 const {
   FIRST_PAGE,
   drawSettingsFrame,
   card,
   rememberFocus,
   restoreFocus,
+  markSettingsField,
+  focusSettingsField,
 } = __require('./settings-frame-view.js');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
@@ -5232,8 +5652,11 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     // The page shown lives only here, never in the settings: Settings always
     // opens on General, and a redraw while it stays open keeps the page.
     this.page = FIRST_PAGE;
-    this.statusEl = null;
-    this.statusRequest = 0;
+    this.healthEl = null;
+    this.healthBadge = null;
+    this.healthRequest = 0;
+    // The Notes control a setup health action asked for, focused after the redraw.
+    this.pendingFocus = null;
     this.backupsDirText = null;
     this.weekStrip = null;
   }
@@ -5243,7 +5666,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     const focus = rememberFocus(containerEl);
     const scrollTop = containerEl.scrollTop;
     containerEl.empty();
-    this.statusEl = null;
+    this.healthEl = null;
     this.backupsDirText = null;
     this.weekStrip = null;
 
@@ -5252,22 +5675,26 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       pick: (page, options) => this.showPage(page, options),
       setIcon,
     });
+    this.healthBadge = frame.badge;
     if (this.page === 'notes') this.renderNotes(frame.body);
     else if (this.page === 'display') this.renderDisplay(frame.body);
     else this.renderGeneral(frame.body);
 
     containerEl.scrollTop = scrollTop;
+    const pending = this.pendingFocus;
+    this.pendingFocus = null;
     if (focusTab) frame.tabs[this.page].focus();
-    else restoreFocus(containerEl, focus);
+    else if (!(pending && focusSettingsField(containerEl, pending))) restoreFocus(containerEl, focus);
 
-    this.refreshStatus();
+    this.refreshSetupHealth();
   }
 
   /** Obsidian calls this when Settings closes or another tab is picked. */
   hide() {
     super.hide();
     this.page = FIRST_PAGE;
-    this.statusEl = null;
+    this.healthEl = null;
+    this.healthBadge = null;
     this.weekStrip = null;
   }
 
@@ -5279,7 +5706,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.display({ focusTab });
   }
 
-  /** Saves first, then redraws the status panel so it never shows stale facts. */
+  /** Saves first, then refreshes setup health so it never shows stale facts. */
   async persist(mutate) {
     mutate();
     try {
@@ -5287,12 +5714,12 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     } catch {
       new Notice(`Super Productive Time: the settings could not be saved. ${RETRY_REPORT}`);
     }
-    await this.refreshStatus();
+    await this.refreshSetupHealth();
   }
 
-  /** General: the status for now (#69 replaces it), then the Backups and Weeks cards. */
+  /** General: the setup health card, then the Backups and Weeks cards. */
   renderGeneral(body) {
-    this.statusEl = body.createDiv({ cls: 'spt-status' });
+    this.healthEl = body.createDiv({ cls: 'spt-health-host' });
     this.renderBackups(body);
     this.renderWeeks(body);
   }
@@ -5347,90 +5774,71 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
       return;
     }
 
-    await this.refreshStatus();
+    await this.refreshSetupHealth();
     new Notice(`Super Productive Time: ${detectionFailureText(result)}`);
   }
 
-  async refreshStatus() {
-    const target = this.statusEl;
-    if (!target) return;
-    const request = (this.statusRequest += 1);
+  /** Setup health's Rebuild: builds the hours snapshot now and says how it went. */
+  async rebuildFromSettings() {
+    const result = await this.plugin.rebuildSnapshot();
+    await this.refreshSetupHealth();
+    if (result && result.ok) {
+      new Notice('Super Productive Time: rebuilt the hours snapshot.');
+      return;
+    }
+    const text = result && snapshotBuildFailureText(result.reason);
+    new Notice(
+      `Super Productive Time: ${
+        text || `the hours snapshot could not be rebuilt. ${RETRY_REPORT}`
+      }`,
+    );
+  }
 
-    let status = null;
-    let backups = null;
+  /** Does what a setup health action says: rebuild, detect, or go to a Notes control. */
+  runHealthAction(action) {
+    if (action.id === 'rebuild') return this.rebuildFromSettings();
+    if (action.id === 'detect') return this.detectBackups();
+    const field = { 'set-folder': 'folder', 'set-format': 'format', 'turn-on': 'enabled' }[
+      action.id
+    ];
+    if (!field) return undefined;
+    this.pendingFocus = { period: action.period || PERIODS[0], field };
+    this.showPage('notes');
+    return undefined;
+  }
+
+  /**
+   * The one way setup health is brought up to date: the General card (when
+   * General shows) and the General tab's problem count. Call it after any
+   * setting that could change setup health; an older answer that arrives late
+   * is ignored.
+   */
+  async refreshSetupHealth() {
+    if (!this.healthEl && !this.healthBadge) return;
+    const request = (this.healthRequest += 1);
+
+    let health = null;
     try {
-      const [statusResult, backupsResult] = await Promise.allSettled([
-        this.plugin.engine.status(),
-        this.plugin.engine.backupsStatus(),
-      ]);
-      status = statusResult.status === 'fulfilled' ? statusResult.value : null;
-      backups = backupsResult.status === 'fulfilled' ? backupsResult.value : null;
+      health = await this.plugin.engine.setupHealth();
     } catch {
-      status = null;
-      backups = null;
+      health = null;
     }
-    if (request !== this.statusRequest || !this.statusEl) return;
+    if (request !== this.healthRequest) return;
 
-    target.empty();
-
-    new Setting(target).setName('Status').setHeading();
-
-    const paragraph = (text) => target.createEl('p', { text });
-
-    if (!status) {
-      paragraph(`The status is unavailable. ${RETRY_REPORT}`);
-    } else {
-      paragraph(`Snapshot: ${status.snapshotPath}`);
-      if (status.available) {
-        paragraph(`Snapshot age: ${status.age}`);
-      } else {
-        const { cause, hint } = snapshotUnavailableText(status.reason);
-        paragraph(`Snapshot age: not available (${cause}). ${hint}`);
-      }
-      paragraph(`Tracked days: ${status.trackedDays}`);
-      paragraph(`Activity days: ${status.activityDays}`);
+    if (this.healthBadge) drawHealthBadge(this.healthBadge, health);
+    if (!this.healthEl) return;
+    if (!health) {
+      this.healthEl.empty();
+      this.healthEl.createEl('p', {
+        cls: 'spt-health-unavailable',
+        text: `Setup health is unavailable. ${RETRY_REPORT}`,
+      });
+      return;
     }
-
-    if (!backups) {
-      paragraph(`Backups: the backups directory could not be checked. ${RETRY_REPORT}`);
-    } else if (backups.ok) {
-      paragraph(
-        `Backups: ${backups.directory} (${
-          backups.source === 'setting' ? 'set manually' : 'detected automatically'
-        }).`,
-      );
-    } else if (backups.reason === 'no-filesystem') {
-      paragraph(
-        'Backups: not available on this device; rendering uses the snapshot that sync delivers ' +
-          "to the plugin's folder.",
-      );
-    } else if (backups.directory) {
-      paragraph(
-        `Backups: ${backups.directory} could not be used ` +
-          `(${safeBackupCause(backups, 'the backups directory could not be used')}). ` +
-          'Use Detect or correct the backup folder in Super Productive Time settings.',
-      );
-    } else {
-      paragraph(
-        `Backups: not found (${safeBackupCause(
-          backups,
-          'no Super Productivity backups were found',
-        )}). Use Detect or enter the backup folder in Super Productive Time settings.`,
-      );
-    }
-
-    new Setting(target).setName('Periods').setHeading();
-
-    if (status) {
-      for (const period of status.periods) {
-        const label = PERIOD_KIND_LABELS[period.period] || period.period;
-        paragraph(
-          period.usable
-            ? `${label}: set up`
-            : `${label}: not set up — ${period.reasonText || 'not set up'}`,
-        );
-      }
-    }
+    drawSetupHealth(this.healthEl, health, {
+      run: (action) => this.runHealthAction(action),
+      setIcon,
+    });
   }
 
   /** Display: the Hours block and Numbers cards, as in the lab. */
@@ -5537,37 +5945,40 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
           setting
             .setName('Tracked hours block')
             .setDesc(`Write the hours block into ${period} notes.`)
-            .addToggle((toggle) =>
+            .addToggle((toggle) => {
+              markSettingsField(toggle.toggleEl, period, 'enabled');
               toggle.setValue(config.enabled === true).onChange((value) =>
                 this.persist(() => {
                   config.enabled = value;
                 }),
-              ),
-            ),
+              );
+            }),
         )
         .add((setting) =>
           setting
             .setName('Folder')
             .setDesc(`Where ${period} notes live. Leave empty and no ${period} note is written.`)
-            .addText((text) =>
+            .addText((text) => {
+              markSettingsField(text.inputEl, period, 'folder');
               text.setValue(config.folder).onChange((value) =>
                 this.persist(() => {
                   config.folder = value.trim();
                 }),
-              ),
-            ),
+              );
+            }),
         )
         .add((setting) =>
           setting
             .setName('Filename format')
             .setDesc(`The moment.js format of ${period} note titles.`)
-            .addText((text) =>
+            .addText((text) => {
+              markSettingsField(text.inputEl, period, 'format');
               text.setValue(config.format).onChange((value) =>
                 this.persist(() => {
                   config.format = value;
                 }),
-              ),
-            ),
+              );
+            }),
         );
 
       // The engine owns which sections a period can carry; the tab only asks.

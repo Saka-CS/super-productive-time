@@ -109,7 +109,7 @@ a real subset.
 The settings tab is three pages, **General**, **Notes** and **Display**, picked with page tabs:
 each tab is a `type="button"` with `role="tab"`, an icon and its label, inside one `role="tablist"`.
 Opening Settings always shows General (only its tab is selected and in the Tab order). General
-holds the status, then a **Backups** card (Backups directory, with Detect on desktop) and a
+holds the setup health card, then a **Backups** card (Backups directory, with Detect on desktop) and a
 **Weeks** card (First day of the week, Weekend). Notes holds one card per period headed `Daily
 notes` … `Yearly notes`, each starting with Tracked hours block, Folder and Filename format and
 followed by its sections. Display holds an **Hours block** card (Heading text, Heading level,
@@ -200,12 +200,20 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   and say how to repair them; unclosed frontmatter says to close it with `---`; the desktop
   no-readable-backup and no-snapshot cases name the backup folder, Detect, desktop refresh and mobile
   sync.
-- **Settings panel (J)** — each period that is not set up shows the cause and the setting to fix
-  in this plugin; setting a folder in the tab updates the panel and the next refresh writes the
-  block, with no reload;
-  missing and unreadable snapshots explain desktop rebuild versus mobile sync; invalid backups
-  directories point at Detect and the setting; check failures use the standard retry sentence; the
-  panel never exposes a raw reason code.
+- **Setup health (J)** — the card on General shows one headline (`2 things need attention`,
+  `1 thing needs attention`, `Everything is set up`, `Nothing is being written`), the backups line
+  (`<folder> · Detected automatically`), the snapshot line (`2 tracked days · 3 activity days`) and
+  one chip per period (Set up, No folder, Off, Check format); General's tab shows the problem count.
+  Each problem carries its action: **Set folder** opens Notes with that period's folder box
+  focused, **Set format** names the cause, **Rebuild** writes the snapshot and says so,
+  **Detect** fills the Backups field, **Turn one on** opens Notes on the Daily switch. A saved
+  setting refreshes the card; setting a folder in the tab updates it and the next refresh writes
+  the block, with no reload. Missing and unreadable snapshots, invalid and unreadable backups
+  directories and no backups found each get their own line; an unavailable setup health uses the
+  standard retry sentence; the card never exposes a raw reason code. On mobile the backups line
+  says the snapshot arrives through plugin-folder sync and neither Rebuild nor Detect is shown.
+  The headline, kinds, problems and action ids are unit-tested through `createEngine`
+  (`test/setup-health.test.js`).
 - **Startup, Detect and catch-alls (K)** — a fresh install starts quietly with no Notice and writes
   no note; each load-time snapshot rebuild failure keeps its specific hint; Detect failure keeps
   the cause and points at the backup folder setting; refresh, bulk, backfill, new-note and settings
@@ -279,7 +287,7 @@ Checks, with every new section switched on for every period (plus `change` on ye
 - **Bulk refresh** — `Refresh all periodic notes` over the 12 notes reported `Super Productive Time:
   refreshed 10 periodic notes (snapshot just now); skipped 2 notes with no tracked hours or enabled
   details.` and changed no byte.
-- **Status panel** — `Tracked days: 10` is immediately followed by `Activity days: 12`.
+- **Setup health** — the snapshot line reads `10 tracked days · 12 activity days`.
 - **Old snapshots** — removing `activity` from the snapshot and rebuilding on desktop fills it in
   again. On a phone with an older snapshot (no `activity`) and every section on, the daily note
   renders hours only, with no Focus or Tasks done line, and a zero-hour day gets nothing added
@@ -381,13 +389,13 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 1. Copy `super-productive-time/` into `<vault>/.obsidian/plugins/`, open **Settings → Community
    plugins**, enable **Super Productive Time**. — *automated: folder copy, manifest, entry in
    `community-plugins.json`, plugin load.*
-2. On the fresh install, confirm there is no startup Notice and that the status panel asks for the
+2. On the fresh install, confirm there is no startup Notice and that setup health asks for the
    Daily and Weekly folders. — *automated.*
 3. On the **Notes** page, switch on all five periods and set their folders and filename formats. —
    *automated through the settings tab's controls; typing into a real window is manual.*
-4. Open the plugin settings and check the **Status** panel on the **General** page: snapshot path, age, `Tracked days`
-   followed by `Activity days`, each period's configured state. — *automated: the panel is
-   constructed and renders these strings.*
+4. Open the plugin settings and check the **setup health** card on the **General** page: the
+   headline, the snapshot's age, tracked days and activity days, the backups folder and each
+   period's state. — *automated: the card is constructed and renders these strings.*
 5. Press **Detect** on a machine with Super Productivity installed and confirm the backups directory
    is filled in. — *automated: discovery with a fake home; a real install is manual.*
 6. Create a daily note (with any tool) and confirm the block appears under the frontmatter, with
@@ -418,7 +426,7 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     *automated.*
 14. **Settings pages (#68).** Open Settings on the plugin's tab: it shows **General**, with the
     page tabs General, Notes and Display (icon + label, accent underline on the current page).
-    Click each tab and confirm its page: General has the status, a Backups card and a Weeks card;
+    Click each tab and confirm its page: General has setup health, a Backups card and a Weeks card;
     Notes has one card per period; Display has the Hours block and Numbers cards, matching the lab
     (`~/sdl-restore/lab-without-fake-state`). Scroll a long page: the tab bar stays at the top.
     Click a tab and use ArrowRight, ArrowLeft, Home and End: the page follows and focus stays on
@@ -430,6 +438,23 @@ For a person with Obsidian installed. Items marked **automated** are also proven
     (`/tmp/opencode/review-vault`, Obsidian 1.15.1, Hyprland) with real mouse clicks, wheel
     scrolling and uinput keys, in Moonstone (light) and Obsidian (dark): all of the above
     passed, and the Display page matched the lab side by side.*
+15. **Setup health (#69).** Open Settings on the plugin's tab: General starts with the setup
+    health card (matching the lab's refined health card): a headline with its icon, the snapshot's
+    age, a Rebuild snapshot icon, the Backups, Snapshot and Notes lines, then each problem with its
+    button; General's tab shows the problem count. Walk through: healthy (`Everything is set up`,
+    no problems, no count); a period on without a folder (`1 thing needs attention`; **Set folder**
+    opens Notes with that period's folder box focused and scrolled into view; typing a folder clears
+    the count while focus stays in the box); a bogus Backups directory with no snapshot (`Nothing is
+    being written`, two red problems; **Detect** fills the Backups field and leaves `There is no
+    snapshot yet…` with **Rebuild**; **Rebuild** writes the snapshot and the card turns to
+    `Everything is set up`); the header Rebuild icon rewrites the snapshot; every period off
+    (`No period is turned on…`; **Turn one on** opens Notes with Daily's switch focused, and Space
+    turns it on). Repeat in a light and a dark theme. On mobile Rebuild and Detect are not shown. —
+    *automated: every headline, problem, action and the mobile card through the stub, and
+    `setupHealth()` through `createEngine`; checked by hand on 2026-12-22 in a disposable test vault
+    (`/tmp/opencode/review-vault`, Obsidian 1.15.1, Hyprland) with real mouse clicks and uinput
+    keys, in Moonstone (light) and Obsidian (dark): all of the above passed except mobile, which
+    was not run on hardware.*
 
 ## Gaps and notes
 

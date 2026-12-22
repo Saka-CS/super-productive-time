@@ -30,7 +30,8 @@ function pageForKey(index, key) {
 
 /**
  * Draws the frame into `containerEl`: the tab list, then an empty page body
- * the caller fills (`frame.body`); `frame.tabs` holds each page's tab button.
+ * the caller fills (`frame.body`); `frame.tabs` holds each page's tab button
+ * and `frame.badge` the empty problem count on General's tab.
  *
  * @param {object} options
  * @param {string} options.page  the id of the page shown
@@ -44,6 +45,7 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
   const list = root.createDiv({ cls: 'spt-page-tabs', attr: { role: 'tablist' } });
 
   const tabs = {};
+  let badge = null;
   SETTINGS_PAGES.forEach((entry, index) => {
     const active = entry.id === page;
     const button = list.createEl('button', {
@@ -62,6 +64,8 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
     const icon = button.createSpan({ cls: 'spt-page-tab-icon', attr: { 'aria-hidden': 'true' } });
     setIcon(icon, entry.icon);
     button.createSpan({ cls: 'spt-page-tab-label', text: entry.label });
+    // General carries setup health's problem count, filled in once it is known.
+    if (entry.id === FIRST_PAGE) badge = button.createSpan({ cls: 'spt-page-tab-badge' });
     tabs[entry.id] = button;
 
     button.addEventListener('click', () => pick(entry.id));
@@ -77,7 +81,7 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
     cls: 'spt-page-body',
     attr: { role: 'tabpanel', id: PANEL_ID, 'aria-labelledby': `spt-page-tab-${page}` },
   });
-  return { root, list, tabs, body };
+  return { root, list, tabs, body, badge };
 }
 
 /**
@@ -134,6 +138,32 @@ function restoreFocus(containerEl, memory) {
   if (target) target.focus({ preventScroll: true });
 }
 
+const FIELD_ATTRIBUTE = 'data-spt-field';
+
+/**
+ * Marks `control` as `period`'s `field` ('enabled', 'folder' or 'format') on
+ * the Notes page, so setup health's actions can land on it.
+ */
+function markSettingsField(control, period, field) {
+  control.setAttribute(FIELD_ATTRIBUTE, `${period}:${field}`);
+}
+
+/**
+ * Focuses and scrolls to the control `target` names after a redraw: the
+ * period's `field`, or its switch when that field is not shown. Returns
+ * whether a control took focus.
+ */
+function focusSettingsField(containerEl, { period, field }) {
+  if (typeof containerEl.querySelector !== 'function') return false;
+  const control = [`${period}:${field}`, `${period}:enabled`]
+    .map((key) => containerEl.querySelector(`[${FIELD_ATTRIBUTE}="${key}"]`))
+    .find(Boolean);
+  if (!control) return false;
+  control.focus({ preventScroll: true });
+  control.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 module.exports = {
   SETTINGS_PAGES,
   FIRST_PAGE,
@@ -141,4 +171,6 @@ module.exports = {
   card,
   rememberFocus,
   restoreFocus,
+  markSettingsField,
+  focusSettingsField,
 };
