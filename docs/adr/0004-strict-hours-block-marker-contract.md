@@ -100,6 +100,14 @@ ties and empty content use LF. Only the generated block and newly inserted
 separators use that ending. New notes created from a template use the template's
 convention, and block-only creations use LF.
 
+### Replace or keep a complete block
+
+Refresh replaces a complete block. Backfill and create keep it, at every point up
+to the write: when a note is planned, when it is read, and in the latest text
+inside the atomic write. The block may have just synced in from another device,
+so it is never overwritten by an operation that only adds missing blocks.
+Backfill counts a kept note as skipped, never as modified.
+
 ### Atomic existing-note writes
 
 An existing note is written only when the outer comparison says a write is
@@ -108,6 +116,8 @@ re-reads the latest content, re-parses it, re-renders with the latest line endin
 and re-applies the block:
 
 - if the latest note is ambiguous or malformed, the callback returns it unchanged;
+- if it has a complete block and the operation is create or backfill, the callback
+  returns it unchanged;
 - if it is already up to date, the callback returns it unchanged;
 - if it still needs the write, the callback returns the new content.
 

@@ -433,6 +433,14 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
+          // A complete block that arrived after planning (most likely by sync)
+          // is kept, never replaced.
+          if (parseMarkers(content).state === 'complete') {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+
           const block = renderBlock(recognition, snapshot, settings, {
             calendar,
             now: calendar.now(),
@@ -440,7 +448,7 @@ async function executeBackfill(env, selection) {
           });
           // The outer read decides whether this existing note needs a write.
           // applyBlock leaves ambiguous/malformed content unchanged, so the
-          // changed check covers both refusal and an already-current note.
+          // changed check covers a refusal.
           const applied = applyBlock(content, block, insertion);
           if (!applied.changed) {
             periodResult.skipped += 1;
@@ -448,12 +456,14 @@ async function executeBackfill(env, selection) {
             continue;
           }
 
-          // Re-check the note immediately before writing. A refusal or an
-          // already-current note counts as skipped, never as modified.
+          // Re-check the note immediately before writing. A refusal, including
+          // a complete block that just arrived, counts as skipped, never as
+          // modified.
           let decision = null;
           const latest = await env.vault.process(note.path, (current) => {
             const reconciled = reconcileLatestBlock(current, {
               insertion,
+              refuseComplete: true,
               render: (latestContent) =>
                 renderBlock(recognition, snapshot, settings, {
                   calendar,
@@ -5353,7 +5363,7 @@ function reconcileLatestBlock(current, { render, insertion, refuseComplete = fal
   if (markers.state === 'ambiguous' || markers.state === 'malformed') {
     return { content: current, decision: { kind: 'refused' } };
   }
-  // A create never replaces a block that arrived during the write.
+  // Create and backfill never replace a block that arrived during the write.
   if (refuseComplete && markers.state === 'complete') {
     return { content: current, decision: { kind: 'refused' } };
   }

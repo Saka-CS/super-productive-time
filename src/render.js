@@ -1028,7 +1028,7 @@ function reconcileLatestBlock(current, { render, insertion, refuseComplete = fal
   if (markers.state === 'ambiguous' || markers.state === 'malformed') {
     return { content: current, decision: { kind: 'refused' } };
   }
-  // A create never replaces a block that arrived during the write.
+  // Create and backfill never replace a block that arrived during the write.
   if (refuseComplete && markers.state === 'complete') {
     return { content: current, decision: { kind: 'refused' } };
   }

@@ -58,6 +58,9 @@ const DAILY_BLOCK = `<!-- sp-hours:start -->
 | Draw A Box | 1.00 h | 100% |
 <!-- sp-hours:end -->`;
 
+// A complete block another device wrote, with numbers this device does not have.
+const SYNCED = ['# Synced', '', START, 'newer numbers', END, 'Tail.', ''].join('\r\n');
+
 const AMBIGUOUS = [START, 'first', END, '', START, 'second', END, ''].join('\n');
 const START_ONLY = ['Intro.', '', START, 'stale numbers', ''].join('\n');
 
@@ -243,6 +246,58 @@ test('backfill modifies an existing note through the atomic operation', async ()
   assert.equal(result.skipped, 0);
   assert.deepEqual(harness.processes, [DAILY_NOTE]);
   assert.match(harness.readFile(DAILY_NOTE), /<!-- sp-hours:start -->/);
+});
+
+test('backfill keeps a complete block that arrives between planning and its own read, and writes the rest', async () => {
+  const kept = `${ROOT}/Daily/2026-07-04.md`;
+  const last = `${ROOT}/Daily/2026-07-05.md`;
+  const harness = createEnv({
+    now: NOW,
+    calendar: fivePeriodConfig(),
+    backups: null,
+    snapshot: JSON.stringify({
+      generatedAt: '2026-12-14T09:00:00+03:00',
+      sourceBackup: '2026-12-14_085500.json',
+      days: {
+        '2026-07-03': { 'Draw A Box': 3600000 },
+        '2026-07-04': { 'Draw A Box': 3600000 },
+        '2026-07-05': { 'Draw A Box': 3600000 },
+      },
+    }),
+    files: { [DAILY_NOTE]: '# Friday\n', [kept]: '# Saturday\n', [last]: '# Sunday\n' },
+  });
+  // Every note is planned before the first one is written, so sync delivering
+  // to the second note during the first write lands between plan and read.
+  harness.beforeProcess((path, store) => {
+    assert.equal(path, DAILY_NOTE);
+    store.set(kept, SYNCED);
+  });
+
+  const result = await createEngine(harness.env).executeBackfill(['daily']);
+
+  assert.equal(harness.readFile(kept), SYNCED, 'the synced block survives byte for byte');
+  assert.deepEqual(harness.writesTo(kept), []);
+  assert.equal(result.modified, 2);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.failed, 0);
+  assert.equal(harness.readFile(DAILY_NOTE), `${DAILY_BLOCK}\n\n# Friday\n`);
+  assert.equal(harness.readFile(last), `${DAILY_BLOCK}\n\n# Sunday\n`);
+  assert.deepEqual(harness.processes, [DAILY_NOTE, last], 'a kept note needs no atomic operation');
+});
+
+test('backfill keeps a complete block that arrives during the atomic write', async () => {
+  const harness = makeBackfillEnv('# Friday\n');
+  harness.beforeProcess((path, store) => {
+    store.set(path, SYNCED);
+  });
+
+  const result = await harness.engine.executeBackfill(['daily']);
+
+  assert.equal(harness.readFile(DAILY_NOTE), SYNCED, 'the synced block survives byte for byte');
+  assert.deepEqual(harness.writesTo(DAILY_NOTE), []);
+  assert.equal(result.modified, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.failed, 0);
 });
 
 test('backfill skips an existing note that becomes ambiguous during the write', async () => {
