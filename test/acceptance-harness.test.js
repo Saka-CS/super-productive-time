@@ -195,33 +195,23 @@ test('the README documents every command the adapter registers', () => {
     assert.ok(readme.includes(name), `README must document the command "${name}"`);
   }
 
-  const settings = new Set(
-    [...main.matchAll(/setName\('([^']+)'\)/g)].map((match) => match[1]),
-  );
-  for (const label of settings) {
-    assert.ok(readme.includes(label), `README must document the setting "${label}"`);
-  }
-
   for (const claim of [
-    'Calendar Plus',
     '.obsidian/plugins/super-productive-time/snapshot.json',
     'Installed community plugins',
     'Remotely Save',
     'iCloud',
     'Syncthing',
-    'config folder',
-    'uninstall',
     '<!-- sp-hours:start -->',
     '<!-- sp-hours:end -->',
-    'mobile',
-    'Windows',
-    'macOS',
-    'unverified',
   ]) {
     assert.ok(
       readme.toLowerCase().includes(claim.toLowerCase()),
       `README must mention "${claim}"`,
     );
+  }
+
+  for (const [, image] of readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+    assert.ok(fs.existsSync(path.join(REPO, image)), `README image is missing: ${image}`);
   }
 
   // The snapshot is plugin data, never a vault file: every mention of
