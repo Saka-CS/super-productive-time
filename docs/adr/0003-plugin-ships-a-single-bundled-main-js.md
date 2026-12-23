@@ -46,7 +46,10 @@ build before anything is written. `npm run dev` rebuilds on every change.
   compiler. `noEmit` and `allowImportingTsExtensions` permit this, and `erasableSyntaxOnly`
   and `verbatimModuleSyntax` reject syntax Node cannot strip, such as `enum`;
 - the Obsidian types are pinned to the manifest's `minAppVersion`, so using a newer API
-  fails the type check.
+  fails the type check;
+- the `dom.iterable` types, for looping over DOM lists, are added by a reference in
+  `settings-frame-view`. It applies to the whole program and leaves the compiler options as
+  they are.
 
 esbuild is pinned to an exact version, because another version may write different bytes for
 the same source.

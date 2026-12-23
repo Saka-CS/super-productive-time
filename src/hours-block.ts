@@ -12,7 +12,7 @@ import { MARKERS } from './render.ts';
 import type { Insertion } from './settings.ts';
 
 /** `ambiguous` and `malformed` markers are never written to. */
-export type MarkerState = 'none' | 'complete' | 'ambiguous' | 'malformed';
+type MarkerState = 'none' | 'complete' | 'ambiguous' | 'malformed';
 
 /** What is wrong with a note's markers. */
 export type MarkerReason =
@@ -26,7 +26,7 @@ export type MarkerReason =
 export type SkippedRegion = 'frontmatter' | 'fence' | 'quote' | 'indentation' | 'trailing text';
 
 /** A marker-shaped line that is not a marker. */
-export interface SkippedLine {
+interface SkippedLine {
   /** 1-based */
   line: number;
   region: SkippedRegion;
@@ -68,7 +68,7 @@ interface Fence {
 }
 
 /** How `write` places a block. */
-export interface WriteOptions {
+interface WriteOptions {
   /** where a note without a block gets one */
   insertion: Insertion;
   /** what happens to a complete block already in the note */
@@ -78,7 +78,7 @@ export interface WriteOptions {
 }
 
 /** What `write` did; its comment explains each status. */
-export type WriteResult =
+type WriteResult =
   | { status: 'written'; markers: NoteMarkers }
   | { status: 'unchanged' }
   | { status: 'kept' }

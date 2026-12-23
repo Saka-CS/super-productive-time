@@ -41,7 +41,7 @@ function describe(order: readonly number[], weekendDays: readonly number[]): str
   return `${weekendInWords(order, weekendDays)}. Used for the weekend share.`;
 }
 
-export interface WeekStripCell {
+interface WeekStripCell {
   /** 0 = Sunday … 6 = Saturday */
   day: number;
   /** the short weekday name in Obsidian's display language */
@@ -65,7 +65,7 @@ export interface WeekStrip {
 }
 
 /** What a key does on the strip: move the focus to a cell, or toggle the focused one. */
-export type WeekStripKeyAction = { focus: number } | { toggle: true };
+type WeekStripKeyAction = { focus: number } | { toggle: true };
 
 /** The strip for the current settings, read live. */
 export function weekendStrip(env: EngineEnv): WeekStrip {

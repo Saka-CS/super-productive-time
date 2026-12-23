@@ -20,18 +20,13 @@ import {
   periodsOn,
 } from './engine.ts';
 import type { Engine } from './engine.ts';
+import type { ImportSourceEntry } from './import.ts';
 import type { SectionKey } from './sections.ts';
 import type { Period, PluginSettings } from './settings.ts';
 import { card } from './settings-frame-view.ts';
 import type { Card, SettingGroupClass } from './settings-frame-view.ts';
 
-/** An import source, as the engine lists it. */
-export interface ImportSourceEntry {
-  id: string;
-  label: string;
-}
-
-export interface NotesPageOptions {
+interface NotesPageOptions {
   SettingGroup: SettingGroupClass;
   engine: Engine;
   /** the live plugin settings, edited in place */
@@ -180,7 +175,8 @@ function drawPeriodRows(body: HTMLElement, options: NotesPageOptions): NotesPage
           folderEl = text.inputEl || null;
           text
             .setPlaceholder('Folder')
-            .setValue(config.folder)
+            // As saved, unchecked: the text box shows any value as text (#95).
+            .setValue(config.folder as string)
             .onChange((value) => {
               const saved = persist(() => {
                 config.folder = value.trim();
@@ -198,7 +194,8 @@ function drawPeriodRows(body: HTMLElement, options: NotesPageOptions): NotesPage
         setting.addText((text) => {
           text
             .setPlaceholder(DEFAULT_FORMATS[period])
-            .setValue(config.format)
+            // As saved, unchecked, like the folder.
+            .setValue(config.format as string)
             .onChange((value) => {
               const saved = persist(() => {
                 config.format = value;

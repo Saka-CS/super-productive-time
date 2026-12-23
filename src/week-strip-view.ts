@@ -5,13 +5,13 @@
 //
 // Part of the Obsidian adapter: it is handed an Obsidian `Setting` and uses
 // Obsidian's DOM helpers (`createDiv`, `createEl`, `empty`, `setText`), but it
-// never imports `obsidian` itself.
+// never loads `obsidian` itself, only its types.
 
 import type { Setting } from 'obsidian';
 import { weekStripKey } from './engine.ts';
 import type { WeekStrip } from './weekend.ts';
 
-export interface WeekStripOptions {
+interface WeekStripOptions {
   /** the engine's live strip model */
   read: () => WeekStrip;
   /**

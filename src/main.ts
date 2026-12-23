@@ -51,7 +51,7 @@ import { WeekStripView } from './week-strip-view.ts';
 import { drawSetupHealth, drawHealthBadge } from './setup-health-view.ts';
 import type { HealthRequest } from './setup-health-view.ts';
 import { drawNotesPage } from './notes-page-view.ts';
-import type { ImportSourceEntry, NotesPage } from './notes-page-view.ts';
+import type { NotesPage } from './notes-page-view.ts';
 import { NotePreviewView, createPreviewState } from './note-preview-view.ts';
 import type { PreviewState } from './note-preview-view.ts';
 import {
@@ -66,7 +66,7 @@ import type { SettingsField, SettingsPage } from './settings-frame-view.ts';
 import type { BackfillPlan, BackfillRow } from './backfill.ts';
 import type { BackupsStatus } from './discover.ts';
 import type { DiscoveryCapability, EngineEnv, SnapshotFile } from './env.ts';
-import type { ImportPlan } from './import.ts';
+import type { ImportPlan, ImportSourceEntry } from './import.ts';
 import type { Insertion, Period, PluginSettings } from './settings.ts';
 import type { SetupHealth } from './setup-health.ts';
 import type { SnapshotBuild } from './snapshot.ts';
@@ -629,7 +629,8 @@ export class SuperProductiveTimeSettingTab extends PluginSettingTab {
           this.backupsDirText = text;
           text
             .setPlaceholder('/path/to/backups')
-            .setValue(this.plugin.settings.backupsDir)
+            // As saved, unchecked: the text box shows any value as text.
+            .setValue(this.plugin.settings.backupsDir as string)
             .onChange((value) =>
               this.persist(() => {
                 this.plugin.settings.backupsDir = value.trim();
@@ -748,7 +749,8 @@ export class SuperProductiveTimeSettingTab extends PluginSettingTab {
           .addText((text) =>
             text
               .setPlaceholder('Tracked hours')
-              .setValue(settings.heading)
+              // As saved, unchecked: the text box shows any value as text.
+              .setValue(settings.heading as string)
               .onChange((value) =>
                 this.persist(() => {
                   settings.heading = value;

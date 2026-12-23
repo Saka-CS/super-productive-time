@@ -179,7 +179,7 @@
 /*
  * The change glow's look (#72): a ticked grid cell and the part it adds in
  * the preview light up in it at once, hold, then fade into their own style.
- * The timing is an element animation, glow() in notes-page-view.js, which reads
+ * The timing is an element animation, glow() in notes-page-view.ts, which reads
  * these two values; `--spt-glow-ring` also rings a stat in running text.
  */
 .spt-settings {
@@ -897,7 +897,7 @@
 /*
  * Keyboard reach (#74). Parts of the tab outside native rows carry Obsidian's
  * row classes so that its Settings keyboard model reaches them (navRow and
- * navBlock in settings-frame-view.js). Only the row's focus ring is wanted,
+ * navBlock in settings-frame-view.ts). Only the row's focus ring is wanted,
  * never its look.
  */
 .spt-settings div.setting-item.spt-nav {

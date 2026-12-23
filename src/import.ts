@@ -41,14 +41,14 @@ interface ImportSource {
 }
 
 /** The settings values an import sets. */
-export interface ImportValues {
+interface ImportValues {
   periods: Partial<Record<Period, OfferedPeriod & { enabled: true }>>;
   weekStart?: number;
   weekendDays?: number[];
 }
 
 /** One setting an import would change, both values in words. */
-export interface ImportChange {
+interface ImportChange {
   label: string;
   from: string;
   to: string;
@@ -192,8 +192,14 @@ async function readSource(env: EngineEnv, source: ImportSource): Promise<ImportO
   }
 }
 
-/** The sources offered now, as {id, label}. */
-export async function importSources(env: EngineEnv): Promise<{ id: string; label: string }[]> {
+/** An import source, as the settings tab offers it. */
+export interface ImportSourceEntry {
+  id: string;
+  label: string;
+}
+
+/** The sources offered now. */
+export async function importSources(env: EngineEnv): Promise<ImportSourceEntry[]> {
   const found = await Promise.all(SOURCES.map((source) => readSource(env, source)));
   return SOURCES.filter((_source, index) => found[index]).map(({ id, label }) => ({ id, label }));
 }
@@ -228,12 +234,14 @@ function changesOf(values: ImportValues, settings: PluginSettings): ImportChange
     if (!next) continue;
     const current = settings.periods[period];
     const name = PERIOD_SHORT_LABELS[period];
+    // Any truthy saved value counts as on here, though only `true` does elsewhere (#95).
     add(name, current.enabled ? 'On' : 'Off', 'On');
     if (next.folder !== undefined) {
       add(`${name} folder`, normalizeFolder(current.folder) || 'no folder', next.folder);
     }
     if (next.format !== undefined) {
-      add(`${name} filename format`, current.format || 'no format', next.format);
+      // As saved, unchecked: a value that is not text is listed as it is (#95).
+      add(`${name} filename format`, (current.format as string) || 'no format', next.format);
     }
   }
   const weekStart = normalizeWeekStart(settings.weekStart);
