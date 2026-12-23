@@ -15,6 +15,10 @@ const { drawNotesPage } = require('../src/notes-page-view.ts');
 const { El, SettingGroup, setIcon, createObsidian, requirePlugin } = require('./acceptance/obsidian-stub.js');
 const { createEnv } = require('./helpers.js');
 
+// The settings tab comes from the built plugin: Node cannot hand the stub to the
+// source's `obsidian` import. A stale build fails in plugin-package.test.js.
+const PLUGIN_DIR = path.join(__dirname, '..', 'super-productive-time');
+
 /** The frame on the Notes page, with an element of class `cls` in its body. */
 function frameWith(cls) {
   const frame = drawSettingsFrame(new El(), { page: 'notes', pick: () => {}, setIcon });
@@ -81,7 +85,7 @@ test('a held Enter ticks a grid box only once', async () => {
 /** The settings tab's Notes page with one import source, and the modals it opens. */
 async function tabWithSource() {
   const obsidian = createObsidian({ vaultRoot: '/nonexistent', fakeHome: '/nonexistent', fs: {} });
-  const { SuperProductiveTimeSettingTab } = requirePlugin(path.join(__dirname, '..', 'src'), obsidian.module);
+  const { SuperProductiveTimeSettingTab } = requirePlugin(PLUGIN_DIR, obsidian.module);
   const settings = createDefaultSettings();
   const importSources = { 'daily-notes': '{"folder":"Journal"}' };
   const { env } = createEnv({ settings, weekStart: null, importSources, now: '2026-12-20T10:00:00+03:00' });

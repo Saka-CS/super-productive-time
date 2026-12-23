@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const Module = require('node:module');
+const esbuild = require('esbuild');
 
 const REPO = path.join(__dirname, '..');
 const PLUGIN_DIR = path.join(REPO, 'super-productive-time');
@@ -220,7 +221,7 @@ test('render, hours-block, decorate and snapshot never reference a filesystem mo
 });
 
 test('filesystem access is gated by Platform.isDesktopApp in the adapter and the gate is testable', () => {
-  const main = read('main.js');
+  const main = read('main.ts');
   assert.match(main, /Platform\.isDesktopApp/, 'the adapter must ask Obsidian about the platform');
   assert.ok(requestedModules(main).includes('./platform.ts'), 'the adapter must use the shared gate');
   assert.match(main, /desktopOnly\(/, 'the adapter must go through the gate');
@@ -285,24 +286,33 @@ test('main.js is a self-contained bundle of src/, with no relative requires', ()
 
 test('the committed main.js loads under Obsidian\'s require rules', () => {
   const stub = createObsidianStub();
-  const PluginClass = loadAsObsidian(BUNDLE, stub);
+  const { default: PluginClass } = loadAsObsidian(BUNDLE, stub);
 
   assert.equal(typeof PluginClass, 'function');
   assert.ok(
     PluginClass.prototype instanceof stub.Plugin,
-    'the entry point must export the plugin class itself',
+    'the entry point must export the plugin class as its default',
   );
 });
 
 test('a multi-file adapter is rejected by the same loader, proving the test discriminates', () => {
   const stub = createObsidianStub();
-  const adapter = path.join(SOURCE_DIR, 'main.js');
+  // The adapter as the build would leave it without bundling: compiled to
+  // CommonJS, with its own modules still requested by relative path.
+  const { code } = esbuild.transformSync(read('main.ts'), { loader: 'ts', format: 'cjs', target: 'es2021' });
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'spt-unbundled-'));
+  try {
+    const adapter = path.join(directory, 'main.js');
+    fs.writeFileSync(adapter, code);
 
-  assert.throws(
-    () => loadAsObsidian(adapter, stub),
-    /Cannot find module '\.\/engine\.ts'/,
-    'this is the exact failure Obsidian reported for the unbundled plugin',
-  );
+    assert.throws(
+      () => loadAsObsidian(adapter, stub),
+      /Cannot find module '\.\/engine\.ts'/,
+      'this is the exact failure Obsidian reported for the unbundled plugin',
+    );
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('the sections grid rows drop Obsidian\'s divider line, which would add a cell (#74)', () => {

@@ -11,10 +11,14 @@ const { createEngine, createDefaultSettings } = require('../src/engine.ts');
 const { El, createObsidian, requirePlugin } = require('./acceptance/obsidian-stub.js');
 const { createEnv } = require('./helpers.js');
 
+// The settings tab comes from the built plugin: Node cannot hand the stub to the
+// source's `obsidian` import. A stale build fails in plugin-package.test.js.
+const PLUGIN_DIR = path.join(__dirname, '..', 'super-productive-time');
+
 /** The settings tab on its Notes page, over the sources in `importSources`. */
 async function notesTab(importSources = { 'daily-notes': '{"folder":"Journal"}' }) {
   const obsidian = createObsidian({ vaultRoot: '/nonexistent', fakeHome: '/nonexistent', fs: {} });
-  const { SuperProductiveTimeSettingTab } = requirePlugin(path.join(__dirname, '..', 'src'), obsidian.module);
+  const { SuperProductiveTimeSettingTab } = requirePlugin(PLUGIN_DIR, obsidian.module);
   const settings = createDefaultSettings();
   const { env } = createEnv({ settings, weekStart: null, importSources, now: '2026-12-20T10:00:00+03:00' });
   const engine = createEngine(env);

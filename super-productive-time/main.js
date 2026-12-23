@@ -8,9 +8,6 @@ var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __esm = (fn, res) => function __init() {
-  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
-};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -25,7 +22,27 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// src/main.ts
+var main_exports = {};
+__export(main_exports, {
+  SuperProductiveTimeSettingTab: () => SuperProductiveTimeSettingTab,
+  default: () => SuperProductiveTimePlugin
+});
+module.exports = __toCommonJS(main_exports);
+var import_obsidian = require("obsidian");
+
 // src/weekdays.ts
+var DAY_NAMES = Object.freeze([
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday"
+]);
+var DEFAULT_WEEK_START = 1;
+var DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
 function isWeekday(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 6;
 }
@@ -39,25 +56,50 @@ function normalizeWeekendDays(value) {
 function hasWeekendShare(weekendDays) {
   return weekendDays.length > 0 && weekendDays.length < 7;
 }
-var DAY_NAMES, DEFAULT_WEEK_START, DEFAULT_WEEKEND_DAYS;
-var init_weekdays = __esm({
-  "src/weekdays.ts"() {
-    "use strict";
-    DAY_NAMES = Object.freeze([
-      "Sunday",
-      "Monday",
-      "Tuesday",
-      "Wednesday",
-      "Thursday",
-      "Friday",
-      "Saturday"
-    ]);
-    DEFAULT_WEEK_START = 1;
-    DEFAULT_WEEKEND_DAYS = Object.freeze([0, 6]);
-  }
-});
 
 // src/sections.ts
+var ALL = ["daily", "weekly", "monthly", "quarterly", "yearly"];
+var LONGER = ["weekly", "monthly", "quarterly", "yearly"];
+var ROWS = [
+  { key: "total", label: "Total", kind: "stat", on: true, periods: ALL },
+  { key: "trackedDays", label: "Tracked days", kind: "stat", on: false, periods: LONGER },
+  { key: "average", label: "Average", kind: "stat", on: false, periods: LONGER },
+  { key: "weekendShare", label: "Weekend share", kind: "stat", on: false, periods: LONGER },
+  { key: "focusSessions", label: "Focus", kind: "stat", on: false, periods: ALL },
+  { key: "tasksDone", label: "Tasks done", kind: "stat", on: true, periods: ALL },
+  { key: "tasksCreated", label: "Tasks created", kind: "stat", addsTo: "tasksDone", on: true, periods: ALL },
+  {
+    key: "change",
+    label: "Compared with last period",
+    kind: "stat",
+    on: false,
+    periods: ["weekly", "monthly", "quarterly"]
+  },
+  { key: "projectTable", label: "Project table", kind: "table", on: true, periods: ALL },
+  {
+    key: "shareChange",
+    label: "Share change",
+    kind: "column",
+    addsTo: "projectTable",
+    needsShare: true,
+    on: false,
+    periods: LONGER
+  },
+  { key: "weekTable", label: "Week table", kind: "table", on: false, periods: ["monthly"] },
+  { key: "monthTable", label: "Month table", kind: "table", on: false, periods: ["quarterly", "yearly"] },
+  { key: "weekdayTable", label: "Weekday table", kind: "table", on: false, periods: ["monthly", "quarterly", "yearly"] }
+];
+var SECTIONS = ROWS;
+var SECTION_KEYS = SECTIONS.map((section) => section.key);
+var SECTION_LABELS = Object.fromEntries(
+  SECTIONS.map((section) => [section.key, section.label])
+);
+var SECTION_ADD_ONS = Object.fromEntries(
+  SECTIONS.filter((section) => section.addsTo).map((section) => [section.key, section.addsTo])
+);
+var APPLICABLE_SECTIONS = Object.fromEntries(
+  ALL.map((period) => [period, SECTIONS.filter((section) => section.periods.includes(period)).map((section) => section.key)])
+);
 function sectionsOfKind(kind) {
   return SECTIONS.filter((section) => section.kind === kind).map((section) => section.key);
 }
@@ -72,59 +114,33 @@ function sectionBlocker(settings, period, section) {
   if (row.needsShare && settings.showShare === false) return "Turn on Show share column first";
   return null;
 }
-var ALL, LONGER, ROWS, SECTIONS, SECTION_KEYS, SECTION_LABELS, SECTION_ADD_ONS, APPLICABLE_SECTIONS;
-var init_sections = __esm({
-  "src/sections.ts"() {
-    "use strict";
-    ALL = ["daily", "weekly", "monthly", "quarterly", "yearly"];
-    LONGER = ["weekly", "monthly", "quarterly", "yearly"];
-    ROWS = [
-      { key: "total", label: "Total", kind: "stat", on: true, periods: ALL },
-      { key: "trackedDays", label: "Tracked days", kind: "stat", on: false, periods: LONGER },
-      { key: "average", label: "Average", kind: "stat", on: false, periods: LONGER },
-      { key: "weekendShare", label: "Weekend share", kind: "stat", on: false, periods: LONGER },
-      { key: "focusSessions", label: "Focus", kind: "stat", on: false, periods: ALL },
-      { key: "tasksDone", label: "Tasks done", kind: "stat", on: true, periods: ALL },
-      { key: "tasksCreated", label: "Tasks created", kind: "stat", addsTo: "tasksDone", on: true, periods: ALL },
-      {
-        key: "change",
-        label: "Compared with last period",
-        kind: "stat",
-        on: false,
-        periods: ["weekly", "monthly", "quarterly"]
-      },
-      { key: "projectTable", label: "Project table", kind: "table", on: true, periods: ALL },
-      {
-        key: "shareChange",
-        label: "Share change",
-        kind: "column",
-        addsTo: "projectTable",
-        needsShare: true,
-        on: false,
-        periods: LONGER
-      },
-      { key: "weekTable", label: "Week table", kind: "table", on: false, periods: ["monthly"] },
-      { key: "monthTable", label: "Month table", kind: "table", on: false, periods: ["quarterly", "yearly"] },
-      { key: "weekdayTable", label: "Weekday table", kind: "table", on: false, periods: ["monthly", "quarterly", "yearly"] }
-    ];
-    SECTIONS = ROWS;
-    SECTION_KEYS = SECTIONS.map((section) => section.key);
-    SECTION_LABELS = Object.fromEntries(
-      SECTIONS.map((section) => [section.key, section.label])
-    );
-    SECTION_ADD_ONS = Object.fromEntries(
-      SECTIONS.filter((section) => section.addsTo).map((section) => [section.key, section.addsTo])
-    );
-    APPLICABLE_SECTIONS = Object.fromEntries(
-      ALL.map((period) => [period, SECTIONS.filter((section) => section.periods.includes(period)).map((section) => section.key)])
-    );
-  }
-});
 
 // src/settings.ts
+var PERIODS = ["daily", "weekly", "monthly", "quarterly", "yearly"];
+var PERIOD_LABELS = {
+  daily: "Daily notes",
+  weekly: "Weekly notes",
+  monthly: "Monthly notes",
+  quarterly: "Quarterly notes",
+  yearly: "Yearly notes"
+};
+var PERIOD_SHORT_LABELS = {
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly",
+  quarterly: "Quarterly",
+  yearly: "Yearly"
+};
 function periodsOn(settings) {
   return PERIODS.filter((period) => settings.periods?.[period]?.enabled === true);
 }
+var DEFAULT_FORMATS = {
+  daily: "YYYY-MM-DD",
+  weekly: "gggg-[W]ww",
+  monthly: "YYYY-MM",
+  quarterly: "YYYY-[Q]Q",
+  yearly: "YYYY"
+};
 function periodDefaults(period, { enabled, sections }) {
   return {
     enabled,
@@ -216,67 +232,66 @@ function mergeSettings(stored = {}) {
   }
   return merged;
 }
-var PERIODS, PERIOD_LABELS, PERIOD_SHORT_LABELS, DEFAULT_FORMATS;
-var init_settings = __esm({
-  "src/settings.ts"() {
-    "use strict";
-    init_weekdays();
-    init_sections();
-    PERIODS = ["daily", "weekly", "monthly", "quarterly", "yearly"];
-    PERIOD_LABELS = {
-      daily: "Daily notes",
-      weekly: "Weekly notes",
-      monthly: "Monthly notes",
-      quarterly: "Quarterly notes",
-      yearly: "Yearly notes"
-    };
-    PERIOD_SHORT_LABELS = {
-      daily: "Daily",
-      weekly: "Weekly",
-      monthly: "Monthly",
-      quarterly: "Quarterly",
-      yearly: "Yearly"
-    };
-    DEFAULT_FORMATS = {
-      daily: "YYYY-MM-DD",
-      weekly: "gggg-[W]ww",
-      monthly: "YYYY-MM",
-      quarterly: "YYYY-[Q]Q",
-      yearly: "YYYY"
-    };
-  }
-});
 
 // src/diagnosis.ts
-var diagnosis_exports = {};
-__export(diagnosis_exports, {
-  BACKFILL_FAILED_RETRY: () => BACKFILL_FAILED_RETRY,
-  BACKFILL_WARNING: () => BACKFILL_WARNING,
-  TRY_AGAIN: () => TRY_AGAIN,
-  backupsStatusReasonText: () => backupsStatusReasonText,
-  candidateReasonText: () => candidateReasonText,
-  causeHint: () => causeHint,
-  describeReason: () => describeReason,
-  detectionFailureText: () => detectionFailureText,
-  discoveryReasonText: () => discoveryReasonText,
-  logFailure: () => logFailure,
-  noBackfillSnapshotText: () => noBackfillSnapshotText,
-  noPeriodsReady: () => noPeriodsReady,
-  noReadableBackupText: () => noReadableBackupText,
-  noRenderableActivitySkippedClause: () => noRenderableActivitySkippedClause,
-  noRenderableActivityText: () => noRenderableActivityText,
-  noRenderableActivityToBackfillText: () => noRenderableActivityToBackfillText,
-  noSnapshotDesktopText: () => noSnapshotDesktopText,
-  nothingSelectedText: () => nothingSelectedText,
-  recognitionText: () => recognitionText,
-  safeBackupCause: () => safeBackupCause,
-  snapshotBuildFailureText: () => snapshotBuildFailureText,
-  withConsequence: () => withConsequence,
-  withFullStop: () => withFullStop
-});
+var TRY_AGAIN = "Try again.";
 function logFailure(doing, error) {
   console.error(`Super Productive Time: ${doing}`, error);
 }
+var NO_PERIODS_READY = "no periodic notes are set up";
+var CONFIGURE_PERIODS = "Turn on the periods you use and set their folders and filename formats in Super Productive Time settings.";
+var CHOOSE_BACKUP_FOLDER = "Choose your backup folder in Super Productive Time settings or use Detect.";
+var DISCOVERY_REASON_TEXT = {
+  "no-filesystem": "filesystem access is unavailable on this device",
+  "no-candidates": "no Super Productivity backup location applies to this system",
+  "no-backups-found": "in the known locations",
+  "no-backups-found-partial": "some known folders could not be read",
+  "no-readable-backup": "the known locations hold only unreadable files",
+  "discovery-failed": "backup detection could not run"
+};
+var DISCOVERY_REASON_FALLBACK = "the backup locations could not be checked";
+var CANDIDATE_REASON_TEXT = {
+  "not-found": "the directory does not exist",
+  unreadable: "the directory could not be read",
+  "no-backups": "the directory holds no JSON backup files",
+  "no-readable-backup": "none of its JSON files is a readable Super Productivity backup"
+};
+var CANDIDATE_REASON_FALLBACK = "the directory could not be used";
+var BACKUPS_STATUS_REASON_TEXT = {
+  unreadable: "the configured backups directory could not be read",
+  "no-backups": "the configured backups directory holds no JSON backup files",
+  "no-readable-backup": "none of its JSON files is a readable Super Productivity backup",
+  "not-found": "the configured backups directory does not exist"
+};
+var BACKUPS_STATUS_FALLBACK = "the configured backups directory could not be used";
+var BACKUP_CAUSE_TEXTS = /* @__PURE__ */ new Set([
+  ...Object.values(DISCOVERY_REASON_TEXT),
+  ...Object.values(BACKUPS_STATUS_REASON_TEXT)
+]);
+var BACKUP_REASON_FALLBACKS = {
+  "backups-unreadable": "the backups directory could not be read",
+  "no-readable-backup": "no readable Super Productivity backup was found"
+};
+var SNAPSHOT_BUILD_FAILURES = {
+  "backups-unreadable": {
+    cause: "the backups directory could not be read",
+    hint: CHOOSE_BACKUP_FOLDER
+  },
+  "no-readable-backup": {
+    cause: "no readable Super Productivity backup was found",
+    hint: CHOOSE_BACKUP_FOLDER
+  },
+  "snapshot-write-failed": {
+    cause: "the hours snapshot could not be written",
+    hint: "Check that the plugin folder is writable, then refresh a periodic note."
+  },
+  "discovery-failed": {
+    cause: "backup detection could not run",
+    hint: "Enter your backup folder in Super Productive Time settings, then refresh a periodic note."
+  }
+};
+var DETECTION_FAILURE_HINT = "Check the backup folder or enter its path in Super Productive Time settings.";
+var DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 function discoveryReasonText(reason, { unreadable = false } = {}) {
   if (reason === "no-backups-found" && unreadable) {
     return DISCOVERY_REASON_TEXT["no-backups-found-partial"];
@@ -309,6 +324,25 @@ function snapshotBuildFailureText(reason) {
   const parts = reason && SNAPSHOT_BUILD_FAILURES[reason];
   return parts ? causeHint(parts) : null;
 }
+var IN_SETTINGS = "in Super Productive Time settings";
+var REASONS = {
+  "disabled-in-settings": ({ label }) => ({
+    cause: `${label} is switched off`,
+    fix: `Turn ${label} on`
+  }),
+  "empty-folder": ({ label }) => ({
+    cause: `no ${label} folder is set`,
+    fix: `Set the ${label} folder`
+  }),
+  "empty-format": ({ label }) => ({
+    cause: `no ${label} filename format is set`,
+    fix: `Set a filename format for ${label}`
+  }),
+  "iso-weekly-format": ({ label }) => ({
+    cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
+    fix: "Use gggg for the year and ww for the week"
+  })
+};
 function unknownReason({ label }) {
   return {
     cause: `${label} is not configured as expected`,
@@ -343,6 +377,36 @@ function causeHint(parts) {
 function withConsequence(parts, consequence) {
   return `${parts.cause}. ${withoutFullStop(parts.hint)}; ${consequence}.`;
 }
+var NO_READABLE_BACKUP = {
+  cause: "no readable Super Productivity backup was found; the note was left unchanged",
+  hint: "Choose your backup folder in Super Productive Time settings or use Detect, then try again."
+};
+var NO_SNAPSHOT_DESKTOP = {
+  cause: "no hours snapshot is available; the note was left unchanged",
+  hint: "Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync on mobile."
+};
+var NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
+  cause: "there are no tracked hours or enabled activity to backfill",
+  hint: "Track time in Super Productivity, or turn on Focus or Tasks done for a period that has them, then try again."
+};
+var NO_RENDERABLE_ACTIVITY = (key, action2) => ({
+  cause: `${key} has no tracked hours or enabled details; ${action2 === "create" ? "nothing was added" : "left the note unchanged"}`,
+  hint: null
+});
+var NO_RENDERABLE_ACTIVITY_SKIPPED = (count) => ({
+  cause: `skipped ${count} ${count === 1 ? "note" : "notes"} with no tracked hours or enabled details`,
+  hint: null
+});
+var NOTHING_SELECTED = {
+  cause: "nothing was selected; no notes were written",
+  hint: "Select at least one period and try again."
+};
+var NO_BACKFILL_SNAPSHOT = {
+  cause: "no hours snapshot is available; nothing was written",
+  hint: "Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, then try again."
+};
+var BACKFILL_WARNING = "Backfill creates and changes periodic notes in bulk. Back up your vault before you run it.";
+var BACKFILL_FAILED_RETRY = " Run the backfill again to retry failed notes.";
 function noReadableBackupText() {
   return causeHint(NO_READABLE_BACKUP);
 }
@@ -400,119 +464,11 @@ function recognitionText(recognition) {
       )}`;
   }
 }
-var TRY_AGAIN, NO_PERIODS_READY, CONFIGURE_PERIODS, CHOOSE_BACKUP_FOLDER, DISCOVERY_REASON_TEXT, DISCOVERY_REASON_FALLBACK, CANDIDATE_REASON_TEXT, CANDIDATE_REASON_FALLBACK, BACKUPS_STATUS_REASON_TEXT, BACKUPS_STATUS_FALLBACK, BACKUP_CAUSE_TEXTS, BACKUP_REASON_FALLBACKS, SNAPSHOT_BUILD_FAILURES, DETECTION_FAILURE_HINT, DETECTION_CAUSE_TEXTS, IN_SETTINGS, REASONS, NO_READABLE_BACKUP, NO_SNAPSHOT_DESKTOP, NO_RENDERABLE_ACTIVITY_TO_BACKFILL, NO_RENDERABLE_ACTIVITY, NO_RENDERABLE_ACTIVITY_SKIPPED, NOTHING_SELECTED, NO_BACKFILL_SNAPSHOT, BACKFILL_WARNING, BACKFILL_FAILED_RETRY;
-var init_diagnosis = __esm({
-  "src/diagnosis.ts"() {
-    "use strict";
-    init_settings();
-    TRY_AGAIN = "Try again.";
-    NO_PERIODS_READY = "no periodic notes are set up";
-    CONFIGURE_PERIODS = "Turn on the periods you use and set their folders and filename formats in Super Productive Time settings.";
-    CHOOSE_BACKUP_FOLDER = "Choose your backup folder in Super Productive Time settings or use Detect.";
-    DISCOVERY_REASON_TEXT = {
-      "no-filesystem": "filesystem access is unavailable on this device",
-      "no-candidates": "no Super Productivity backup location applies to this system",
-      "no-backups-found": "in the known locations",
-      "no-backups-found-partial": "some known folders could not be read",
-      "no-readable-backup": "the known locations hold only unreadable files",
-      "discovery-failed": "backup detection could not run"
-    };
-    DISCOVERY_REASON_FALLBACK = "the backup locations could not be checked";
-    CANDIDATE_REASON_TEXT = {
-      "not-found": "the directory does not exist",
-      unreadable: "the directory could not be read",
-      "no-backups": "the directory holds no JSON backup files",
-      "no-readable-backup": "none of its JSON files is a readable Super Productivity backup"
-    };
-    CANDIDATE_REASON_FALLBACK = "the directory could not be used";
-    BACKUPS_STATUS_REASON_TEXT = {
-      unreadable: "the configured backups directory could not be read",
-      "no-backups": "the configured backups directory holds no JSON backup files",
-      "no-readable-backup": "none of its JSON files is a readable Super Productivity backup",
-      "not-found": "the configured backups directory does not exist"
-    };
-    BACKUPS_STATUS_FALLBACK = "the configured backups directory could not be used";
-    BACKUP_CAUSE_TEXTS = /* @__PURE__ */ new Set([
-      ...Object.values(DISCOVERY_REASON_TEXT),
-      ...Object.values(BACKUPS_STATUS_REASON_TEXT)
-    ]);
-    BACKUP_REASON_FALLBACKS = {
-      "backups-unreadable": "the backups directory could not be read",
-      "no-readable-backup": "no readable Super Productivity backup was found"
-    };
-    SNAPSHOT_BUILD_FAILURES = {
-      "backups-unreadable": {
-        cause: "the backups directory could not be read",
-        hint: CHOOSE_BACKUP_FOLDER
-      },
-      "no-readable-backup": {
-        cause: "no readable Super Productivity backup was found",
-        hint: CHOOSE_BACKUP_FOLDER
-      },
-      "snapshot-write-failed": {
-        cause: "the hours snapshot could not be written",
-        hint: "Check that the plugin folder is writable, then refresh a periodic note."
-      },
-      "discovery-failed": {
-        cause: "backup detection could not run",
-        hint: "Enter your backup folder in Super Productive Time settings, then refresh a periodic note."
-      }
-    };
-    DETECTION_FAILURE_HINT = "Check the backup folder or enter its path in Super Productive Time settings.";
-    DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
-    IN_SETTINGS = "in Super Productive Time settings";
-    REASONS = {
-      "disabled-in-settings": ({ label }) => ({
-        cause: `${label} is switched off`,
-        fix: `Turn ${label} on`
-      }),
-      "empty-folder": ({ label }) => ({
-        cause: `no ${label} folder is set`,
-        fix: `Set the ${label} folder`
-      }),
-      "empty-format": ({ label }) => ({
-        cause: `no ${label} filename format is set`,
-        fix: `Set a filename format for ${label}`
-      }),
-      "iso-weekly-format": ({ label }) => ({
-        cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
-        fix: "Use gggg for the year and ww for the week"
-      })
-    };
-    NO_READABLE_BACKUP = {
-      cause: "no readable Super Productivity backup was found; the note was left unchanged",
-      hint: "Choose your backup folder in Super Productive Time settings or use Detect, then try again."
-    };
-    NO_SNAPSHOT_DESKTOP = {
-      cause: "no hours snapshot is available; the note was left unchanged",
-      hint: "Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync on mobile."
-    };
-    NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
-      cause: "there are no tracked hours or enabled activity to backfill",
-      hint: "Track time in Super Productivity, or turn on Focus or Tasks done for a period that has them, then try again."
-    };
-    NO_RENDERABLE_ACTIVITY = (key, action2) => ({
-      cause: `${key} has no tracked hours or enabled details; ${action2 === "create" ? "nothing was added" : "left the note unchanged"}`,
-      hint: null
-    });
-    NO_RENDERABLE_ACTIVITY_SKIPPED = (count) => ({
-      cause: `skipped ${count} ${count === 1 ? "note" : "notes"} with no tracked hours or enabled details`,
-      hint: null
-    });
-    NOTHING_SELECTED = {
-      cause: "nothing was selected; no notes were written",
-      hint: "Select at least one period and try again."
-    };
-    NO_BACKFILL_SNAPSHOT = {
-      cause: "no hours snapshot is available; nothing was written",
-      hint: "Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, then try again."
-    };
-    BACKFILL_WARNING = "Backfill creates and changes periodic notes in bulk. Back up your vault before you run it.";
-    BACKFILL_FAILED_RETRY = " Run the backfill again to retry failed notes.";
-  }
-});
 
 // src/backups.ts
+var BACKUP_FILE = /\.json$/i;
+var INBOX_TITLE = "Inbox";
+var DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 function formatInEn(date, pattern) {
   return date.clone().locale("en").format(pattern);
 }
@@ -684,17 +640,9 @@ function aggregateActivity(backup, moment2) {
   }
   return activity;
 }
-var BACKUP_FILE, INBOX_TITLE, DAY_KEY;
-var init_backups = __esm({
-  "src/backups.ts"() {
-    "use strict";
-    BACKUP_FILE = /\.json$/i;
-    INBOX_TITLE = "Inbox";
-    DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
-  }
-});
 
 // src/calendar.ts
+var LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
 function hasLocale(moment2, name) {
   return moment2().locale(name).locale() === name;
 }
@@ -740,18 +688,15 @@ function readCalendarConfiguration(env) {
   const weekendDays = normalizeWeekendDays(settings.weekendDays);
   return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
 }
-var LANGUAGE_ALIASES;
-var init_calendar = __esm({
-  "src/calendar.ts"() {
-    "use strict";
-    init_backups();
-    init_settings();
-    init_weekdays();
-    LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
-  }
-});
 
 // src/periods.ts
+var UNIT_BY_PERIOD = {
+  daily: "day",
+  weekly: "week",
+  monthly: "month",
+  quarterly: "quarter",
+  yearly: "year"
+};
 function normalizePath(path) {
   return String(path || "").replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\.\//, "").replace(/^\//, "").replace(/\/$/, "");
 }
@@ -922,25 +867,34 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     ...titleDiagnostics ? { diagnostics: titleDiagnostics } : {}
   };
 }
-var UNIT_BY_PERIOD;
-var init_periods = __esm({
-  "src/periods.ts"() {
-    "use strict";
-    init_settings();
-    init_diagnosis();
-    init_backups();
-    init_calendar();
-    UNIT_BY_PERIOD = {
-      daily: "day",
-      weekly: "week",
-      monthly: "month",
-      quarterly: "quarter",
-      yearly: "year"
-    };
-  }
-});
 
 // src/discover.ts
+var FLATPAK_SEGMENTS = [
+  ".var",
+  "app",
+  "com.super_productivity.SuperProductivity",
+  "config",
+  "superProductivity",
+  "backups"
+];
+var SNAP_SEGMENTS = [
+  "snap",
+  "super-productivity",
+  "common",
+  ".config",
+  "superProductivity",
+  "backups"
+];
+var CONFIG_SEGMENTS = ["superProductivity", "backups"];
+var MACOS_SEGMENTS = ["Library", "Application Support", "superProductivity", "backups"];
+var WINDOWS_MSIX_SEGMENTS = [
+  "Packages",
+  "53707johannesjo.SuperProductivity_ch45amy23cdv6",
+  "LocalCache",
+  "Roaming",
+  "superProductivity",
+  "backups"
+];
 function joinPath(platform, ...segments) {
   const separator = platform === "win32" ? "\\" : "/";
   const parts = segments.filter((segment) => typeof segment === "string" && segment.length > 0).map(
@@ -1152,40 +1106,6 @@ async function backupsStatus(env) {
     reasonText
   };
 }
-var FLATPAK_SEGMENTS, SNAP_SEGMENTS, CONFIG_SEGMENTS, MACOS_SEGMENTS, WINDOWS_MSIX_SEGMENTS;
-var init_discover = __esm({
-  "src/discover.ts"() {
-    "use strict";
-    init_backups();
-    init_diagnosis();
-    FLATPAK_SEGMENTS = [
-      ".var",
-      "app",
-      "com.super_productivity.SuperProductivity",
-      "config",
-      "superProductivity",
-      "backups"
-    ];
-    SNAP_SEGMENTS = [
-      "snap",
-      "super-productivity",
-      "common",
-      ".config",
-      "superProductivity",
-      "backups"
-    ];
-    CONFIG_SEGMENTS = ["superProductivity", "backups"];
-    MACOS_SEGMENTS = ["Library", "Application Support", "superProductivity", "backups"];
-    WINDOWS_MSIX_SEGMENTS = [
-      "Packages",
-      "53707johannesjo.SuperProductivity_ch45amy23cdv6",
-      "LocalCache",
-      "Roaming",
-      "superProductivity",
-      "backups"
-    ];
-  }
-});
 
 // src/snapshot.ts
 function serialize(snapshot) {
@@ -1349,16 +1269,14 @@ function formatAge(ageMs) {
   const days = Math.floor(hours / 24);
   return `${days} day${days === 1 ? "" : "s"} old`;
 }
-var init_snapshot = __esm({
-  "src/snapshot.ts"() {
-    "use strict";
-    init_backups();
-    init_discover();
-    init_diagnosis();
-  }
-});
 
 // src/render.ts
+var MARKERS = {
+  start: "<!-- sp-hours:start -->",
+  end: "<!-- sp-hours:end -->"
+};
+var MS_PER_HOUR = 60 * 60 * 1e3;
+var STAT_SEPARATOR = " - ";
 function escapeTitle(title) {
   return String(title).replace(/\r\n|\r|\n/g, " ").replace(/\|/g, "\\|");
 }
@@ -1405,6 +1323,9 @@ function periodTotals(days, periodDays) {
   const projects = [...projectMs.entries()].map(([title, ms]) => ({ title, ms })).filter((entry) => entry.ms > 0).sort((a, b) => b.ms - a.ms || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
   return { totalMs, trackedDays: trackedDays2, projects, trackedByDay };
 }
+var STAT_SECTIONS = sectionsOfKind("stat");
+var TABLE_SECTIONS = sectionsOfKind("table");
+var SHARE_CHANGE_COLUMN = 3;
 function sectionParts(shown) {
   const parts = {};
   let stats = 0;
@@ -1422,6 +1343,7 @@ function sectionParts(shown) {
 function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
+var STRICT_OPT_IN = Object.entries(sectionDefaults()).filter(([, on]) => on === false).map(([name]) => name);
 function sectionEnabled(period, sections, name) {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
   const value = sections[name];
@@ -1437,6 +1359,26 @@ function elapsedDays(periodDays, now) {
 function dayCountSuffix({ windowLength, periodLength }) {
   return `${windowLength} / ${periodLength}`;
 }
+var COMPARISON_UNITS = {
+  weekly: "week",
+  monthly: "month",
+  quarterly: "quarter",
+  yearly: "year"
+};
+var CHANGE_PERIODS = {
+  weekly: {
+    label: () => "vs last week",
+    suffix: ({ now }) => `As of ${now.format("dddd")}`
+  },
+  monthly: {
+    label: (previousStart) => `vs ${previousStart.format("MMM")}`,
+    suffix: dayCountSuffix
+  },
+  quarterly: {
+    label: (previousStart) => `vs Q${previousStart.quarter()}`,
+    suffix: dayCountSuffix
+  }
+};
 function previousPeriodDays(period, periodDays, moment2) {
   const unit = COMPARISON_UNITS[period];
   if (!unit || !moment2 || periodDays.length === 0) return [];
@@ -1786,48 +1728,9 @@ function renderBlockBody(recognition, snapshot, settings, context) {
   });
   return { body, sections, parts: sectionParts(sections) };
 }
-var MARKERS, MS_PER_HOUR, STAT_SEPARATOR, STAT_SECTIONS, TABLE_SECTIONS, SHARE_CHANGE_COLUMN, STRICT_OPT_IN, COMPARISON_UNITS, CHANGE_PERIODS;
-var init_render = __esm({
-  "src/render.ts"() {
-    "use strict";
-    init_snapshot();
-    init_backups();
-    init_sections();
-    init_weekdays();
-    MARKERS = {
-      start: "<!-- sp-hours:start -->",
-      end: "<!-- sp-hours:end -->"
-    };
-    MS_PER_HOUR = 60 * 60 * 1e3;
-    STAT_SEPARATOR = " - ";
-    STAT_SECTIONS = sectionsOfKind("stat");
-    TABLE_SECTIONS = sectionsOfKind("table");
-    SHARE_CHANGE_COLUMN = 3;
-    STRICT_OPT_IN = Object.entries(sectionDefaults()).filter(([, on]) => on === false).map(([name]) => name);
-    COMPARISON_UNITS = {
-      weekly: "week",
-      monthly: "month",
-      quarterly: "quarter",
-      yearly: "year"
-    };
-    CHANGE_PERIODS = {
-      weekly: {
-        label: () => "vs last week",
-        suffix: ({ now }) => `As of ${now.format("dddd")}`
-      },
-      monthly: {
-        label: (previousStart) => `vs ${previousStart.format("MMM")}`,
-        suffix: dayCountSuffix
-      },
-      quarterly: {
-        label: (previousStart) => `vs Q${previousStart.quarter()}`,
-        suffix: dayCountSuffix
-      }
-    };
-  }
-});
 
 // src/hours-block.ts
+var BOM = "\uFEFF";
 function splitLines(content) {
   const lines = [];
   let cursor = 0;
@@ -2082,16 +1985,16 @@ async function write(vault, path, { insertion, existing, render }) {
   });
   return latest === null ? { status: "not-found" } : result;
 }
-var BOM;
-var init_hours_block = __esm({
-  "src/hours-block.ts"() {
-    "use strict";
-    init_render();
-    BOM = "\uFEFF";
-  }
-});
 
 // src/decorate.ts
+var NOTICE_PREFIX = "Super Productive Time: ";
+var SKIPPED_REGION_TEXT = {
+  frontmatter: "inside YAML frontmatter",
+  fence: "inside a fenced code block",
+  quote: "inside a quote",
+  indentation: "indented as code",
+  "trailing text": "with text on the marker line"
+};
 function markerNotice(parsed) {
   switch (parsed.reason) {
     case "ambiguous-markers":
@@ -2229,26 +2132,6 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
     return outcome;
   }
 }
-var NOTICE_PREFIX, SKIPPED_REGION_TEXT;
-var init_decorate = __esm({
-  "src/decorate.ts"() {
-    "use strict";
-    init_periods();
-    init_calendar();
-    init_diagnosis();
-    init_snapshot();
-    init_render();
-    init_hours_block();
-    NOTICE_PREFIX = "Super Productive Time: ";
-    SKIPPED_REGION_TEXT = {
-      frontmatter: "inside YAML frontmatter",
-      fence: "inside a fenced code block",
-      quote: "inside a quote",
-      indentation: "indented as code",
-      "trailing text": "with text on the marker line"
-    };
-  }
-});
 
 // src/backfill.ts
 function noteCount(count) {
@@ -2548,21 +2431,6 @@ async function executeBackfill(env, selection) {
   result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
   return result;
 }
-var init_backfill = __esm({
-  "src/backfill.ts"() {
-    "use strict";
-    init_settings();
-    init_periods();
-    init_calendar();
-    init_snapshot();
-    init_backups();
-    init_render();
-    init_hours_block();
-    init_decorate();
-    init_settings();
-    init_diagnosis();
-  }
-});
 
 // src/refresh.ts
 function plural(count, singular, many) {
@@ -2737,18 +2605,10 @@ async function refreshAll(env) {
   }
   return refreshPaths(env, calendar, paths, "");
 }
-var init_refresh = __esm({
-  "src/refresh.ts"() {
-    "use strict";
-    init_periods();
-    init_calendar();
-    init_snapshot();
-    init_decorate();
-    init_diagnosis();
-  }
-});
 
 // src/weekend.ts
+var NOTE = "Notes show no weekend share while the weekend is empty or has all seven days.";
+var A_SUNDAY = "2026-12-13";
 function listInWords(names) {
   if (names.length <= 1) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -2758,6 +2618,7 @@ function weekendInWords(order, weekendDays) {
   if (weekendDays.length >= 7) return "Every day";
   return listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES[day]));
 }
+var weekOrder = (weekStart) => Array.from({ length: 7 }, (_, index) => (weekStart + index) % 7);
 function describe(order, weekendDays) {
   return `${weekendInWords(order, weekendDays)}. Used for the weekend share.`;
 }
@@ -2805,19 +2666,16 @@ function weekStripKey(index, key, { rtl = false } = {}) {
       return null;
   }
 }
-var NOTE, A_SUNDAY, weekOrder;
-var init_weekend = __esm({
-  "src/weekend.ts"() {
-    "use strict";
-    init_calendar();
-    init_weekdays();
-    NOTE = "Notes show no weekend share while the weekend is empty or has all seven days.";
-    A_SUNDAY = "2026-12-13";
-    weekOrder = (weekStart) => Array.from({ length: 7 }, (_, index) => (weekStart + index) % 7);
-  }
-});
 
 // src/setup-health.ts
+var RANK = { ok: 0, warn: 1, error: 2 };
+var ACTION_LABELS = {
+  rebuild: "Rebuild",
+  detect: "Detect",
+  "set-folder": "Set folder",
+  "set-format": "Set format",
+  "turn-on": "Turn one on"
+};
 function action(id) {
   return { id, label: ACTION_LABELS[id] };
 }
@@ -2992,27 +2850,22 @@ async function setupHealth(env) {
     canDetect: filesystem
   };
 }
-var RANK, ACTION_LABELS;
-var init_setup_health = __esm({
-  "src/setup-health.ts"() {
-    "use strict";
-    init_periods();
-    init_snapshot();
-    init_discover();
-    init_settings();
-    init_diagnosis();
-    RANK = { ok: 0, warn: 1, error: 2 };
-    ACTION_LABELS = {
-      rebuild: "Rebuild",
-      detect: "Detect",
-      "set-folder": "Set folder",
-      "set-format": "Set format",
-      "turn-on": "Turn one on"
-    };
-  }
-});
 
 // src/example.ts
+var PROJECTS = ["Writing", "Client work", "Learning", "Admin"];
+var QUARTER_HOUR_MS = 15 * 60 * 1e3;
+var DAY_MS = 24 * 60 * 60 * 1e3;
+var EXAMPLE_REFERENCE_DATES = {
+  daily: "2025-06-18",
+  weekly: "2025-06-18",
+  monthly: "2025-06-18",
+  quarterly: "2025-05-14",
+  yearly: "2025-06-18"
+};
+var EXAMPLE_NOW = "2025-12-31T12:00:00";
+var FIRST_DAY = Date.UTC(2024, 0, 1);
+var LAST_DAY = Date.UTC(2025, 11, 31);
+var cached = null;
 function quarterHours(hours) {
   return Math.max(1, Math.round(hours * 4)) * QUARTER_HOUR_MS;
 }
@@ -3059,28 +2912,16 @@ function exampleSnapshot() {
   cached = Object.freeze({ generatedAt: EXAMPLE_NOW, sourceBackup: null, days, activity });
   return cached;
 }
-var PROJECTS, QUARTER_HOUR_MS, DAY_MS, EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, FIRST_DAY, LAST_DAY, cached;
-var init_example = __esm({
-  "src/example.ts"() {
-    "use strict";
-    PROJECTS = ["Writing", "Client work", "Learning", "Admin"];
-    QUARTER_HOUR_MS = 15 * 60 * 1e3;
-    DAY_MS = 24 * 60 * 60 * 1e3;
-    EXAMPLE_REFERENCE_DATES = {
-      daily: "2025-06-18",
-      weekly: "2025-06-18",
-      monthly: "2025-06-18",
-      quarterly: "2025-05-14",
-      yearly: "2025-06-18"
-    };
-    EXAMPLE_NOW = "2025-12-31T12:00:00";
-    FIRST_DAY = Date.UTC(2024, 0, 1);
-    LAST_DAY = Date.UTC(2025, 11, 31);
-    cached = null;
-  }
-});
 
 // src/preview.ts
+var PREVIEW_VIEWS = ["example", "last", "soFar"];
+var OWN_VIEW_LABELS = {
+  daily: { last: "Yesterday", soFar: "Today" },
+  weekly: { last: "Last week", soFar: "This week so far" },
+  monthly: { last: "Last month", soFar: "This month so far" },
+  quarterly: { last: "Last quarter", soFar: "This quarter so far" },
+  yearly: { last: "Last year", soFar: "This year so far" }
+};
 function viewLabel(period, view) {
   return view === "example" ? "Example" : OWN_VIEW_LABELS[period][view];
 }
@@ -3174,26 +3015,6 @@ function sectionSamples(env, periods = []) {
   }
   return samples;
 }
-var PREVIEW_VIEWS, OWN_VIEW_LABELS;
-var init_preview = __esm({
-  "src/preview.ts"() {
-    "use strict";
-    init_calendar();
-    init_snapshot();
-    init_periods();
-    init_render();
-    init_settings();
-    init_example();
-    PREVIEW_VIEWS = ["example", "last", "soFar"];
-    OWN_VIEW_LABELS = {
-      daily: { last: "Yesterday", soFar: "Today" },
-      weekly: { last: "Last week", soFar: "This week so far" },
-      monthly: { last: "Last month", soFar: "This month so far" },
-      quarterly: { last: "Last quarter", soFar: "This quarter so far" },
-      yearly: { last: "Last year", soFar: "This year so far" }
-    };
-  }
-});
 
 // src/import.ts
 function textOf(value) {
@@ -3254,6 +3075,12 @@ function parseCalendar(saved) {
   const nothing = !periods.weekly && weekStart === void 0;
   return nothing ? null : { periods, weekStart };
 }
+var SOURCES = [
+  { id: "calendar-plus", label: "Calendar Plus", parse: parseCalendarPlus },
+  { id: "periodic-notes", label: "Periodic Notes", parse: parsePeriodicNotes },
+  { id: "daily-notes", label: "Daily notes", parse: parseDailyNotes },
+  { id: "calendar", label: "Calendar", parse: parseCalendar }
+];
 async function readSource(env, source) {
   if (typeof env.readImportSource !== "function") return null;
   try {
@@ -3341,46 +3168,8 @@ function applyImport(env, plan) {
   if (weekStart !== void 0) settings.weekStart = weekStart;
   if (weekendDays) settings.weekendDays = [...weekendDays];
 }
-var SOURCES;
-var init_import = __esm({
-  "src/import.ts"() {
-    "use strict";
-    init_backups();
-    init_settings();
-    init_periods();
-    init_weekend();
-    init_weekdays();
-    SOURCES = [
-      { id: "calendar-plus", label: "Calendar Plus", parse: parseCalendarPlus },
-      { id: "periodic-notes", label: "Periodic Notes", parse: parsePeriodicNotes },
-      { id: "daily-notes", label: "Daily notes", parse: parseDailyNotes },
-      { id: "calendar", label: "Calendar", parse: parseCalendar }
-    ];
-  }
-});
 
 // src/engine.ts
-var engine_exports = {};
-__export(engine_exports, {
-  APPLICABLE_SECTIONS: () => APPLICABLE_SECTIONS,
-  DAY_NAMES: () => DAY_NAMES,
-  DEFAULT_FORMATS: () => DEFAULT_FORMATS,
-  PERIODS: () => PERIODS,
-  PERIOD_LABELS: () => PERIOD_LABELS,
-  PERIOD_SHORT_LABELS: () => PERIOD_SHORT_LABELS,
-  PREVIEW_VIEWS: () => PREVIEW_VIEWS,
-  SECTION_ADD_ONS: () => SECTION_ADD_ONS,
-  SECTION_KEYS: () => SECTION_KEYS,
-  SECTION_LABELS: () => SECTION_LABELS,
-  createDefaultSettings: () => createDefaultSettings,
-  createEngine: () => createEngine,
-  defaultSelection: () => defaultSelection,
-  mergeSettings: () => mergeSettings,
-  periodsOn: () => periodsOn,
-  selectionSummary: () => selectionSummary,
-  toggleWeekendDay: () => toggleWeekendDay,
-  weekStripKey: () => weekStripKey
-});
 function createEngine(env) {
   return {
     recognizeNote(path) {
@@ -3454,50 +3243,74 @@ function createEngine(env) {
     }
   };
 }
-var init_engine = __esm({
-  "src/engine.ts"() {
-    "use strict";
-    init_periods();
-    init_snapshot();
-    init_render();
-    init_sections();
-    init_discover();
-    init_backfill();
-    init_decorate();
-    init_refresh();
-    init_weekend();
-    init_setup_health();
-    init_preview();
-    init_import();
-    init_backfill();
-    init_settings();
-    init_preview();
-    init_sections();
-    init_weekend();
-    init_weekdays();
-  }
-});
 
 // src/platform.ts
-var platform_exports = {};
-__export(platform_exports, {
-  desktopOnly: () => desktopOnly
-});
 function desktopOnly({ isDesktop, create }) {
   if (isDesktop !== true) return null;
   return create();
 }
-var init_platform = __esm({
-  "src/platform.ts"() {
-    "use strict";
-  }
-});
 
 // src/week-strip-view.ts
-var week_strip_view_exports = {};
-__export(week_strip_view_exports, {
-  WeekStripView: () => WeekStripView
-});
+var WeekStripView = class {
+  /** Draws the strip into `setting`, the row it lives in. */
+  constructor(setting, { read, toggle }) {
+    this.setting = setting;
+    this.read = read;
+    this.toggle = toggle;
+    this.strip = setting.infoEl.createDiv({
+      cls: "spt-week-strip",
+      attr: { role: "group", "aria-label": "Weekend days" }
+    });
+    this.note = setting.infoEl.createDiv({ cls: ["spt-week-strip-note", "setting-item-description"] });
+    this.buttons = [];
+    this.focus = 0;
+    this.draw();
+  }
+  /** Redraws the strip, description and note from the live settings. */
+  draw({ refocus = false } = {}) {
+    const model = this.read();
+    this.setting.setDesc(model.description);
+    this.note.setText(model.note || "");
+    this.strip.empty();
+    this.buttons = model.cells.map((cell, index) => {
+      const cls = ["spt-week-day"];
+      if (cell.weekend) cls.push("is-weekend");
+      if (cell.joinsPrevious) cls.push("joins-previous");
+      if (cell.joinsNext) cls.push("joins-next");
+      const button = this.strip.createEl("button", {
+        cls,
+        attr: {
+          type: "button",
+          "aria-label": cell.long,
+          "aria-pressed": String(cell.weekend),
+          tabindex: index === this.focus ? "0" : "-1"
+        }
+      });
+      button.createSpan({ cls: "spt-week-day-name", text: cell.short, attr: { "aria-hidden": "true" } });
+      button.createSpan({ cls: "spt-week-day-mark", attr: { "aria-hidden": "true" } });
+      button.addEventListener("click", () => this.toggleAt(index));
+      button.addEventListener("keydown", (event) => this.keydown(event, index));
+      return { button, day: cell.day };
+    });
+    if (refocus) this.buttons[this.focus].button.focus();
+  }
+  toggleAt(index) {
+    this.focus = index;
+    return this.toggle(this.buttons[index].day, () => this.draw({ refocus: true }));
+  }
+  keydown(event, index) {
+    const action2 = weekStripKey(index, event.key, { rtl: isRightToLeft(this.strip) });
+    if (!action2) return void 0;
+    event.preventDefault();
+    if ("toggle" in action2) return this.toggleAt(index);
+    this.focus = action2.focus;
+    this.buttons.forEach(
+      ({ button }, position) => button.setAttribute("tabindex", position === action2.focus ? "0" : "-1")
+    );
+    this.buttons[action2.focus].button.focus();
+    return void 0;
+  }
+};
 function isRightToLeft(el) {
   try {
     const view = el.win || globalThis;
@@ -3506,87 +3319,16 @@ function isRightToLeft(el) {
     return false;
   }
 }
-var WeekStripView;
-var init_week_strip_view = __esm({
-  "src/week-strip-view.ts"() {
-    "use strict";
-    init_engine();
-    WeekStripView = class {
-      /** Draws the strip into `setting`, the row it lives in. */
-      constructor(setting, { read, toggle }) {
-        this.setting = setting;
-        this.read = read;
-        this.toggle = toggle;
-        this.strip = setting.infoEl.createDiv({
-          cls: "spt-week-strip",
-          attr: { role: "group", "aria-label": "Weekend days" }
-        });
-        this.note = setting.infoEl.createDiv({ cls: ["spt-week-strip-note", "setting-item-description"] });
-        this.buttons = [];
-        this.focus = 0;
-        this.draw();
-      }
-      /** Redraws the strip, description and note from the live settings. */
-      draw({ refocus = false } = {}) {
-        const model = this.read();
-        this.setting.setDesc(model.description);
-        this.note.setText(model.note || "");
-        this.strip.empty();
-        this.buttons = model.cells.map((cell, index) => {
-          const cls = ["spt-week-day"];
-          if (cell.weekend) cls.push("is-weekend");
-          if (cell.joinsPrevious) cls.push("joins-previous");
-          if (cell.joinsNext) cls.push("joins-next");
-          const button = this.strip.createEl("button", {
-            cls,
-            attr: {
-              type: "button",
-              "aria-label": cell.long,
-              "aria-pressed": String(cell.weekend),
-              tabindex: index === this.focus ? "0" : "-1"
-            }
-          });
-          button.createSpan({ cls: "spt-week-day-name", text: cell.short, attr: { "aria-hidden": "true" } });
-          button.createSpan({ cls: "spt-week-day-mark", attr: { "aria-hidden": "true" } });
-          button.addEventListener("click", () => this.toggleAt(index));
-          button.addEventListener("keydown", (event) => this.keydown(event, index));
-          return { button, day: cell.day };
-        });
-        if (refocus) this.buttons[this.focus].button.focus();
-      }
-      toggleAt(index) {
-        this.focus = index;
-        return this.toggle(this.buttons[index].day, () => this.draw({ refocus: true }));
-      }
-      keydown(event, index) {
-        const action2 = weekStripKey(index, event.key, { rtl: isRightToLeft(this.strip) });
-        if (!action2) return void 0;
-        event.preventDefault();
-        if ("toggle" in action2) return this.toggleAt(index);
-        this.focus = action2.focus;
-        this.buttons.forEach(
-          ({ button }, position) => button.setAttribute("tabindex", position === action2.focus ? "0" : "-1")
-        );
-        this.buttons[action2.focus].button.focus();
-        return void 0;
-      }
-    };
-  }
-});
 
 // src/settings-frame-view.ts
-var settings_frame_view_exports = {};
-__export(settings_frame_view_exports, {
-  FIRST_PAGE: () => FIRST_PAGE,
-  SETTINGS_PAGES: () => SETTINGS_PAGES,
-  card: () => card,
-  drawSettingsFrame: () => drawSettingsFrame,
-  focusSettingsField: () => focusSettingsField,
-  navBlock: () => navBlock,
-  navRow: () => navRow,
-  rememberFocus: () => rememberFocus,
-  restoreFocus: () => restoreFocus
-});
+var SETTINGS_PAGES = [
+  { id: "general", label: "General", icon: "gauge" },
+  { id: "notes", label: "Notes", icon: "notebook-pen" },
+  { id: "display", label: "Display", icon: "palette" }
+];
+var FIRST_PAGE = SETTINGS_PAGES[0].id;
+var PANEL_ID = "spt-page-panel";
+var BLOCK_CLASSES = ["setting-item", "setting-item-heading"];
 function navRow(el) {
   return el.createDiv({ cls: ["setting-item", "spt-nav"], attr: { tabindex: "-1" } });
 }
@@ -3665,6 +3407,7 @@ function card(SettingGroup2, el, heading, key = heading) {
     }
   };
 }
+var FOCUSABLE = "input, select, textarea, button, [tabindex]";
 function rememberFocus(containerEl) {
   const doc = containerEl.ownerDocument;
   const active = doc && doc.activeElement;
@@ -3686,6 +3429,11 @@ function restoreFocus(containerEl, memory, fallbackKey) {
   else target = marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
   if (target) target.focus({ preventScroll: true, focusVisible: memory.visible });
 }
+var FIELD_SELECTORS = {
+  folder: (period) => `[data-spt-folder="${period}"]`,
+  format: (period) => `[data-spt-format="${period}"]`,
+  enabled: (period) => `[data-spt-focus="toggle:${period}"]`
+};
 function focusSettingsField(containerEl, { period, field }) {
   if (typeof containerEl.querySelector !== "function") return false;
   const control = [field, "enabled"].map((name) => containerEl.querySelector(FIELD_SELECTORS[name](period))).find(Boolean);
@@ -3694,33 +3442,14 @@ function focusSettingsField(containerEl, { period, field }) {
   control.scrollIntoView({ block: "center" });
   return true;
 }
-var SETTINGS_PAGES, FIRST_PAGE, PANEL_ID, BLOCK_CLASSES, FOCUSABLE, FIELD_SELECTORS;
-var init_settings_frame_view = __esm({
-  "src/settings-frame-view.ts"() {
-    "use strict";
-    SETTINGS_PAGES = [
-      { id: "general", label: "General", icon: "gauge" },
-      { id: "notes", label: "Notes", icon: "notebook-pen" },
-      { id: "display", label: "Display", icon: "palette" }
-    ];
-    FIRST_PAGE = SETTINGS_PAGES[0].id;
-    PANEL_ID = "spt-page-panel";
-    BLOCK_CLASSES = ["setting-item", "setting-item-heading"];
-    FOCUSABLE = "input, select, textarea, button, [tabindex]";
-    FIELD_SELECTORS = {
-      folder: (period) => `[data-spt-folder="${period}"]`,
-      format: (period) => `[data-spt-format="${period}"]`,
-      enabled: (period) => `[data-spt-focus="toggle:${period}"]`
-    };
-  }
-});
 
 // src/setup-health-view.ts
-var setup_health_view_exports = {};
-__export(setup_health_view_exports, {
-  drawHealthBadge: () => drawHealthBadge,
-  drawSetupHealth: () => drawSetupHealth
-});
+var KIND_ICONS = {
+  ok: "circle-check",
+  warn: "triangle-alert",
+  error: "circle-x"
+};
+var CHIP_ICONS = { ok: "check", warn: "alert-circle", off: "minus" };
 function icon(el, name, setIcon2, cls) {
   const span = el.createSpan({
     cls: cls ? ["spt-health-glyph", cls] : ["spt-health-glyph"],
@@ -3729,11 +3458,14 @@ function icon(el, name, setIcon2, cls) {
   setIcon2(span, name);
   return span;
 }
+var HEAD_KEY = "health:head";
+var NOTES_KEY = "health:notes";
 function healthRow(el, key) {
   const row = navRow(el);
   row.setAttribute("data-spt-focus", key);
   return row;
 }
+var CHIP_ACTIONS = { off: "turn-on", "bad-format": "set-format" };
 function chipAction(entry) {
   return { id: CHIP_ACTIONS[entry.state] || "set-folder", period: entry.period };
 }
@@ -3809,30 +3541,11 @@ function drawHealthBadge(badge, health) {
   badge.toggleClass("is-warn", count > 0 && health.kind === "warn");
   badge.toggleClass("is-error", count > 0 && health.kind === "error");
 }
-var KIND_ICONS, CHIP_ICONS, HEAD_KEY, NOTES_KEY, CHIP_ACTIONS;
-var init_setup_health_view = __esm({
-  "src/setup-health-view.ts"() {
-    "use strict";
-    init_engine();
-    init_settings_frame_view();
-    KIND_ICONS = {
-      ok: "circle-check",
-      warn: "triangle-alert",
-      error: "circle-x"
-    };
-    CHIP_ICONS = { ok: "check", warn: "alert-circle", off: "minus" };
-    HEAD_KEY = "health:head";
-    NOTES_KEY = "health:notes";
-    CHIP_ACTIONS = { off: "turn-on", "bad-format": "set-format" };
-  }
-});
 
 // src/notes-page-view.ts
-var notes_page_view_exports = {};
-__export(notes_page_view_exports, {
-  drawNotesPage: () => drawNotesPage,
-  glow: () => glow
-});
+var GLOW_HOLD_MS = 1600;
+var GLOW_FADE_MS = 2e3;
+var GLOW_ID = "spt-glow";
 function glowLook(el, ring) {
   const win = el.ownerDocument && el.ownerDocument.defaultView;
   if (!win || typeof win.getComputedStyle !== "function") return null;
@@ -4035,24 +3748,15 @@ function drawSectionsGrid(body, { SettingGroup: SettingGroup2, engine, settings,
   });
   return { showColumn };
 }
-var GLOW_HOLD_MS, GLOW_FADE_MS, GLOW_ID;
-var init_notes_page_view = __esm({
-  "src/notes-page-view.ts"() {
-    "use strict";
-    init_engine();
-    init_settings_frame_view();
-    GLOW_HOLD_MS = 1600;
-    GLOW_FADE_MS = 2e3;
-    GLOW_ID = "spt-glow";
-  }
-});
 
 // src/note-preview-view.ts
-var note_preview_view_exports = {};
-__export(note_preview_view_exports, {
-  NotePreviewView: () => NotePreviewView,
-  createPreviewState: () => createPreviewState
-});
+var EASING = "cubic-bezier(.2,.8,.2,1)";
+var PILL_MS = 380;
+var SLIDE_MS = 400;
+var SLIDE_PX = 36;
+var GONE_MS = 900;
+var GONE_REDUCED_MS = 250;
+var SCROLL_MARGIN_PX = 28;
 function createPreviewState() {
   return { period: null, view: "example" };
 }
@@ -4063,398 +3767,332 @@ function prefersReducedMotion(el) {
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-var EASING, PILL_MS, SLIDE_MS, SLIDE_PX, GONE_MS, GONE_REDUCED_MS, SCROLL_MARGIN_PX, NotePreviewView;
-var init_note_preview_view = __esm({
-  "src/note-preview-view.ts"() {
-    "use strict";
-    init_engine();
-    init_settings_frame_view();
-    init_notes_page_view();
-    EASING = "cubic-bezier(.2,.8,.2,1)";
-    PILL_MS = 380;
-    SLIDE_MS = 400;
-    SLIDE_PX = 36;
-    GONE_MS = 900;
-    GONE_REDUCED_MS = 250;
-    SCROLL_MARGIN_PX = 28;
-    NotePreviewView = class {
-      /** Builds the card under `body`, the page body; call `draw()` to fill it. */
-      constructor(body, { SettingGroup: SettingGroup2, engine, settings, state, renderMarkdown, setIcon: setIcon2, onShow = () => {
-      } }) {
-        this.engine = engine;
-        this.setIcon = setIcon2;
-        this.settings = settings;
-        this.state = state;
-        this.renderMarkdown = renderMarkdown;
-        this.onShow = onShow;
-        this.queue = Promise.resolve();
-        this.generation = 0;
-        this.shownPeriod = null;
-        this.shown = null;
-        this.block = null;
-        this.marked = null;
-        this.lit = null;
-        this.pillAt = {};
-        const group = card(SettingGroup2, body, "Preview", "preview").group;
-        group.addClass("spt-preview-card");
-        this.periodBar = group.headerEl.createDiv({ cls: "spt-preview-periods" });
-        group.headerEl.setAttr("tabindex", "-1");
-        const bodyBlock = navBlock(group.listEl);
-        const wrap = bodyBlock.createDiv({ cls: "spt-preview" });
-        for (const block of [group.headerEl, bodyBlock]) {
-          block.addEventListener("keydown", (event) => {
-            if (event.target === block && ["ArrowDown", "j"].includes(event.key)) event.preventDefault();
-          });
-        }
-        this.viewBar = wrap.createDiv({ cls: "spt-preview-views" });
-        this.whyEl = wrap.createDiv({ cls: "spt-preview-why", attr: { role: "status", "aria-live": "polite" } });
-        this.pageBox = wrap.createDiv({ cls: "spt-preview-pagebox" });
-        this.footEl = wrap.createDiv({ cls: "spt-preview-foot" });
-        this.page = null;
-      }
-      /** The periods that are on, in order: the period switch lists only these. */
-      periods() {
-        return periodsOn(this.settings);
-      }
-      /**
-       * Runs `job` after every earlier one: draws never overlap, so a later
-       * change (#72) always lands on the note drawn before it.
-       */
-      enqueue(job) {
-        this.queue = this.queue.then(() => this.live() ? job() : null).catch((error) => console.error("Super Productive Time: preview", error));
-        return this.queue;
-      }
-      /** Whether the card is still on the page: a redraw of the tab replaces it, and the old one goes quiet. */
-      live() {
-        return this.pageBox.isConnected !== false;
-      }
-      /**
-       * A grid box was ticked (`on`) or cleared: show `period`'s note and its
-       * part going in or out. The grid has already applied the change.
-       */
-      changed(period, section, on) {
-        return this.enqueue(() => this.applyChange(period, section, on));
-      }
-      async applyChange(period, section, on) {
-        this.marked = null;
-        this.say(null);
-        if (this.periods().includes(period)) this.state.period = period;
-        if (!on) {
-          if (!await this.drawNow({ stillOn: section })) return;
-          if (!this.shows(section) && !await this.cannotShow(period, section, on)) return;
-          const parts2 = this.partsOf(section);
-          if (parts2.length > 0) await this.strike(parts2);
-          await this.drawNow();
-          return;
-        }
-        if (!await this.drawNow()) return;
-        if (!this.shows(section) && !await this.cannotShow(period, section, on)) return;
-        const parts = this.partsOf(section);
-        if (parts.length === 0) return;
-        this.marked = { period, section };
-        this.mark(parts);
-        for (const part of parts) glow(part, { ring: part.tagName === "STRONG" });
-        this.scrollTo(parts[0]);
-      }
-      /** Whether the note shown has `section`, by `notePreview`'s section list. */
-      shows(section) {
-        return Boolean(this.shown && this.shown.sections.includes(section));
-      }
-      /**
-       * The note shown cannot show `section` (own hours without it, such as no
-       * focus sessions yesterday): switch to Example, say why, and redraw it (as
-       * it was, for a cleared box). Returns whether the redrawn note is shown.
-       * Example itself shows every section that can be ticked, so it has nowhere
-       * else to go.
-       */
-      async cannotShow(period, section, on) {
-        if (this.state.view === "example" || !this.shown) return false;
-        const from = this.shown.label;
-        const what = SECTION_LABELS[section] || section;
-        this.state.view = "example";
-        this.say(
-          on ? `${from} has no ${what} to show, so the preview switched to Example.` : `${from} has no ${what} to show, so the preview switched to Example to show it being removed.`
-        );
-        return this.drawNow(on ? {} : { stillOn: section });
-      }
-      /** Shows `text` as the warning under the data switch, or clears it (`null`). */
-      say(text) {
-        this.whyEl.empty();
-        if (!text) return;
-        this.setIcon(this.whyEl.createSpan({ cls: "spt-preview-why-icon" }), "alert-circle");
-        this.whyEl.createSpan({ text });
-      }
-      /** The elements of `section`'s part in the note shown, as `notePreview` places it. */
-      partsOf(section) {
-        const part = this.shown && this.shown.parts && this.shown.parts[section];
-        const block = this.block;
-        if (!part || !block || typeof block.querySelectorAll !== "function") return [];
-        if (part.kind === "stat") {
-          const stats = [...block.querySelectorAll("strong")].filter(
-            (el) => !el.closest("table, h1, h2, h3, h4, h5, h6")
-          );
-          return stats[part.index] ? [stats[part.index]] : [];
-        }
-        const table = block.querySelectorAll("table")[part.index];
-        if (!table) return [];
-        if (part.kind === "table") return [table];
-        return [...table.querySelectorAll("tr")].map((row) => row.children[part.column]).filter(Boolean);
-      }
-      /**
-       * Lights `section`'s part in the note shown while its grid row has the
-       * pointer or focus; `null` puts the light out. A redrawn note keeps it.
-       */
-      light(section) {
-        this.lit = section;
-        this.paintLight();
-      }
-      paintLight() {
-        const block = this.block;
-        if (!block || typeof block.querySelectorAll !== "function") return;
-        for (const el of block.querySelectorAll(".spt-preview-lit")) el.removeClass("spt-preview-lit");
-        if (this.lit) for (const part of this.partsOf(this.lit)) part.addClass("spt-preview-lit");
-      }
-      /** Marks the last change's part until the next change. */
-      mark(parts) {
-        for (const part of parts) part.addClass("spt-preview-mark");
-      }
-      /** Strikes `parts` out in red at once, fades them, and waits until they are gone. */
-      async strike(parts) {
-        this.scrollTo(parts[0]);
-        const reduced = prefersReducedMotion(parts[0]);
-        for (const part of parts) {
-          part.addClass("spt-preview-gone");
-          if (!reduced && typeof part.animate === "function") {
-            part.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35, easing: "ease-in" }, { opacity: 0 }], {
-              duration: GONE_MS,
-              fill: "forwards"
-            });
-          }
-        }
-        await sleep(reduced ? GONE_REDUCED_MS : GONE_MS);
-      }
-      /** Scrolls the note so `part` is in view: smoothly, or at once with reduced motion. */
-      scrollTo(part) {
-        const page = this.page;
-        if (!page || typeof page.scrollTo !== "function" || typeof part.getBoundingClientRect !== "function") return;
-        const top = part.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - SCROLL_MARGIN_PX;
-        page.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion(page) ? "auto" : "smooth" });
-      }
-      /** Redraws the card with the current settings and picks. */
-      draw() {
-        return this.enqueue(() => this.drawNow());
-      }
-      /** Shows `period`'s note. */
-      pickPeriod(period) {
-        this.state.period = period;
-        return this.draw();
-      }
-      /** Shows `view` of the current note. */
-      pickView(view) {
-        this.say(null);
-        this.state.view = view;
-        return this.draw();
-      }
-      /**
-       * Draws the picked period's note now (callers queue it). `stillOn` draws it
-       * with that section still on: the note as it was before a box was cleared.
-       * Returns whether this draw is the one shown.
-       */
-      async drawNow({ stillOn = null } = {}) {
-        const periods = this.periods();
-        if (periods.length === 0) return false;
-        const generation = this.generation += 1;
-        if (!periods.includes(this.state.period)) this.state.period = periods[0];
-        const period = this.state.period;
-        const previews = await this.engine.notePreviews(period, { stillOn });
-        if (generation !== this.generation) return false;
-        if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = "example";
-        const preview = previews[this.state.view];
-        this.drawSwitch(
-          this.periodBar,
-          "period",
-          periods.map((key) => [key, PERIOD_SHORT_LABELS[key]]),
-          period,
-          (key) => this.pickPeriod(key)
-        );
-        this.drawSwitch(
-          this.viewBar,
-          "view",
-          PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
-          this.state.view,
-          (key) => this.pickView(key)
-        );
-        const next = this.pageBox.ownerDocument.createElement("div");
-        next.addClass("spt-preview-page");
-        next.setAttr("tabindex", "0");
-        next.createDiv({ cls: "spt-preview-path", text: preview.path });
-        next.createDiv({ cls: "spt-preview-title", text: preview.title });
-        const block = next.createDiv({ cls: ["spt-preview-block", "markdown-rendered"] });
-        if (!stillOn && this.nothingOn(period)) {
-          block.createDiv({ cls: "spt-preview-empty", text: "Nothing is turned on, so this note gets no block." });
-        } else {
-          await this.renderMarkdown(preview.markdown, block);
-        }
-        if (generation !== this.generation) return false;
-        if (typeof block.querySelectorAll === "function") {
-          for (const link of block.querySelectorAll("a")) link.setAttr("tabindex", "-1");
-        }
-        const previous = this.shownPeriod;
-        const keep = previous === period && this.page ? this.page.scrollTop : 0;
-        if (this.page) this.page.remove();
-        this.pageBox.appendChild(next);
-        if (keep) next.scrollTop = keep;
-        this.page = next;
-        this.block = block;
-        this.shown = preview;
-        this.shownPeriod = period;
-        if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
-        this.paintLight();
-        this.footEl.setText(
-          this.state.view === "example" ? "Example: a made-up full period, the same for everyone." : "Built from your own tracked hours."
-        );
-        if (previous && previous !== period) this.slideIn(next, PERIODS.indexOf(period) > PERIODS.indexOf(previous));
-        this.onShow(period);
-        return true;
-      }
-      /** Whether `period` has no section turned on at all. */
-      nothingOn(period) {
-        const sections = this.settings.periods[period].sections;
-        return !this.engine.applicableSections(period).some((section) => sections[section] === true);
-      }
-      /**
-       * A segmented switch in `bar`: one button per `[key, label]`, the picked
-       * one pressed and under the pill. Focus stays on the option that had it.
-       */
-      drawSwitch(bar, id, items, picked, pick) {
-        const doc = bar.ownerDocument;
-        const active = doc && doc.activeElement;
-        const focused = active && typeof bar.contains === "function" && bar.contains(active) ? active.getAttribute("data-spt-option") : null;
-        bar.empty();
-        const group = bar.createDiv({ cls: "spt-switch" });
-        let pressed = null;
-        for (const [key, label] of items) {
-          const on = key === picked;
-          const button = group.createEl("button", {
-            text: label,
-            cls: on ? ["spt-switch-option", "is-active"] : ["spt-switch-option"],
-            attr: { type: "button", "aria-pressed": String(on), "data-spt-option": key }
-          });
-          button.addEventListener("click", () => {
-            if (key !== picked) pick(key);
-          });
-          if (on) pressed = button;
-          if (key === focused) button.focus({ preventScroll: true });
-        }
-        if (pressed) this.placePill(group, pressed, id);
-      }
-      /**
-       * Puts the pill under `pressed` at once and, when it was elsewhere before,
-       * slides it there. Until it is placed the pressed button wears the
-       * highlight itself (no `is-pill-ready`), so an unlaid-out switch still shows
-       * what is picked.
-       */
-      placePill(group, pressed, id) {
-        const pill = group.createDiv({ cls: "spt-switch-pill", attr: { "aria-hidden": "true" } });
-        if (!pressed.offsetWidth || typeof pill.animate !== "function") {
-          delete this.pillAt[id];
-          return;
-        }
-        const to = { transform: `translateX(${pressed.offsetLeft}px)`, width: `${pressed.offsetWidth}px` };
-        const from = this.pillAt[id];
-        const moves = from && (from.transform !== to.transform || from.width !== to.width) && !prefersReducedMotion(group);
-        pill.animate(moves ? [from, to] : [to, to], {
-          duration: moves ? PILL_MS : 0,
-          easing: EASING,
+var NotePreviewView = class {
+  /** Builds the card under `body`, the page body; call `draw()` to fill it. */
+  constructor(body, { SettingGroup: SettingGroup2, engine, settings, state, renderMarkdown, setIcon: setIcon2, onShow = () => {
+  } }) {
+    this.engine = engine;
+    this.setIcon = setIcon2;
+    this.settings = settings;
+    this.state = state;
+    this.renderMarkdown = renderMarkdown;
+    this.onShow = onShow;
+    this.queue = Promise.resolve();
+    this.generation = 0;
+    this.shownPeriod = null;
+    this.shown = null;
+    this.block = null;
+    this.marked = null;
+    this.lit = null;
+    this.pillAt = {};
+    const group = card(SettingGroup2, body, "Preview", "preview").group;
+    group.addClass("spt-preview-card");
+    this.periodBar = group.headerEl.createDiv({ cls: "spt-preview-periods" });
+    group.headerEl.setAttr("tabindex", "-1");
+    const bodyBlock = navBlock(group.listEl);
+    const wrap = bodyBlock.createDiv({ cls: "spt-preview" });
+    for (const block of [group.headerEl, bodyBlock]) {
+      block.addEventListener("keydown", (event) => {
+        if (event.target === block && ["ArrowDown", "j"].includes(event.key)) event.preventDefault();
+      });
+    }
+    this.viewBar = wrap.createDiv({ cls: "spt-preview-views" });
+    this.whyEl = wrap.createDiv({ cls: "spt-preview-why", attr: { role: "status", "aria-live": "polite" } });
+    this.pageBox = wrap.createDiv({ cls: "spt-preview-pagebox" });
+    this.footEl = wrap.createDiv({ cls: "spt-preview-foot" });
+    this.page = null;
+  }
+  /** The periods that are on, in order: the period switch lists only these. */
+  periods() {
+    return periodsOn(this.settings);
+  }
+  /**
+   * Runs `job` after every earlier one: draws never overlap, so a later
+   * change (#72) always lands on the note drawn before it.
+   */
+  enqueue(job) {
+    this.queue = this.queue.then(() => this.live() ? job() : null).catch((error) => console.error("Super Productive Time: preview", error));
+    return this.queue;
+  }
+  /** Whether the card is still on the page: a redraw of the tab replaces it, and the old one goes quiet. */
+  live() {
+    return this.pageBox.isConnected !== false;
+  }
+  /**
+   * A grid box was ticked (`on`) or cleared: show `period`'s note and its
+   * part going in or out. The grid has already applied the change.
+   */
+  changed(period, section, on) {
+    return this.enqueue(() => this.applyChange(period, section, on));
+  }
+  async applyChange(period, section, on) {
+    this.marked = null;
+    this.say(null);
+    if (this.periods().includes(period)) this.state.period = period;
+    if (!on) {
+      if (!await this.drawNow({ stillOn: section })) return;
+      if (!this.shows(section) && !await this.cannotShow(period, section, on)) return;
+      const parts2 = this.partsOf(section);
+      if (parts2.length > 0) await this.strike(parts2);
+      await this.drawNow();
+      return;
+    }
+    if (!await this.drawNow()) return;
+    if (!this.shows(section) && !await this.cannotShow(period, section, on)) return;
+    const parts = this.partsOf(section);
+    if (parts.length === 0) return;
+    this.marked = { period, section };
+    this.mark(parts);
+    for (const part of parts) glow(part, { ring: part.tagName === "STRONG" });
+    this.scrollTo(parts[0]);
+  }
+  /** Whether the note shown has `section`, by `notePreview`'s section list. */
+  shows(section) {
+    return Boolean(this.shown && this.shown.sections.includes(section));
+  }
+  /**
+   * The note shown cannot show `section` (own hours without it, such as no
+   * focus sessions yesterday): switch to Example, say why, and redraw it (as
+   * it was, for a cleared box). Returns whether the redrawn note is shown.
+   * Example itself shows every section that can be ticked, so it has nowhere
+   * else to go.
+   */
+  async cannotShow(period, section, on) {
+    if (this.state.view === "example" || !this.shown) return false;
+    const from = this.shown.label;
+    const what = SECTION_LABELS[section] || section;
+    this.state.view = "example";
+    this.say(
+      on ? `${from} has no ${what} to show, so the preview switched to Example.` : `${from} has no ${what} to show, so the preview switched to Example to show it being removed.`
+    );
+    return this.drawNow(on ? {} : { stillOn: section });
+  }
+  /** Shows `text` as the warning under the data switch, or clears it (`null`). */
+  say(text) {
+    this.whyEl.empty();
+    if (!text) return;
+    this.setIcon(this.whyEl.createSpan({ cls: "spt-preview-why-icon" }), "alert-circle");
+    this.whyEl.createSpan({ text });
+  }
+  /** The elements of `section`'s part in the note shown, as `notePreview` places it. */
+  partsOf(section) {
+    const part = this.shown && this.shown.parts && this.shown.parts[section];
+    const block = this.block;
+    if (!part || !block || typeof block.querySelectorAll !== "function") return [];
+    if (part.kind === "stat") {
+      const stats = [...block.querySelectorAll("strong")].filter(
+        (el) => !el.closest("table, h1, h2, h3, h4, h5, h6")
+      );
+      return stats[part.index] ? [stats[part.index]] : [];
+    }
+    const table = block.querySelectorAll("table")[part.index];
+    if (!table) return [];
+    if (part.kind === "table") return [table];
+    return [...table.querySelectorAll("tr")].map((row) => row.children[part.column]).filter(Boolean);
+  }
+  /**
+   * Lights `section`'s part in the note shown while its grid row has the
+   * pointer or focus; `null` puts the light out. A redrawn note keeps it.
+   */
+  light(section) {
+    this.lit = section;
+    this.paintLight();
+  }
+  paintLight() {
+    const block = this.block;
+    if (!block || typeof block.querySelectorAll !== "function") return;
+    for (const el of block.querySelectorAll(".spt-preview-lit")) el.removeClass("spt-preview-lit");
+    if (this.lit) for (const part of this.partsOf(this.lit)) part.addClass("spt-preview-lit");
+  }
+  /** Marks the last change's part until the next change. */
+  mark(parts) {
+    for (const part of parts) part.addClass("spt-preview-mark");
+  }
+  /** Strikes `parts` out in red at once, fades them, and waits until they are gone. */
+  async strike(parts) {
+    this.scrollTo(parts[0]);
+    const reduced = prefersReducedMotion(parts[0]);
+    for (const part of parts) {
+      part.addClass("spt-preview-gone");
+      if (!reduced && typeof part.animate === "function") {
+        part.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35, easing: "ease-in" }, { opacity: 0 }], {
+          duration: GONE_MS,
           fill: "forwards"
         });
-        this.pillAt[id] = to;
-        group.addClass("is-pill-ready");
       }
-      /** Slides a note of another period in from the side it lies on. */
-      slideIn(page, fromRight) {
-        if (typeof page.animate !== "function" || prefersReducedMotion(page)) return;
-        const offset = `translateX(${fromRight ? SLIDE_PX : -SLIDE_PX}px)`;
-        page.animate([{ opacity: 0, transform: offset }, { opacity: 1, transform: "none" }], {
-          duration: SLIDE_MS,
-          easing: EASING
-        });
-      }
-    };
+    }
+    await sleep(reduced ? GONE_REDUCED_MS : GONE_MS);
   }
-});
+  /** Scrolls the note so `part` is in view: smoothly, or at once with reduced motion. */
+  scrollTo(part) {
+    const page = this.page;
+    if (!page || typeof page.scrollTo !== "function" || typeof part.getBoundingClientRect !== "function") return;
+    const top = part.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - SCROLL_MARGIN_PX;
+    page.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion(page) ? "auto" : "smooth" });
+  }
+  /** Redraws the card with the current settings and picks. */
+  draw() {
+    return this.enqueue(() => this.drawNow());
+  }
+  /** Shows `period`'s note. */
+  pickPeriod(period) {
+    this.state.period = period;
+    return this.draw();
+  }
+  /** Shows `view` of the current note. */
+  pickView(view) {
+    this.say(null);
+    this.state.view = view;
+    return this.draw();
+  }
+  /**
+   * Draws the picked period's note now (callers queue it). `stillOn` draws it
+   * with that section still on: the note as it was before a box was cleared.
+   * Returns whether this draw is the one shown.
+   */
+  async drawNow({ stillOn = null } = {}) {
+    const periods = this.periods();
+    if (periods.length === 0) return false;
+    const generation = this.generation += 1;
+    if (!periods.includes(this.state.period)) this.state.period = periods[0];
+    const period = this.state.period;
+    const previews = await this.engine.notePreviews(period, { stillOn });
+    if (generation !== this.generation) return false;
+    if (!previews[this.state.view] || !previews[this.state.view].available) this.state.view = "example";
+    const preview = previews[this.state.view];
+    this.drawSwitch(
+      this.periodBar,
+      "period",
+      periods.map((key) => [key, PERIOD_SHORT_LABELS[key]]),
+      period,
+      (key) => this.pickPeriod(key)
+    );
+    this.drawSwitch(
+      this.viewBar,
+      "view",
+      PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
+      this.state.view,
+      (key) => this.pickView(key)
+    );
+    const next = this.pageBox.ownerDocument.createElement("div");
+    next.addClass("spt-preview-page");
+    next.setAttr("tabindex", "0");
+    next.createDiv({ cls: "spt-preview-path", text: preview.path });
+    next.createDiv({ cls: "spt-preview-title", text: preview.title });
+    const block = next.createDiv({ cls: ["spt-preview-block", "markdown-rendered"] });
+    if (!stillOn && this.nothingOn(period)) {
+      block.createDiv({ cls: "spt-preview-empty", text: "Nothing is turned on, so this note gets no block." });
+    } else {
+      await this.renderMarkdown(preview.markdown, block);
+    }
+    if (generation !== this.generation) return false;
+    if (typeof block.querySelectorAll === "function") {
+      for (const link of block.querySelectorAll("a")) link.setAttr("tabindex", "-1");
+    }
+    const previous = this.shownPeriod;
+    const keep = previous === period && this.page ? this.page.scrollTop : 0;
+    if (this.page) this.page.remove();
+    this.pageBox.appendChild(next);
+    if (keep) next.scrollTop = keep;
+    this.page = next;
+    this.block = block;
+    this.shown = preview;
+    this.shownPeriod = period;
+    if (this.marked && this.marked.period === period) this.mark(this.partsOf(this.marked.section));
+    this.paintLight();
+    this.footEl.setText(
+      this.state.view === "example" ? "Example: a made-up full period, the same for everyone." : "Built from your own tracked hours."
+    );
+    if (previous && previous !== period) this.slideIn(next, PERIODS.indexOf(period) > PERIODS.indexOf(previous));
+    this.onShow(period);
+    return true;
+  }
+  /** Whether `period` has no section turned on at all. */
+  nothingOn(period) {
+    const sections = this.settings.periods[period].sections;
+    return !this.engine.applicableSections(period).some((section) => sections[section] === true);
+  }
+  /**
+   * A segmented switch in `bar`: one button per `[key, label]`, the picked
+   * one pressed and under the pill. Focus stays on the option that had it.
+   */
+  drawSwitch(bar, id, items, picked, pick) {
+    const doc = bar.ownerDocument;
+    const active = doc && doc.activeElement;
+    const focused = active && typeof bar.contains === "function" && bar.contains(active) ? active.getAttribute("data-spt-option") : null;
+    bar.empty();
+    const group = bar.createDiv({ cls: "spt-switch" });
+    let pressed = null;
+    for (const [key, label] of items) {
+      const on = key === picked;
+      const button = group.createEl("button", {
+        text: label,
+        cls: on ? ["spt-switch-option", "is-active"] : ["spt-switch-option"],
+        attr: { type: "button", "aria-pressed": String(on), "data-spt-option": key }
+      });
+      button.addEventListener("click", () => {
+        if (key !== picked) pick(key);
+      });
+      if (on) pressed = button;
+      if (key === focused) button.focus({ preventScroll: true });
+    }
+    if (pressed) this.placePill(group, pressed, id);
+  }
+  /**
+   * Puts the pill under `pressed` at once and, when it was elsewhere before,
+   * slides it there. Until it is placed the pressed button wears the
+   * highlight itself (no `is-pill-ready`), so an unlaid-out switch still shows
+   * what is picked.
+   */
+  placePill(group, pressed, id) {
+    const pill = group.createDiv({ cls: "spt-switch-pill", attr: { "aria-hidden": "true" } });
+    if (!pressed.offsetWidth || typeof pill.animate !== "function") {
+      delete this.pillAt[id];
+      return;
+    }
+    const to = { transform: `translateX(${pressed.offsetLeft}px)`, width: `${pressed.offsetWidth}px` };
+    const from = this.pillAt[id];
+    const moves = from && (from.transform !== to.transform || from.width !== to.width) && !prefersReducedMotion(group);
+    pill.animate(moves ? [from, to] : [to, to], {
+      duration: moves ? PILL_MS : 0,
+      easing: EASING,
+      fill: "forwards"
+    });
+    this.pillAt[id] = to;
+    group.addClass("is-pill-ready");
+  }
+  /** Slides a note of another period in from the side it lies on. */
+  slideIn(page, fromRight) {
+    if (typeof page.animate !== "function" || prefersReducedMotion(page)) return;
+    const offset = `translateX(${fromRight ? SLIDE_PX : -SLIDE_PX}px)`;
+    page.animate([{ opacity: 0, transform: offset }, { opacity: 1, transform: "none" }], {
+      duration: SLIDE_MS,
+      easing: EASING
+    });
+  }
+};
 
-// src/main.js
-var {
-  Plugin,
-  Notice,
-  PluginSettingTab,
-  Setting,
-  SettingGroup,
-  setIcon,
-  MarkdownRenderer,
-  Modal,
-  Platform,
-  TFile,
-  TFolder,
-  normalizePath: normalizePath2,
-  moment,
-  getLanguage,
-  AbstractInputSuggest,
-  prepareFuzzySearch,
-  sortSearchResults,
-  renderResults
-} = require("obsidian");
-var {
-  createEngine: createEngine2,
-  mergeSettings: mergeSettings2,
-  selectionSummary: selectionSummary2,
-  defaultSelection: defaultSelection2,
-  toggleWeekendDay: toggleWeekendDay2,
-  periodsOn: periodsOn2,
-  DAY_NAMES: DAY_NAMES2
-} = (init_engine(), __toCommonJS(engine_exports));
-var {
-  TRY_AGAIN: TRY_AGAIN2,
-  logFailure: logFailure2,
-  detectionFailureText: detectionFailureText2,
-  snapshotBuildFailureText: snapshotBuildFailureText2,
-  withFullStop: withFullStop2,
-  noRenderableActivityToBackfillText: noRenderableActivityToBackfillText2
-} = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-var { desktopOnly: desktopOnly2 } = (init_platform(), __toCommonJS(platform_exports));
-var { WeekStripView: WeekStripView2 } = (init_week_strip_view(), __toCommonJS(week_strip_view_exports));
-var { drawSetupHealth: drawSetupHealth2, drawHealthBadge: drawHealthBadge2 } = (init_setup_health_view(), __toCommonJS(setup_health_view_exports));
-var { drawNotesPage: drawNotesPage2 } = (init_notes_page_view(), __toCommonJS(notes_page_view_exports));
-var { NotePreviewView: NotePreviewView2, createPreviewState: createPreviewState2 } = (init_note_preview_view(), __toCommonJS(note_preview_view_exports));
-var {
-  FIRST_PAGE: FIRST_PAGE2,
-  drawSettingsFrame: drawSettingsFrame2,
-  card: card2,
-  rememberFocus: rememberFocus2,
-  restoreFocus: restoreFocus2,
-  focusSettingsField: focusSettingsField2
-} = (init_settings_frame_view(), __toCommonJS(settings_frame_view_exports));
+// src/main.ts
 var REFRESH_COMMAND_ID = "refresh-this-note";
 var REFRESH_TODAY_COMMAND_ID = "refresh-today";
 var REFRESH_ALL_COMMAND_ID = "refresh-all";
 var BACKFILL_COMMAND_ID = "backfill";
 var SNAPSHOT_FILE_NAME = "snapshot.json";
 var MAX_FOLDER_SUGGESTIONS = 100;
-var FolderSuggest = class extends AbstractInputSuggest {
+var FolderSuggest = class extends import_obsidian.AbstractInputSuggest {
   getSuggestions(query) {
-    const search = prepareFuzzySearch(query);
+    const search = (0, import_obsidian.prepareFuzzySearch)(query);
     const results = [];
     for (const folder of this.app.vault.getAllFolders(false)) {
       if (results.length >= MAX_FOLDER_SUGGESTIONS) break;
       const match = search(folder.path);
       if (match) results.push({ folder, match });
     }
-    sortSearchResults(results);
+    (0, import_obsidian.sortSearchResults)(results);
     return results;
   }
   renderSuggestion({ folder, match }, el) {
-    renderResults(el, folder.path, match);
+    (0, import_obsidian.renderResults)(el, folder.path, match);
   }
   selectSuggestion({ folder }) {
     this.setValue(folder.path);
@@ -4462,10 +4100,10 @@ var FolderSuggest = class extends AbstractInputSuggest {
     this.close();
   }
 };
-module.exports = class SuperProductiveTimePlugin extends Plugin {
+var SuperProductiveTimePlugin = class extends import_obsidian.Plugin {
   async onload() {
     await this.loadSettings();
-    this.engine = createEngine2(this.createEnvironment());
+    this.engine = createEngine(this.createEnvironment());
     this.addSettingTab(new SuperProductiveTimeSettingTab(this.app, this));
     this.addCommand({
       id: REFRESH_COMMAND_ID,
@@ -4502,11 +4140,11 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * which is also how the load-time rebuild is exercised.
    */
   async rebuildSnapshot() {
-    if (!Platform.isDesktopApp) return null;
+    if (!import_obsidian.Platform.isDesktopApp) return null;
     try {
       return await this.engine.rebuildSnapshot();
     } catch (error) {
-      logFailure2("rebuilding the hours snapshot", error);
+      logFailure("rebuilding the hours snapshot", error);
       return null;
     }
   }
@@ -4518,11 +4156,11 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
   async rebuildSnapshotOnLoad() {
     const result = await this.rebuildSnapshot();
     if (!result || result.ok) return;
-    const text = snapshotBuildFailureText2(result.reason);
-    if (text) new Notice(`Super Productive Time: ${text}`);
+    const text = snapshotBuildFailureText(result.reason);
+    if (text) new import_obsidian.Notice(`Super Productive Time: ${text}`);
   }
   async loadSettings() {
-    this.settings = mergeSettings2(await this.loadData());
+    this.settings = mergeSettings(await this.loadData());
   }
   async saveSettings() {
     await this.saveData(this.settings);
@@ -4530,25 +4168,25 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
   async refreshActiveNote() {
     const file = this.app.workspace.getActiveFile();
     if (!file || file.extension !== "md") {
-      new Notice("Super Productive Time: open a note to refresh its hours block.");
+      new import_obsidian.Notice("Super Productive Time: open a note to refresh its hours block.");
       return;
     }
     try {
       const outcome = await this.engine.refreshNote(file.path);
-      if (outcome.notice) new Notice(outcome.notice);
+      if (outcome.notice) new import_obsidian.Notice(outcome.notice);
     } catch (error) {
-      logFailure2("refreshing the hours block", error);
-      new Notice(`Super Productive Time: the hours block could not be refreshed. ${TRY_AGAIN2}`);
+      logFailure("refreshing the hours block", error);
+      new import_obsidian.Notice(`Super Productive Time: the hours block could not be refreshed. ${TRY_AGAIN}`);
     }
   }
   /** Runs a bulk engine operation and shows the one Notice it returns. */
   async refreshPeriods(operation) {
     try {
       const outcome = await this.engine[operation]();
-      if (outcome.notice) new Notice(outcome.notice);
+      if (outcome.notice) new import_obsidian.Notice(outcome.notice);
     } catch (error) {
-      logFailure2("refreshing the periodic notes", error);
-      new Notice(`Super Productive Time: the periodic notes could not be refreshed. ${TRY_AGAIN2}`);
+      logFailure("refreshing the periodic notes", error);
+      new import_obsidian.Notice(`Super Productive Time: the periodic notes could not be refreshed. ${TRY_AGAIN}`);
     }
   }
   async openBackfill() {
@@ -4556,13 +4194,13 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     try {
       plan = await this.engine.planBackfill();
     } catch (error) {
-      logFailure2("preparing the backfill plan", error);
-      new Notice(`Super Productive Time: the backfill plan could not be prepared. ${TRY_AGAIN2}`);
+      logFailure("preparing the backfill plan", error);
+      new import_obsidian.Notice(`Super Productive Time: the backfill plan could not be prepared. ${TRY_AGAIN}`);
       return;
     }
     if (!plan || !plan.rows || plan.rows.length === 0) {
-      new Notice(
-        plan && plan.notice || `Super Productive Time: ${noRenderableActivityToBackfillText2()}`
+      new import_obsidian.Notice(
+        plan && plan.notice || `Super Productive Time: ${noRenderableActivityToBackfillText()}`
       );
       return;
     }
@@ -4571,20 +4209,20 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
   async runBackfill(selection) {
     try {
       const result = await this.engine.executeBackfill(selection);
-      if (result.notice) new Notice(result.notice);
+      if (result.notice) new import_obsidian.Notice(result.notice);
     } catch (error) {
-      logFailure2("running the backfill", error);
-      new Notice(`Super Productive Time: the backfill could not be completed. ${TRY_AGAIN2}`);
+      logFailure("running the backfill", error);
+      new import_obsidian.Notice(`Super Productive Time: the backfill could not be completed. ${TRY_AGAIN}`);
     }
   }
   async handleCreate(file) {
-    if (!(file instanceof TFile) || file.extension !== "md") return;
+    if (!(file instanceof import_obsidian.TFile) || file.extension !== "md") return;
     try {
       const outcome = await this.engine.onNoteCreated(file.path);
-      if (outcome.notice) new Notice(outcome.notice);
+      if (outcome.notice) new import_obsidian.Notice(outcome.notice);
     } catch (error) {
-      logFailure2("decorating a new note", error);
-      new Notice(
+      logFailure("decorating a new note", error);
+      new import_obsidian.Notice(
         'Super Productive Time: the new note could not be decorated. Run "Refresh tracked hours (this note)" to try again.'
       );
     }
@@ -4599,8 +4237,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * Linux, so only the Flatpak/XDG/snap paths have been exercised.
    */
   discoveryCapability() {
-    return desktopOnly2({
-      isDesktop: Platform.isDesktopApp,
+    return desktopOnly({
+      isDesktop: import_obsidian.Platform.isDesktopApp,
       create: () => {
         const fs = window.require("fs");
         const path = window.require("path");
@@ -4635,8 +4273,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    */
   createSnapshotFile() {
     const adapter = this.app.vault.adapter;
-    const folder = normalizePath2(this.manifest.dir);
-    const filePath = normalizePath2(`${folder}/${SNAPSHOT_FILE_NAME}`);
+    const folder = (0, import_obsidian.normalizePath)(this.manifest.dir);
+    const filePath = (0, import_obsidian.normalizePath)(`${folder}/${SNAPSHOT_FILE_NAME}`);
     return {
       path: filePath,
       async read() {
@@ -4667,36 +4305,36 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       calendar: "plugins/calendar/data.json"
     };
     return async (id) => {
-      if (!Object.hasOwn(files, id)) return null;
-      const filePath = normalizePath2(`${configDir}/${files[id]}`);
+      if (!Object.prototype.hasOwnProperty.call(files, id)) return null;
+      const filePath = (0, import_obsidian.normalizePath)(`${configDir}/${files[id]}`);
       if (!await adapter.exists(filePath)) return null;
       return adapter.read(filePath);
     };
   }
   createEnvironment() {
     const vault = this.app.vault;
-    const exists = async (path) => Boolean(vault.getAbstractFileByPath(normalizePath2(path)));
+    const exists = async (path) => Boolean(vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(path)));
     const ensureFolder = async (folderPath) => {
-      const normalized = normalizePath2(folderPath);
+      const normalized = (0, import_obsidian.normalizePath)(folderPath);
       if (!normalized) return;
-      if (vault.getAbstractFileByPath(normalized) instanceof TFolder) return;
+      if (vault.getAbstractFileByPath(normalized) instanceof import_obsidian.TFolder) return;
       const parent = normalized.split("/").slice(0, -1).join("/");
       if (parent) await ensureFolder(parent);
-      if (!(vault.getAbstractFileByPath(normalized) instanceof TFolder)) {
+      if (!(vault.getAbstractFileByPath(normalized) instanceof import_obsidian.TFolder)) {
         await vault.createFolder(normalized);
       }
     };
     return {
       vault: {
         async read(path) {
-          const file = vault.getAbstractFileByPath(normalizePath2(path));
-          if (!(file instanceof TFile)) return null;
+          const file = vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(path));
+          if (!(file instanceof import_obsidian.TFile)) return null;
           return vault.read(file);
         },
         async write(path, data) {
-          const normalized = normalizePath2(path);
+          const normalized = (0, import_obsidian.normalizePath)(path);
           const existing = vault.getAbstractFileByPath(normalized);
-          if (existing instanceof TFile) {
+          if (existing instanceof import_obsidian.TFile) {
             await vault.modify(existing, data);
             return;
           }
@@ -4708,8 +4346,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
         // let Obsidian run the read-transform-write atomically. A note that
         // vanished resolves to null; this never creates a file.
         async process(path, transform) {
-          const file = vault.getAbstractFileByPath(normalizePath2(path));
-          if (!(file instanceof TFile)) return null;
+          const file = vault.getAbstractFileByPath((0, import_obsidian.normalizePath)(path));
+          if (!(file instanceof import_obsidian.TFile)) return null;
           return vault.process(file, transform);
         },
         async exists(path) {
@@ -4719,7 +4357,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
           await ensureFolder(path);
         },
         async list(prefix) {
-          const normalized = normalizePath2(prefix || "");
+          const normalized = (0, import_obsidian.normalizePath)(prefix || "");
           return vault.getMarkdownFiles().map((file) => file.path).filter(
             (path) => normalized ? path.startsWith(`${normalized}/`) : true
           );
@@ -4728,20 +4366,20 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       snapshotFile: this.createSnapshotFile(),
       readImportSource: this.createImportSourceReader(),
       discovery: () => this.discoveryCapability(),
-      isDesktop: () => Platform.isDesktopApp,
+      isDesktop: () => import_obsidian.Platform.isDesktopApp,
       settings: () => this.settings,
       language: displayLanguage,
-      now: () => moment(),
-      moment
+      now: () => (0, import_obsidian.moment)(),
+      moment: import_obsidian.moment
     };
   }
 };
-var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
+var SuperProductiveTimeSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
-    this.page = FIRST_PAGE2;
-    this.previewState = createPreviewState2();
+    this.page = FIRST_PAGE;
+    this.previewState = createPreviewState();
     this.healthEl = null;
     this.healthBadge = null;
     this.healthRequest = 0;
@@ -4756,17 +4394,17 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   }
   display({ focusTab = false } = {}) {
     const { containerEl } = this;
-    const focus = rememberFocus2(containerEl);
+    const focus = rememberFocus(containerEl);
     const scrollTop = containerEl.scrollTop;
     containerEl.empty();
     this.healthEl = null;
     this.backupsDirText = null;
     this.weekStrip = null;
     this.notesPage = null;
-    const frame = drawSettingsFrame2(containerEl, {
+    const frame = drawSettingsFrame(containerEl, {
       page: this.page,
       pick: (page, options) => this.showPage(page, options),
-      setIcon
+      setIcon: import_obsidian.setIcon
     });
     this.healthBadge = frame.badge;
     if (this.page === "notes") this.renderNotes(frame.body);
@@ -4776,15 +4414,15 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     const pending = this.pendingFocus;
     this.pendingFocus = null;
     if (focusTab) frame.tabs[this.page].focus();
-    else if (!(pending && focusSettingsField2(containerEl, pending))) restoreFocus2(containerEl, focus);
+    else if (!(pending && focusSettingsField(containerEl, pending))) restoreFocus(containerEl, focus);
     this.refreshSetupHealth();
     if (this.page === "notes") this.refreshImportSources();
   }
   /** Obsidian calls this when Settings closes or another tab is picked. */
   hide() {
     super.hide();
-    this.page = FIRST_PAGE2;
-    this.previewState = createPreviewState2();
+    this.page = FIRST_PAGE;
+    this.previewState = createPreviewState();
     this.healthEl = null;
     this.healthBadge = null;
     this.weekStrip = null;
@@ -4812,8 +4450,8 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     try {
       await this.plugin.saveSettings();
     } catch (error) {
-      logFailure2("saving the settings", error);
-      new Notice("Super Productive Time: the settings could not be saved.");
+      logFailure("saving the settings", error);
+      new import_obsidian.Notice("Super Productive Time: the settings could not be saved.");
     }
     await this.refreshSetupHealth();
   }
@@ -4860,7 +4498,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     this.renderWeeks(body);
   }
   renderBackups(body) {
-    card2(SettingGroup, body, "Backups").add((setting) => {
+    card(import_obsidian.SettingGroup, body, "Backups").add((setting) => {
       setting.setName("Backups directory").setDesc(
         "Super Productivity backup folder. Leave empty to detect it automatically on desktop."
       ).addText((text) => {
@@ -4871,7 +4509,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
           })
         );
       });
-      if (Platform.isDesktopApp) {
+      if (import_obsidian.Platform.isDesktopApp) {
         setting.addButton(
           (button) => button.setButtonText("Detect").onClick(() => this.detectBackups())
         );
@@ -4880,8 +4518,8 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   }
   /** Runs discovery, fills the field on success, and explains a failure. */
   async detectBackups() {
-    if (!Platform.isDesktopApp) {
-      new Notice("Super Productive Time: backup detection is only available on desktop.");
+    if (!import_obsidian.Platform.isDesktopApp) {
+      new import_obsidian.Notice("Super Productive Time: backup detection is only available on desktop.");
       return;
     }
     let result = null;
@@ -4895,23 +4533,23 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
         this.plugin.settings.backupsDir = result.directory;
       });
       if (this.backupsDirText) this.backupsDirText.setValue(result.directory);
-      new Notice(`Super Productive Time: found Super Productivity backups in ${result.directory}.`);
+      new import_obsidian.Notice(`Super Productive Time: found Super Productivity backups in ${result.directory}.`);
       return;
     }
     await this.refreshSetupHealth();
-    new Notice(`Super Productive Time: ${detectionFailureText2(result)}`);
+    new import_obsidian.Notice(`Super Productive Time: ${detectionFailureText(result)}`);
   }
   /** Setup health's Rebuild: builds the hours snapshot now and says how it went. */
   async rebuildFromSettings() {
     const result = await this.plugin.rebuildSnapshot();
     await this.refreshSetupHealth();
     if (result && result.ok) {
-      new Notice("Super Productive Time: rebuilt the hours snapshot.");
+      new import_obsidian.Notice("Super Productive Time: rebuilt the hours snapshot.");
       return;
     }
-    const text = result && snapshotBuildFailureText2(result.reason);
-    new Notice(
-      `Super Productive Time: ${text || `the hours snapshot could not be rebuilt. ${TRY_AGAIN2}`}`
+    const text = result && snapshotBuildFailureText(result.reason);
+    new import_obsidian.Notice(
+      `Super Productive Time: ${text || `the hours snapshot could not be rebuilt. ${TRY_AGAIN}`}`
     );
   }
   /** Does what a setup health action says: rebuild, detect, or go to a Notes control. */
@@ -4937,11 +4575,11 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     try {
       health = await this.plugin.engine.setupHealth();
     } catch (error) {
-      logFailure2("reading setup health", error);
+      logFailure("reading setup health", error);
       health = null;
     }
     if (request !== this.healthRequest) return;
-    if (this.healthBadge) drawHealthBadge2(this.healthBadge, health);
+    if (this.healthBadge) drawHealthBadge(this.healthBadge, health);
     if (!this.healthEl) return;
     if (!health) {
       this.healthEl.empty();
@@ -4951,15 +4589,15 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       });
       return;
     }
-    drawSetupHealth2(this.healthEl, health, {
+    drawSetupHealth(this.healthEl, health, {
       run: (action2) => this.runHealthAction(action2),
-      setIcon
+      setIcon: import_obsidian.setIcon
     });
   }
   /** Display: the Hours block card (heading, level, insertion point) and the Numbers card (decimals, share column, zero rows). */
   renderDisplay(body) {
     const settings = this.plugin.settings;
-    card2(SettingGroup, body, "Hours block").add(
+    card(import_obsidian.SettingGroup, body, "Hours block").add(
       (setting) => setting.setName("Heading text").setDesc("The heading above the hours block. Leave empty to omit it.").addText(
         (text) => text.setPlaceholder("Tracked hours").setValue(settings.heading).onChange(
           (value) => this.persist(() => {
@@ -4987,7 +4625,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
         )
       )
     );
-    card2(SettingGroup, body, "Numbers").add(
+    card(import_obsidian.SettingGroup, body, "Numbers").add(
       (setting) => setting.setName("Decimal places").setDesc("How many decimals hours are shown with.").addDropdown((dropdown) => {
         for (const decimals of [0, 1, 2]) {
           dropdown.addOption(String(decimals), String(decimals));
@@ -5022,8 +4660,8 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
    */
   renderNotes(body) {
     let preview = null;
-    const grid = drawNotesPage2(body, {
-      SettingGroup,
+    const grid = drawNotesPage(body, {
+      SettingGroup: import_obsidian.SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
       persist: (mutate) => this.persist(mutate),
@@ -5035,14 +4673,14 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       onSectionHover: (section) => preview && preview.light(section)
     });
     this.notesPage = grid;
-    if (periodsOn2(this.plugin.settings).length === 0) return;
-    preview = new NotePreviewView2(body, {
-      SettingGroup,
+    if (periodsOn(this.plugin.settings).length === 0) return;
+    preview = new NotePreviewView(body, {
+      SettingGroup: import_obsidian.SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
       state: this.previewState,
-      renderMarkdown: (markdown, el) => MarkdownRenderer.render(this.app, markdown, el, "", this.plugin),
-      setIcon,
+      renderMarkdown: (markdown, el) => import_obsidian.MarkdownRenderer.render(this.app, markdown, el, "", this.plugin),
+      setIcon: import_obsidian.setIcon,
       onShow: (period) => grid.showColumn(period)
     });
     preview.draw();
@@ -5050,7 +4688,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   /** The Weeks card: first day of the week, then the weekend's week strip (#49). */
   renderWeeks(body) {
     const settings = this.plugin.settings;
-    card2(SettingGroup, body, "Weeks").add(
+    card(import_obsidian.SettingGroup, body, "Weeks").add(
       (setting) => setting.setName("First day of the week").setDesc(
         "Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January."
       ).addDropdown((dropdown) => {
@@ -5064,10 +4702,10 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       })
     ).add((setting) => {
       setting.setName("Weekend").setClass("spt-weekend-setting");
-      this.weekStrip = new WeekStripView2(setting, {
+      this.weekStrip = new WeekStripView(setting, {
         read: () => this.plugin.engine.weekendStrip(),
         toggle: (day, redraw) => this.persist(() => {
-          settings.weekendDays = toggleWeekendDay2(settings.weekendDays, day);
+          settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
           redraw();
         })
       });
@@ -5075,8 +4713,8 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   }
 };
 function displayLanguage() {
-  if (typeof getLanguage === "function") {
-    const language = getLanguage();
+  if (typeof import_obsidian.getLanguage === "function") {
+    const language = (0, import_obsidian.getLanguage)();
     if (language) return language;
   }
   try {
@@ -5086,8 +4724,8 @@ function displayLanguage() {
   }
   return "en";
 }
-var WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES2[day]]);
-var ImportModal = class extends Modal {
+var WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]]);
+var ImportModal = class extends import_obsidian.Modal {
   constructor(app, plan, onImport) {
     super(app);
     this.plan = plan;
@@ -5099,10 +4737,10 @@ var ImportModal = class extends Modal {
     titleEl.setText(title);
     if (message) contentEl.createEl("p", { text: message });
     for (const change of changes) {
-      new Setting(contentEl).setName(change.label).setDesc(`${change.from} \u2192 ${change.to}`);
+      new import_obsidian.Setting(contentEl).setName(change.label).setDesc(`${change.from} \u2192 ${change.to}`);
     }
     for (const note of notes) contentEl.createEl("p", { text: note });
-    const buttons = new Setting(contentEl);
+    const buttons = new import_obsidian.Setting(contentEl);
     if (changes.length > 0) {
       buttons.addButton(
         (button) => button.setButtonText("Import").setCta().onClick(() => {
@@ -5117,7 +4755,7 @@ var ImportModal = class extends Modal {
     this.contentEl.empty();
   }
 };
-var BackfillModal = class extends Modal {
+var BackfillModal = class extends import_obsidian.Modal {
   constructor(app, plan, onConfirm) {
     super(app);
     this.plan = plan;
@@ -5129,19 +4767,19 @@ var BackfillModal = class extends Modal {
     titleEl.setText("Backfill tracked hours");
     if (this.plan.warning) contentEl.createEl("p", { text: this.plan.warning });
     const summary2 = contentEl.createEl("p", { text: this.plan.summary });
-    const refreshSummary = () => summary2.setText(selectionSummary2(this.plan, this.selectedPeriods()));
-    const selectedByDefault = new Set(defaultSelection2(this.plan));
+    const refreshSummary = () => summary2.setText(selectionSummary(this.plan, this.selectedPeriods()));
+    const selectedByDefault = new Set(defaultSelection(this.plan));
     for (const row of this.plan.rows) {
       const state = { checked: selectedByDefault.has(row.period) };
       this.rows.set(row.period, state);
-      new Setting(contentEl).setName(row.label).setDesc(this.rowText(row)).addToggle(
+      new import_obsidian.Setting(contentEl).setName(row.label).setDesc(this.rowText(row)).addToggle(
         (toggle) => toggle.setValue(state.checked).setDisabled(!row.usable).onChange((value) => {
           state.checked = value;
           refreshSummary();
         })
       );
     }
-    new Setting(contentEl).addButton(
+    new import_obsidian.Setting(contentEl).addButton(
       (button) => button.setButtonText("Backfill").setCta().onClick(() => {
         const selection = this.selectedPeriods();
         this.close();
@@ -5160,7 +4798,7 @@ var BackfillModal = class extends Modal {
   }
   rowText(row) {
     if (!row.usable) {
-      const reason = withFullStop2(row.reasonText || "not set up");
+      const reason = withFullStop(row.reasonText || "not set up");
       return `${row.label}: ${reason} Nothing will be written.`;
     }
     const notes = (count) => `${count} note${count === 1 ? "" : "s"}`;
@@ -5172,4 +4810,3 @@ var BackfillModal = class extends Modal {
     this.contentEl.empty();
   }
 };
-module.exports.SuperProductiveTimeSettingTab = SuperProductiveTimeSettingTab;
