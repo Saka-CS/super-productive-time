@@ -7,17 +7,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 
 const { createEngine, createDefaultSettings } = require('../src/engine.ts');
 const { drawSettingsFrame } = require('../src/settings-frame-view.ts');
 const { drawNotesPage } = require('../src/notes-page-view.ts');
 const { El, SettingGroup, setIcon, createObsidian, requirePlugin } = require('./acceptance/obsidian-stub.js');
-const { createEnv } = require('./helpers.js');
+const { createEnv, builtPluginCopy } = require('./helpers.js');
 
 // The settings tab comes from the built plugin: Node cannot hand the stub to the
 // source's `obsidian` import. A stale build fails in plugin-package.test.js.
-const PLUGIN_DIR = path.join(__dirname, '..', 'super-productive-time');
+const PLUGIN_DIR = builtPluginCopy();
 
 /** The frame on the Notes page, with an element of class `cls` in its body. */
 function frameWith(cls) {

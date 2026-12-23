@@ -3,10 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "description": "Test harness for the Super Productive Time Obsidian plugin",
+  "type": "module",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-    "test": "tsc -noEmit -skipLibCheck && node --test test/",
+    "test": "tsc -noEmit -skipLibCheck && node --test \"test/*.test.js\"",
     "acceptance": "node test/acceptance/run.js"
   },
   "devDependencies": {

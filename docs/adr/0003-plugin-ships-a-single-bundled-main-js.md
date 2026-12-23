@@ -75,6 +75,10 @@ The packaging test:
   build, and no source files are copied into a vault. The tests import the modules directly,
   so seams stay individually testable. Only the adapter, which loads `obsidian`, is tested
   through the built `main.js`.
+- `package.json` sets `"type": "module"`, as the sample plugin does, so inside the repository
+  Node would read the CommonJS `main.js` as an ES module. The tests load it from a temporary
+  copy of the distribution folder; Obsidian is not affected. The tests themselves are
+  CommonJS, which `test/package.json` declares.
 - Contributors must run `npm run build` after changing `src/`; `npm test` fails
   otherwise. It also fails on the output of `npm run dev`, which carries a source map.
 - esbuild follows the adapter's imports, so a new module is bundled as soon as something

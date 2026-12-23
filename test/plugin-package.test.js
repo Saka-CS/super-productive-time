@@ -9,14 +9,16 @@ const { spawnSync } = require('node:child_process');
 const Module = require('node:module');
 const esbuild = require('esbuild');
 
+const { builtPluginCopy } = require('./helpers.js');
+
 const REPO = path.join(__dirname, '..');
 const PLUGIN_DIR = path.join(REPO, 'super-productive-time');
 const SOURCE_DIR = path.join(REPO, 'src');
 const BUNDLE = path.join(PLUGIN_DIR, 'main.js');
 
 const FILESYSTEM_MODULES = ['fs', 'path', 'os', 'child_process'];
-const SOURCE_MODULES = fs.readdirSync(SOURCE_DIR).filter((name) => /\.[jt]s$/.test(name)).sort();
-const ENGINE_MODULES = SOURCE_MODULES.filter((name) => !/^main\.[jt]s$/.test(name));
+const SOURCE_MODULES = fs.readdirSync(SOURCE_DIR).filter((name) => /\.ts$/.test(name)).sort();
+const ENGINE_MODULES = SOURCE_MODULES.filter((name) => name !== 'main.ts');
 
 function read(name) {
   return fs.readFileSync(path.join(SOURCE_DIR, name), 'utf8');
@@ -286,7 +288,7 @@ test('main.js is a self-contained bundle of src/, with no relative requires', ()
 
 test('the committed main.js loads under Obsidian\'s require rules', () => {
   const stub = createObsidianStub();
-  const { default: PluginClass } = loadAsObsidian(BUNDLE, stub);
+  const { default: PluginClass } = loadAsObsidian(path.join(builtPluginCopy(), 'main.js'), stub);
 
   assert.equal(typeof PluginClass, 'function');
   assert.ok(

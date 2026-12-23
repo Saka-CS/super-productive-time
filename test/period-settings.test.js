@@ -121,7 +121,7 @@ test('no source file reaches another plugin\'s live object', () => {
   const path = require('node:path');
   const dir = path.join(__dirname, '..', 'src');
   const offenders = [];
-  for (const name of fs.readdirSync(dir).filter((file) => /\.[jt]s$/.test(file))) {
+  for (const name of fs.readdirSync(dir).filter((file) => /\.ts$/.test(file))) {
     fs.readFileSync(path.join(dir, name), 'utf8')
       .split('\n')
       .forEach((line, index) => {
