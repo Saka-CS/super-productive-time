@@ -1,5 +1,3 @@
-'use strict';
-
 // The calendar configuration: every period's switch, folder and filename
 // format, the weekend days, and the operation's private dates (week start and
 // language).
@@ -10,30 +8,60 @@
 // object down; nothing caches it across operations, so a change in the
 // settings tab takes effect on the next one.
 
-const { isPlainObject } = require('./backups.js');
-const { PERIODS } = require('./settings.js');
-const { normalizeWeekStart, normalizeWeekendDays } = require('./weekdays.js');
+import type moment from 'moment';
+import { isPlainObject } from './backups.ts';
+import type { EngineEnv, MomentLibrary } from './env.ts';
+import { PERIODS } from './settings.ts';
+import type { Period } from './settings.ts';
+import { normalizeWeekStart, normalizeWeekendDays } from './weekdays.ts';
+
+/** One period's switch, folder and filename format. */
+export interface PeriodConfiguration {
+  enabled: boolean;
+  folder: string;
+  format: string;
+}
+
+/** The operation's dates, both in the plugin's private locale. */
+export interface PrivateDates {
+  /**
+   * moment in the plugin's private locale: every period key, span and week
+   * goes through it, never through the shared locale
+   */
+  moment: (input?: moment.MomentInput, format?: string, strict?: boolean) => moment.Moment;
+  /** the clock in the private locale */
+  now: () => moment.Moment;
+}
+
+export interface CalendarConfiguration extends PrivateDates {
+  /** one entry per period kind */
+  periods: Record<Period, PeriodConfiguration>;
+  /** 0 = Sunday … 6 = Saturday */
+  weekendDays: number[];
+  /** the first day of the week, 0 = Sunday … 6 = Saturday */
+  weekStart: number;
+}
 
 /**
  * Obsidian display languages whose moment locale has another name. Everything
  * else is tried as given, then by its base language, then falls back to `en`.
  */
-const LANGUAGE_ALIASES = { zh: 'zh-cn', no: 'nb' };
+const LANGUAGE_ALIASES: Record<string, string> = { zh: 'zh-cn', no: 'nb' };
 
 /**
  * Whether `name` is a moment locale this moment knows. Asked of a throwaway
  * moment instance, which loads a bundled locale on demand and otherwise keeps
  * another locale; the shared locale is not changed.
  */
-function hasLocale(moment, name) {
+function hasLocale(moment: MomentLibrary, name: string): boolean {
   return moment().locale(name).locale() === name;
 }
 
 /** The moment locale that carries `language`'s digits and names. */
-function baseLocaleOf(moment, language) {
+function baseLocaleOf(moment: MomentLibrary, language: string): string {
   const normalized = String(language || '').toLowerCase().replace(/_/g, '-');
   const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
-  const base = normalized.split('-')[0];
+  const base = normalized.split('-')[0]!;
   if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
   return candidates.find((name) => name && hasLocale(moment, name)) || 'en';
 }
@@ -49,7 +77,7 @@ function baseLocaleOf(moment, language) {
  * once, within this one synchronous call. When the locale already exists the
  * shared locale is not touched at all.
  */
-function privateLocale(moment, language, weekStart) {
+function privateLocale(moment: MomentLibrary, language: string, weekStart: number): string {
   const base = baseLocaleOf(moment, language);
   const name = `x-spt-${base}-${weekStart}`;
   if (!moment.locales().includes(name)) {
@@ -66,17 +94,17 @@ function privateLocale(moment, language, weekStart) {
  * but always parse and format with the plugin's week convention and language,
  * whatever the shared locale is.
  */
-function privateDates(env, weekStart) {
+function privateDates(env: EngineEnv, weekStart: number): PrivateDates {
   const lib = env.moment;
   const language = typeof env.language === 'function' ? env.language() : 'en';
   const locale = privateLocale(lib, language, weekStart);
-  const dates = (input, format, strict) =>
+  const dates: PrivateDates['moment'] = (input, format, strict) =>
     format === undefined ? lib(input).locale(locale) : lib(input, format, locale, strict);
   return { moment: dates, now: () => env.now().clone().locale(locale) };
 }
 
 /** One period's switch, folder and format; anything malformed reads as unset. */
-function periodOf(raw) {
+function periodOf(raw: unknown): PeriodConfiguration {
   const value = isPlainObject(raw) ? raw : {};
   return {
     enabled: value.enabled === true,
@@ -86,34 +114,17 @@ function periodOf(raw) {
 }
 
 /**
- * @typedef {Object} CalendarConfiguration
- * @property {Record<string, {enabled: boolean, folder: string, format: string}>} periods
- *   one entry per period kind
- * @property {number[]} weekendDays  0 = Sunday … 6 = Saturday
- * @property {number} weekStart  the first day of the week, 0 = Sunday … 6 = Saturday
- * @property {(input?: any, format?: string, strict?: boolean) => moment.Moment} moment
- *   moment in the plugin's private locale: every period key, span and week
- *   goes through it, never through the shared locale
- * @property {() => moment.Moment} now  the clock in the private locale
- */
-
-/**
  * Builds the calendar configuration for one operation from the plugin's
- * settings.
- *
- * @returns {CalendarConfiguration}
+ * settings. The settings are checked here as if untyped, because a saved
+ * value reaches them unchecked.
  */
-function readCalendarConfiguration(env) {
-  const raw = env.settings();
+export function readCalendarConfiguration(env: EngineEnv): CalendarConfiguration {
+  const raw: unknown = env.settings();
   const settings = isPlainObject(raw) ? raw : {};
   const stored = isPlainObject(settings.periods) ? settings.periods : {};
-  const periods = {};
+  const periods = {} as Record<Period, PeriodConfiguration>;
   for (const name of PERIODS) periods[name] = periodOf(stored[name]);
   const weekStart = normalizeWeekStart(settings.weekStart);
   const weekendDays = normalizeWeekendDays(settings.weekendDays);
   return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
 }
-
-module.exports = {
-  readCalendarConfiguration,
-};

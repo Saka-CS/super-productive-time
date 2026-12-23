@@ -2,7 +2,7 @@
 
 // Period recognition.
 //
-// Every function here receives the calendar configuration (calendar.js) the
+// Every function here receives the calendar configuration (calendar.ts) the
 // current operation built; nothing reads the settings directly or caches them.
 // Keys are parsed and formatted with the configuration's private moment, so
 // the week start and digits never come from the shared moment locale.
@@ -12,10 +12,10 @@
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
 
-const { PERIODS } = require('./settings.js');
-const { causeHint, describeReason } = require('./diagnosis.js');
-const { formatDayKey } = require('./backups.js');
-const { readCalendarConfiguration } = require('./calendar.js');
+const { PERIODS } = require('./settings.ts');
+const { causeHint, describeReason } = require('./diagnosis.ts');
+const { formatDayKey } = require('./backups.ts');
+const { readCalendarConfiguration } = require('./calendar.ts');
 
 const UNIT_BY_PERIOD = {
   daily: 'day',

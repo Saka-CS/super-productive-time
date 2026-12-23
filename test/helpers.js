@@ -117,7 +117,7 @@ function createEnv(options = {}) {
     importSources = {},
   } = options;
 
-  const baseSettings = settings || require('../src/settings.js').createDefaultSettings();
+  const baseSettings = settings || require('../src/settings.ts').createDefaultSettings();
   const store = new Map(Object.entries(files));
   const writes = [];
   const processes = [];

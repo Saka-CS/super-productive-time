@@ -44,7 +44,7 @@ const {
   snapshotBuildFailureText,
   withFullStop,
   noRenderableActivityToBackfillText,
-} = require('./diagnosis.js');
+} = require('./diagnosis.ts');
 const { desktopOnly } = require('./platform.ts');
 const { WeekStripView } = require('./week-strip-view.js');
 const { drawSetupHealth, drawHealthBadge } = require('./setup-health-view.js');

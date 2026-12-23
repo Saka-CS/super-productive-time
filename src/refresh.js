@@ -13,7 +13,7 @@ const {
   periodNotePath,
   basenameOf,
 } = require('./periods.js');
-const { readCalendarConfiguration } = require('./calendar.js');
+const { readCalendarConfiguration } = require('./calendar.ts');
 const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.js');
 const { decorateNote, NOTICE_PREFIX } = require('./decorate.js');
 const {
@@ -21,7 +21,7 @@ const {
   withConsequence,
   noRenderableActivitySkippedClause,
   logFailure,
-} = require('./diagnosis.js');
+} = require('./diagnosis.ts');
 
 function plural(count, singular, many) {
   return count === 1 ? singular : many;

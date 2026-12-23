@@ -1,5 +1,3 @@
-'use strict';
-
 // The shared diagnosis catalog.
 //
 // Every user-facing diagnostic sentence is built here so one cause cannot drift
@@ -17,19 +15,46 @@
 // module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period is named by in a sentence. */
-const { PERIOD_SHORT_LABELS: PERIOD_LABELS } = require('./settings.js');
+import { PERIOD_SHORT_LABELS as PERIOD_LABELS } from './settings.ts';
+import type { Period } from './settings.ts';
+
+/** A cause and what a person can do about it; null when the cause says it all. */
+export interface CauseHint {
+  cause: string;
+  hint: string | null;
+}
+
+/** A cause that always comes with a hint. */
+export interface CauseWithHint extends CauseHint {
+  hint: string;
+}
+
+/** The part of a detection or backups result that names what went wrong. */
+export interface BackupFailure {
+  reason?: string | null;
+  reasonText?: string | null;
+}
+
+/** The part of a note's recognition that explains a refusal. */
+export interface RecognitionRefusal {
+  reason: string | null;
+  diagnostics?: {
+    period?: Period;
+    reason?: string | null;
+    format?: string | null;
+  } | null;
+}
 
 /** The closing sentence for an unexpected failure that can be repeated. */
-const TRY_AGAIN = 'Try again.';
+export const TRY_AGAIN = 'Try again.';
 
 /**
  * Keeps the error behind a failure message, which the message itself never
  * shows, in the developer console.
  *
- * @param {string} doing what was being done, e.g. "running the backfill"
- * @param {unknown} error
+ * @param doing what was being done, e.g. "running the backfill"
  */
-function logFailure(doing, error) {
+export function logFailure(doing: string, error: unknown): void {
   console.error(`Super Productive Time: ${doing}`, error);
 }
 
@@ -49,10 +74,8 @@ const CHOOSE_BACKUP_FOLDER =
  * no-backups-found row is deliberately short because both surfaces wrap it in
  * their own sentence ("no Super Productivity backups were found (...)" and
  * "Backups: not found (...)").
- *
- * @type {Record<string, string>}
  */
-const DISCOVERY_REASON_TEXT = {
+const DISCOVERY_REASON_TEXT: Record<string, string> = {
   'no-filesystem': 'filesystem access is unavailable on this device',
   'no-candidates': 'no Super Productivity backup location applies to this system',
   'no-backups-found': 'in the known locations',
@@ -64,7 +87,7 @@ const DISCOVERY_REASON_TEXT = {
 const DISCOVERY_REASON_FALLBACK = 'the backup locations could not be checked';
 
 /** The per-candidate failure prose shown in the engine's discovery result. */
-const CANDIDATE_REASON_TEXT = {
+const CANDIDATE_REASON_TEXT: Record<string, string> = {
   'not-found': 'the directory does not exist',
   unreadable: 'the directory could not be read',
   'no-backups': 'the directory holds no JSON backup files',
@@ -74,7 +97,7 @@ const CANDIDATE_REASON_TEXT = {
 const CANDIDATE_REASON_FALLBACK = 'the directory could not be used';
 
 /** Why a manually configured backups directory cannot be used. */
-const BACKUPS_STATUS_REASON_TEXT = {
+const BACKUPS_STATUS_REASON_TEXT: Record<string, string> = {
   unreadable: 'the configured backups directory could not be read',
   'no-backups': 'the configured backups directory holds no JSON backup files',
   'no-readable-backup': 'none of its JSON files is a readable Super Productivity backup',
@@ -89,7 +112,7 @@ const BACKUP_CAUSE_TEXTS = new Set([
   ...Object.values(BACKUPS_STATUS_REASON_TEXT),
 ]);
 
-const BACKUP_REASON_FALLBACKS = {
+const BACKUP_REASON_FALLBACKS: Record<string, string> = {
   'backups-unreadable': 'the backups directory could not be read',
   'no-readable-backup': 'no readable Super Productivity backup was found',
 };
@@ -97,10 +120,8 @@ const BACKUP_REASON_FALLBACKS = {
 /**
  * Load-time snapshot rebuild failures a person can act on. "No backups" is a
  * normal state and is deliberately absent, so it stays quiet on every start.
- *
- * @type {Record<string, {cause: string, hint: string}>}
  */
-const SNAPSHOT_BUILD_FAILURES = {
+const SNAPSHOT_BUILD_FAILURES: Record<string, CauseWithHint> = {
   'backups-unreadable': {
     cause: 'the backups directory could not be read',
     hint: CHOOSE_BACKUP_FOLDER,
@@ -129,38 +150,33 @@ const DETECTION_CAUSE_TEXTS = new Set(Object.values(DISCOVERY_REASON_TEXT));
 /**
  * The prose a discovery failure carries. Unknown reasons fall back to a
  * generic sentence rather than the stable code.
- *
- * @param {string|null} reason
- * @param {{unreadable?: boolean}} [detail]
- * @returns {string}
  */
-function discoveryReasonText(reason, { unreadable = false } = {}) {
+export function discoveryReasonText(
+  reason: string | null | undefined,
+  { unreadable = false }: { unreadable?: boolean } = {},
+): string {
   if (reason === 'no-backups-found' && unreadable) {
-    return DISCOVERY_REASON_TEXT['no-backups-found-partial'];
+    return DISCOVERY_REASON_TEXT['no-backups-found-partial']!;
   }
-  return DISCOVERY_REASON_TEXT[reason] || DISCOVERY_REASON_FALLBACK;
+  return (reason && DISCOVERY_REASON_TEXT[reason]) || DISCOVERY_REASON_FALLBACK;
 }
 
 /** The prose for one failed discovery candidate. */
-function candidateReasonText(reason) {
+export function candidateReasonText(reason: string): string {
   return CANDIDATE_REASON_TEXT[reason] || CANDIDATE_REASON_FALLBACK;
 }
 
 /** The prose for a manually configured backups directory that cannot be used. */
-function backupsStatusReasonText(detail) {
-  return BACKUPS_STATUS_REASON_TEXT[detail] || BACKUPS_STATUS_FALLBACK;
+export function backupsStatusReasonText(detail: string | null): string {
+  return (detail && BACKUPS_STATUS_REASON_TEXT[detail]) || BACKUPS_STATUS_FALLBACK;
 }
 
 /**
  * A backup cause that is safe to show. Only catalog prose is accepted from a
  * result; anything else is replaced by catalog prose for the reason, and then
  * by the caller's generic fallback. A raw reason code can never pass through.
- *
- * @param {{reason?: string|null, reasonText?: string|null}|null} result
- * @param {string} fallback
- * @returns {string}
  */
-function safeBackupCause(result, fallback) {
+export function safeBackupCause<F extends string | null>(result: BackupFailure | null, fallback: F): string | F {
   const text = result && result.reasonText;
   if (typeof text === 'string' && BACKUP_CAUSE_TEXTS.has(text)) return text;
 
@@ -171,7 +187,7 @@ function safeBackupCause(result, fallback) {
 }
 
 /** A detection cause that is safe to show; raw codes are never accepted. */
-function safeDetectionCause(result) {
+function safeDetectionCause(result: BackupFailure | null): string {
   const text = result && result.reasonText;
   if (typeof text === 'string' && DETECTION_CAUSE_TEXTS.has(text)) return text;
   return discoveryReasonText(result && result.reason);
@@ -180,23 +196,17 @@ function safeDetectionCause(result) {
 /**
  * The Detect failure Notice. The detection cause is kept when the catalog
  * knows it; a missing or unknown cause falls back to understandable text.
- *
- * @param {{reason?: string|null, reasonText?: string|null}|null} result
- * @returns {string}
  */
-function detectionFailureText(result) {
+export function detectionFailureText(result: BackupFailure | null): string {
   return `no Super Productivity backups were found (${safeDetectionCause(result)}). ${DETECTION_FAILURE_HINT}`;
 }
 
 /**
  * The load-time snapshot Notice for a surfaced rebuild failure, or null for a
  * normal or unrecognised state (which must stay silent rather than show a code).
- *
- * @param {string} reason
- * @returns {string|null}
  */
-function snapshotBuildFailureText(reason) {
-  const parts = SNAPSHOT_BUILD_FAILURES[reason];
+export function snapshotBuildFailureText(reason: string | null): string | null {
+  const parts = reason && SNAPSHOT_BUILD_FAILURES[reason];
   return parts ? causeHint(parts) : null;
 }
 
@@ -208,10 +218,8 @@ const IN_SETTINGS = 'in Super Productive Time settings';
  * chosen by the caller (for example `Daily` or `Weekly`). The fix is said
  * without where it is made; `describeReason` adds that for every surface but
  * the settings tab itself.
- *
- * @type {Record<string, (context: {label: string}) => {cause: string, fix: string}>}
  */
-const REASONS = {
+const REASONS: Record<string, (context: { label: string }) => { cause: string; fix: string }> = {
   'disabled-in-settings': ({ label }) => ({
     cause: `${label} is switched off`,
     fix: `Turn ${label} on`,
@@ -231,7 +239,7 @@ const REASONS = {
 };
 
 /** The unknown row: a reason with no prose never leaks its raw code. */
-function unknownReason({ label }) {
+function unknownReason({ label }: { label: string }): { cause: string; fix: string } {
   return {
     cause: `${label} is not configured as expected`,
     fix: 'Check the period',
@@ -243,17 +251,16 @@ function unknownReason({ label }) {
  * `cause` runs on inside a sentence and `causeSentence` stands alone; `hint`
  * says where the fix is made and `hintHere` is the same fix said on the
  * settings tab, where that goes without saying.
- *
- * @param {string|null} reason
- * @param {{period?: string, label?: string}} [context]
- * @returns {{cause: string, causeSentence: string, hint: string, hintHere: string}}
  */
-function describeReason(reason, context = {}) {
+export function describeReason(
+  reason: string | null,
+  context: { period?: Period; label?: string } = {},
+): CauseWithHint & { causeSentence: string; hintHere: string } {
   const label =
     context.label ||
-    PERIOD_LABELS[context.period] ||
+    (context.period && PERIOD_LABELS[context.period]) ||
     'the period';
-  const build = REASONS[reason] || unknownReason;
+  const build = (reason && REASONS[reason]) || unknownReason;
   const { cause, fix } = build({ label });
   return {
     cause,
@@ -264,18 +271,18 @@ function describeReason(reason, context = {}) {
 }
 
 /** The generic cause and hint for a note whose period kind cannot be inferred. */
-function noPeriodsReady() {
+export function noPeriodsReady(): CauseWithHint {
   return { cause: NO_PERIODS_READY, hint: CONFIGURE_PERIODS };
 }
 
 /** `text` gains a final full stop unless it already ends a sentence. */
-function withFullStop(text) {
+export function withFullStop(text: string): string {
   const value = String(text);
   return /[.!?]$/.test(value) ? value : `${value}.`;
 }
 
 /** `hint` loses its final full stop so it can be joined to a consequence. */
-function withoutFullStop(text) {
+function withoutFullStop(text: string): string {
   return String(text).replace(/\.$/, '');
 }
 
@@ -284,7 +291,7 @@ function withoutFullStop(text) {
  * no hint (the cause already says everything a person can act on) is just
  * the cause as a sentence.
  */
-function causeHint(parts) {
+export function causeHint(parts: CauseHint): string {
   if (!parts.hint) return withFullStop(parts.cause);
   return `${parts.cause}. ${withFullStop(parts.hint)}`;
 }
@@ -293,10 +300,9 @@ function causeHint(parts) {
  * Joins a cause and hint to a surface-specific consequence, matching the
  * message contract: cause, then fix, then what happened to the vault.
  *
- * @param {{cause: string, hint: string}} parts
- * @param {string} consequence without a final full stop
+ * @param consequence without a final full stop
  */
-function withConsequence(parts, consequence) {
+export function withConsequence(parts: CauseWithHint, consequence: string): string {
   return `${parts.cause}. ${withoutFullStop(parts.hint)}; ${consequence}.`;
 }
 
@@ -327,7 +333,7 @@ const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
  * or tasks-done section with a positive count. The cause names the consequence
  * itself and carries no hint, matching the spec's single-sentence warning.
  */
-const NO_RENDERABLE_ACTIVITY = (key, action) => ({
+const NO_RENDERABLE_ACTIVITY = (key: string, action: 'create' | 'refresh'): CauseHint => ({
   cause: `${key} has no tracked hours or enabled details; ${
     action === 'create' ? 'nothing was added' : 'left the note unchanged'
   }`,
@@ -339,7 +345,7 @@ const NO_RENDERABLE_ACTIVITY = (key, action) => ({
  * a clause inside the summary sentence, so it has no hint of its own; the
  * summary's failure guidance is reserved for real failures.
  */
-const NO_RENDERABLE_ACTIVITY_SKIPPED = (count) => ({
+const NO_RENDERABLE_ACTIVITY_SKIPPED = (count: number): CauseHint => ({
   cause: `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`,
   hint: null,
 });
@@ -360,57 +366,53 @@ const NO_BACKFILL_SNAPSHOT = {
  * The backfill modal's warning. Backfill creates and changes notes in bulk, so
  * the person is told to back up their vault before confirming.
  */
-const BACKFILL_WARNING =
+export const BACKFILL_WARNING =
   'Backfill creates and changes periodic notes in bulk. Back up your vault before you run it.';
 
 /** Appended to a backfill result that kept some notes unwritten. */
-const BACKFILL_FAILED_RETRY = ' Run the backfill again to retry failed notes.';
+export const BACKFILL_FAILED_RETRY = ' Run the backfill again to retry failed notes.';
 
-function noReadableBackupText() {
+export function noReadableBackupText(): string {
   return causeHint(NO_READABLE_BACKUP);
 }
 
-function noSnapshotDesktopText() {
+export function noSnapshotDesktopText(): string {
   return causeHint(NO_SNAPSHOT_DESKTOP);
 }
 
-function noRenderableActivityToBackfillText() {
+export function noRenderableActivityToBackfillText(): string {
   return causeHint(NO_RENDERABLE_ACTIVITY_TO_BACKFILL);
 }
 
 /**
  * The single-note warning for a period without renderable activity.
  *
- * @param {string} key the period key, e.g. "2026-W51"
- * @param {'create'|'refresh'} action
+ * @param key the period key, e.g. "2026-W51"
  */
-function noRenderableActivityText(key, action) {
+export function noRenderableActivityText(key: string, action: 'create' | 'refresh'): string {
   return causeHint(NO_RENDERABLE_ACTIVITY(key, action));
 }
 
 /** The bulk-refresh clause counting notes skipped without renderable activity. */
-function noRenderableActivitySkippedClause(count) {
+export function noRenderableActivitySkippedClause(count: number): string {
   return NO_RENDERABLE_ACTIVITY_SKIPPED(count).cause;
 }
 
-function nothingSelectedText() {
+export function nothingSelectedText(): string {
   return causeHint(NOTHING_SELECTED);
 }
 
-function noBackfillSnapshotText() {
+export function noBackfillSnapshotText(): string {
   return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 
 /**
  * The sentence a person sees when a single note is not recognised. The caller
  * adds the `Super Productive Time: ` prefix.
- *
- * @param {{reason: string|null, diagnostics?: object|null}} recognition
- * @returns {string}
  */
-function recognitionText(recognition) {
+export function recognitionText(recognition: RecognitionRefusal): string {
   const diagnostics = recognition.diagnostics || {};
-  const label = PERIOD_LABELS[diagnostics.period];
+  const label = diagnostics.period && PERIOD_LABELS[diagnostics.period];
   const written = 'nothing was written';
 
   switch (recognition.reason) {
@@ -467,29 +469,3 @@ function recognitionText(recognition) {
       )}`;
   }
 }
-
-module.exports = {
-  TRY_AGAIN,
-  logFailure,
-  discoveryReasonText,
-  candidateReasonText,
-  backupsStatusReasonText,
-  safeBackupCause,
-  detectionFailureText,
-  snapshotBuildFailureText,
-  describeReason,
-  noPeriodsReady,
-  withConsequence,
-  causeHint,
-  withFullStop,
-  recognitionText,
-  noReadableBackupText,
-  noSnapshotDesktopText,
-  noRenderableActivityToBackfillText,
-  noRenderableActivityText,
-  noRenderableActivitySkippedClause,
-  nothingSelectedText,
-  noBackfillSnapshotText,
-  BACKFILL_WARNING,
-  BACKFILL_FAILED_RETRY,
-};

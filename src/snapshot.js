@@ -15,9 +15,9 @@ const {
   aggregateActivity,
   formatSnapshotTimestamp,
   readNewestReadable,
-} = require('./backups.js');
+} = require('./backups.ts');
 const { discoveryOf, directoryCapability, backupsStatus } = require('./discover.js');
-const { logFailure } = require('./diagnosis.js');
+const { logFailure } = require('./diagnosis.ts');
 
 function serialize(snapshot) {
   return `${JSON.stringify(snapshot, null, 2)}\n`;

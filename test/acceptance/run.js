@@ -24,7 +24,7 @@ const paths = require('./paths.js');
 const fixture = require('./fixture.js');
 const expected = require('./expected.js');
 const { createObsidian, requirePlugin, El } = require('./obsidian-stub.js');
-const { createDefaultSettings } = require('../../src/settings.js');
+const { createDefaultSettings } = require('../../src/settings.ts');
 
 const REPO = path.join(__dirname, '..', '..');
 const PLUGIN_SOURCE = path.join(REPO, 'super-productive-time');

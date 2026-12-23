@@ -17,8 +17,8 @@
 const periods = require('./periods.js');
 const snapshotModule = require('./snapshot.js');
 const discoverModule = require('./discover.js');
-const { PERIOD_LABELS } = require('./settings.js');
-const { describeReason, safeBackupCause } = require('./diagnosis.js');
+const { PERIOD_LABELS } = require('./settings.ts');
+const { describeReason, safeBackupCause } = require('./diagnosis.ts');
 
 const RANK = { ok: 0, warn: 1, error: 2 };
 

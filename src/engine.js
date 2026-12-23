@@ -264,10 +264,10 @@
  */
 
 const periods = require('./periods.js');
-const settingsModule = require('./settings.js');
+const settingsModule = require('./settings.ts');
 const snapshotModule = require('./snapshot.js');
 const renderModule = require('./render.js');
-const sectionsModule = require('./sections.js');
+const sectionsModule = require('./sections.ts');
 const discoverModule = require('./discover.js');
 const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
@@ -276,7 +276,7 @@ const weekendModule = require('./weekend.js');
 const { setupHealth } = require('./setup-health.js');
 const previewModule = require('./preview.js');
 const importModule = require('./import.js');
-const { DAY_NAMES } = require('./weekdays.js');
+const { DAY_NAMES } = require('./weekdays.ts');
 
 function createEngine(env) {
   return {

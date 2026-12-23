@@ -149,7 +149,7 @@ test('numbers use the configured decimals', async () => {
     now: NOW,
     calendar: weeklyOnlyConfig(),
     settings: {
-      ...require('../src/settings.js').createDefaultSettings(),
+      ...require('../src/settings.ts').createDefaultSettings(),
       decimals: 1,
     },
     snapshot: JSON.stringify(snapshot()),

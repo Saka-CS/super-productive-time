@@ -7,7 +7,7 @@
 // business. Nothing is read outside these operations, and nothing is written
 // to a source.
 
-const { PERIODS, PERIOD_SHORT_LABELS, DEFAULT_FORMATS } = require('./settings.js');
+const { PERIODS, PERIOD_SHORT_LABELS, DEFAULT_FORMATS } = require('./settings.ts');
 const { normalizeFolder } = require('./periods.js');
 const { weekendInWords, weekOrder } = require('./weekend.js');
 const {
@@ -15,7 +15,7 @@ const {
   isWeekday,
   normalizeWeekStart,
   normalizeWeekendDays,
-} = require('./weekdays.js');
+} = require('./weekdays.ts');
 
 /**
  * A saved folder or format: '' when there is none, undefined when it is not

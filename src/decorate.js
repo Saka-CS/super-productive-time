@@ -6,7 +6,7 @@
 // function throws; the adapter can call any of these from a vault event.
 
 const { recognizeNote } = require('./periods.js');
-const { readCalendarConfiguration } = require('./calendar.js');
+const { readCalendarConfiguration } = require('./calendar.ts');
 const {
   TRY_AGAIN,
   logFailure,
@@ -14,7 +14,7 @@ const {
   noReadableBackupText,
   noSnapshotDesktopText,
   noRenderableActivityText,
-} = require('./diagnosis.js');
+} = require('./diagnosis.ts');
 const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
 const { renderBlock, hasRenderableActivity } = require('./render.js');
 const hoursBlock = require('./hours-block.js');
