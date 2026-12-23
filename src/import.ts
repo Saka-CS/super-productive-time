@@ -14,7 +14,6 @@ import { weekendInWords, weekOrder } from './weekend.ts';
 import {
   DAY_NAMES,
   isWeekday,
-  normalizeWeekStart,
   normalizeWeekendDays,
 } from './weekdays.ts';
 
@@ -242,14 +241,13 @@ function changesOf(values: ImportValues, settings: PluginSettings): ImportChange
       add(`${name} filename format`, current.format || 'no format', next.format);
     }
   }
-  const weekStart = normalizeWeekStart(settings.weekStart);
+  const weekStart = settings.weekStart;
   const newWeekStart = values.weekStart ?? weekStart;
   add('First day of the week', DAY_NAMES[weekStart]!, DAY_NAMES[newWeekStart]!);
   if (values.weekendDays) {
     // Both sides in the order of the week as it will be, so only the days differ.
     const order = weekOrder(newWeekStart);
-    const current = normalizeWeekendDays(settings.weekendDays);
-    add('Weekend', weekendInWords(order, current), weekendInWords(order, values.weekendDays));
+    add('Weekend', weekendInWords(order, settings.weekendDays), weekendInWords(order, values.weekendDays));
   }
   return changes;
 }

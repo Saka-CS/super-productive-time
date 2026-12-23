@@ -419,7 +419,7 @@ export async function executeBackfill(
 
     const snapshot = read.snapshot;
     const settings = env.settings();
-    const insertion = settings.insertion || 'after-frontmatter';
+    const insertion = settings.insertion;
     const now = calendar.now();
 
     for (const row of plan.rows) {

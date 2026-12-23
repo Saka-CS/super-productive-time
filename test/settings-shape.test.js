@@ -457,6 +457,14 @@ test('a damaged period switch is off, and a damaged folder or format is empty', 
   }
 });
 
+test('a period that is damaged as a whole has its defaults', () => {
+  const defaults = createDefaultSettings();
+  for (const value of ['yes', 5, null, []]) {
+    assert.deepEqual(mergeSettings({ periods: { daily: value } }), defaults, JSON.stringify(value));
+    assert.deepEqual(mergeSettings({ periods: value }), defaults, JSON.stringify(value));
+  }
+});
+
 test('a missing period value keeps its default', () => {
   const { daily } = mergeSettings({ periods: { daily: { folder: 'Daily' } } }).periods;
   assert.deepEqual([daily.enabled, daily.folder, daily.format], [true, 'Daily', 'YYYY-MM-DD']);

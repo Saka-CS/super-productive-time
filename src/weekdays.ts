@@ -1,6 +1,6 @@
 // Weekdays as the plugin stores them: JS/moment weekday numbers, 0 = Sunday …
-// 6 = Saturday. The week start and the weekend are both read through the two
-// normalisers here, so every reader agrees on what a malformed value means.
+// 6 = Saturday. Saved values, this plugin's on load and an import source's
+// weekend, go through the normalisers here.
 
 /** English weekday names, indexed by weekday number. */
 export const DAY_NAMES = Object.freeze([

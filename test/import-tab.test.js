@@ -129,7 +129,7 @@ test('a period saved with a damaged switch shows no folder or format box', async
 
 test('a damaged section switch is ticked in the grid when the hours block shows it', async () => {
   const sections = { total: 'yes', trackedDays: 'yes' };
-  const { tab } = await notesTab({}, mergeSettings({ periods: { weekly: { sections } } }));
+  const { tab, engine } = await notesTab({}, mergeSettings({ periods: { weekly: { sections } } }));
 
   const ticked = (section) =>
     tab.containerEl.findAll(
@@ -137,4 +137,8 @@ test('a damaged section switch is ticked in the grid when the hours block shows 
     )[0].checked;
   assert.equal(ticked('total'), true);
   assert.equal(ticked('trackedDays'), false);
+
+  const block = (await engine.notePreview('weekly', 'example')).markdown;
+  assert.match(block, /\*\*Total:/);
+  assert.doesNotMatch(block, /Tracked days:/);
 });

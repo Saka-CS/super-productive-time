@@ -12,7 +12,6 @@ import type moment from 'moment';
 import type { EngineEnv, MomentLibrary } from './env.ts';
 import { PERIODS } from './settings.ts';
 import type { Period } from './settings.ts';
-import { normalizeWeekStart, normalizeWeekendDays } from './weekdays.ts';
 
 /** One period's switch, folder and filename format. */
 interface PeriodConfiguration {
@@ -113,7 +112,6 @@ export function readCalendarConfiguration(env: EngineEnv): CalendarConfiguration
     const { enabled, folder, format } = settings.periods[name];
     periods[name] = { enabled, folder, format };
   }
-  const weekStart = normalizeWeekStart(settings.weekStart);
-  const weekendDays = normalizeWeekendDays(settings.weekendDays);
-  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
+  const { weekStart } = settings;
+  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
 }

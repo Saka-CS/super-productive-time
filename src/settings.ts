@@ -171,7 +171,8 @@ function mergeSections(defaults: PeriodSettings['sections'], stored: unknown): P
   const saved: Record<string, unknown> = { ...defaults, ...Object(stored) };
   const sections = sectionDefaults();
   for (const key of SECTION_KEYS) sections[key] = switchOr(saved[key], sections[key]);
-  return sections;
+  // Any other saved key is kept, as it is at every level.
+  return { ...saved, ...sections };
 }
 
 /**
@@ -196,7 +197,7 @@ export function mergeSettings(stored: unknown = {}): PluginSettings {
       const saved: Record<string, unknown> = { ...defaults.periods[period], ...storedPeriod };
       periods[period] = {
         ...saved,
-        // Off and empty, not the defaults: a damaged value never turns a period
+        // Off and empty, not the defaults: a damaged switch never turns a period
         // on, and an empty format is reported rather than guessed.
         enabled: saved.enabled === true,
         folder: textOr(saved.folder, ''),

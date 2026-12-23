@@ -219,7 +219,7 @@ export async function decorateNote(
     // The note may have changed since it was read above (sync, another command),
     // so the outcome reports only what the write says happened.
     const result = await hoursBlock.write(env.vault, path, {
-      insertion: settings.insertion || 'after-frontmatter',
+      insertion: settings.insertion,
       existing: action === 'create' ? 'keep' : 'replace',
       render: (eol) =>
         renderBlock(recognition, read.snapshot, settings, {

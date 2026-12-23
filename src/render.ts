@@ -139,12 +139,6 @@ export function formatHours(durationMs: number, decimals: number): string {
   return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
 }
 
-function decimalsOf(settings: PluginSettings): number {
-  return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2
-    ? settings.decimals
-    : 2;
-}
-
 /**
  * Focus sessions, tasks done and tasks created summed over the period's days,
  * or null when the snapshot predates activity data: unavailable, not zero.
@@ -620,7 +614,7 @@ function hoursTable(
     `| ${headings.join(' | ')} |`,
     `| ${headings.map((_, index) => (index === 0 ? ':---' : '---:')).join(' | ')} |`,
     ...rows.map((row) => {
-      const cells = [escapeTitle(row.label), formatHours(row.ms, decimalsOf(settings))];
+      const cells = [escapeTitle(row.label), formatHours(row.ms, settings.decimals)];
       if (showShare) cells.push(`${sharePercent(row.ms, totalMs)}%`);
       for (const column of extraColumns) cells.push(column.cell(row));
       return `| ${cells.join(' | ')} |`;
@@ -675,14 +669,13 @@ function renderBody({
 }): Omit<RenderedBody, 'parts'> {
   const shown: SectionKey[] = [];
   const { sections } = settings.periods[period];
-  const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
   const heading = settings.heading.trim();
   const showZeroRows = settings.showZeroRows;
 
   const chunks: string[] = [];
-  if (heading) chunks.push(`${'#'.repeat(level)} ${heading}`);
+  if (heading) chunks.push(`${'#'.repeat(settings.headingLevel)} ${heading}`);
 
-  const decimals = decimalsOf(settings);
+  const decimals = settings.decimals;
   const primary: string[] = [];
   if (sectionEnabled(period, sections, 'total')) {
     primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);

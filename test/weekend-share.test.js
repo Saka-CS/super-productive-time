@@ -10,7 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.ts');
+const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
 const NOW = '2026-12-14T10:00:00+03:00';
@@ -107,9 +107,9 @@ test('changing the weekend days in the settings changes the next render', async 
   assert.match(readFile(NOTES.weekly), /\*\*Weekend: 5\.00 h \(50%\)\*\*/);
 });
 
-test('missing or malformed weekend days fall back to Saturday and Sunday', async () => {
-  for (const weekendDays of [undefined, null, '5,6', { 5: true }, [5, 7], [-1], [5.5, 6], ['5', '6']]) {
-    const { env: e, readFile } = env({ settings: withWeekend(weekendDays) });
+test('malformed weekend days fall back to Saturday and Sunday', async () => {
+  for (const weekendDays of [null, '5,6', { 5: true }, [5, 7], [-1], [5.5, 6], ['5', '6']]) {
+    const { env: e, readFile } = env({ settings: mergeSettings(withWeekend(weekendDays)) });
 
     await createEngine(e).refreshNote(NOTES.weekly);
 

@@ -207,7 +207,7 @@ function mergeSections(defaults, stored) {
   const saved = { ...defaults, ...Object(stored) };
   const sections = sectionDefaults();
   for (const key of SECTION_KEYS) sections[key] = switchOr(saved[key], sections[key]);
-  return sections;
+  return { ...saved, ...sections };
 }
 function mergeSettings(stored = {}) {
   const defaults = createDefaultSettings();
@@ -224,7 +224,7 @@ function mergeSettings(stored = {}) {
       const saved = { ...defaults.periods[period], ...storedPeriod };
       periods[period] = {
         ...saved,
-        // Off and empty, not the defaults: a damaged value never turns a period
+        // Off and empty, not the defaults: a damaged switch never turns a period
         // on, and an empty format is reported rather than guessed.
         enabled: saved.enabled === true,
         folder: textOr(saved.folder, ""),
@@ -695,9 +695,8 @@ function readCalendarConfiguration(env) {
     const { enabled, folder, format } = settings.periods[name];
     periods[name] = { enabled, folder, format };
   }
-  const weekStart = normalizeWeekStart(settings.weekStart);
-  const weekendDays = normalizeWeekendDays(settings.weekendDays);
-  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
+  const { weekStart } = settings;
+  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
 }
 
 // src/periods.ts
@@ -1069,12 +1068,7 @@ async function discoverBackups(env) {
   };
 }
 function manualBackupsDir(env) {
-  try {
-    const settings = typeof env.settings === "function" ? env.settings() : null;
-    return (settings ? settings.backupsDir : "").trim();
-  } catch {
-    return "";
-  }
+  return env.settings().backupsDir.trim();
 }
 async function backupsStatus(env) {
   const manual = manualBackupsDir(env);
@@ -1293,9 +1287,6 @@ function escapeTitle(title) {
 }
 function formatHours(durationMs, decimals) {
   return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
-}
-function decimalsOf(settings) {
-  return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2 ? settings.decimals : 2;
 }
 function periodActivity(activity, periodDays) {
   if (!isPlainObject(activity)) return null;
@@ -1582,7 +1573,7 @@ function hoursTable(labelHeading, rows, settings, {
     `| ${headings.join(" | ")} |`,
     `| ${headings.map((_, index) => index === 0 ? ":---" : "---:").join(" | ")} |`,
     ...rows.map((row) => {
-      const cells = [escapeTitle(row.label), formatHours(row.ms, decimalsOf(settings))];
+      const cells = [escapeTitle(row.label), formatHours(row.ms, settings.decimals)];
       if (showShare) cells.push(`${sharePercent(row.ms, totalMs)}%`);
       for (const column of extraColumns) cells.push(column.cell(row));
       return `| ${cells.join(" | ")} |`;
@@ -1610,12 +1601,11 @@ function renderBody({
 }) {
   const shown = [];
   const { sections } = settings.periods[period];
-  const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
   const heading = settings.heading.trim();
   const showZeroRows = settings.showZeroRows;
   const chunks = [];
-  if (heading) chunks.push(`${"#".repeat(level)} ${heading}`);
-  const decimals = decimalsOf(settings);
+  if (heading) chunks.push(`${"#".repeat(settings.headingLevel)} ${heading}`);
+  const decimals = settings.decimals;
   const primary = [];
   if (sectionEnabled(period, sections, "total")) {
     primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
@@ -2094,7 +2084,7 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
       return outcome;
     }
     const result = await write(env.vault, path, {
-      insertion: settings.insertion || "after-frontmatter",
+      insertion: settings.insertion,
       existing: action2 === "create" ? "keep" : "replace",
       render: (eol) => renderBlock(recognition, read.snapshot, settings, {
         calendar: calendarConfig,
@@ -2355,7 +2345,7 @@ async function executeBackfill(env, selection) {
     }
     const snapshot = read.snapshot;
     const settings = env.settings();
-    const insertion = settings.insertion || "after-frontmatter";
+    const insertion = settings.insertion;
     const now = calendar.now();
     for (const row of plan.rows) {
       if (!row.usable || !selected.has(row.period)) continue;
@@ -2930,13 +2920,12 @@ function viewLabel(period, view) {
   return view === "example" ? "Example" : OWN_VIEW_LABELS[period][view];
 }
 function withSections(settings, period, sections) {
-  const periods = { ...settings.periods || {} };
-  periods[period] = { ...periods[period] || {}, sections };
+  const periods = { ...settings.periods, [period]: { ...settings.periods[period], sections } };
   return { ...settings, periods };
 }
 function withStillOn(settings, period, section) {
   if (!section) return settings;
-  const sections = { ...((settings.periods || {})[period] || {}).sections || {}, [section]: true };
+  const sections = { ...settings.periods[period].sections, [section]: true };
   return withSections(settings, period, sections);
 }
 function renderExample(calendar, settings, period) {
@@ -3132,13 +3121,12 @@ function changesOf(values, settings) {
       add(`${name} filename format`, current.format || "no format", next.format);
     }
   }
-  const weekStart = normalizeWeekStart(settings.weekStart);
+  const weekStart = settings.weekStart;
   const newWeekStart = values.weekStart ?? weekStart;
   add("First day of the week", DAY_NAMES[weekStart], DAY_NAMES[newWeekStart]);
   if (values.weekendDays) {
     const order = weekOrder(newWeekStart);
-    const current = normalizeWeekendDays(settings.weekendDays);
-    add("Weekend", weekendInWords(order, current), weekendInWords(order, values.weekendDays));
+    add("Weekend", weekendInWords(order, settings.weekendDays), weekendInWords(order, values.weekendDays));
   }
   return changes;
 }
