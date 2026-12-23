@@ -8,59 +8,73 @@ Accepted.
 
 ## Context
 
-The plugin is written as small CommonJS modules (`engine.js`, `render.js`, `snapshot.js`,
-…) so each piece can be tested in Node without Obsidian. `main.js` is the adapter and
-imported its siblings with `require('./engine.js')`.
+The plugin is written as small modules, one concept each, so each piece can be tested in
+Node without Obsidian. The adapter, `main`, imports the others.
 
-Real Obsidian 1.15.1 refused to load that layout. It discovers `manifest.json`, enables
-the plugin, then evaluates `main.js` with **its own** `require`, which resolves
-`obsidian` and Node built-ins but never relative paths:
+Obsidian cannot load that layout. It discovers `manifest.json`, enables the plugin, then
+evaluates `main.js` with **its own** `require`, which resolves `obsidian` and Node
+built-ins but never relative paths. Real Obsidian 1.15.1 reports a multi-file plugin as:
 
 ```
 Plugin failure: super-productive-time
 Error: Cannot find module './engine.js'
 ```
 
-The acceptance harness had missed this because it loaded `main.js` through Node's real
-`Module._load`, where a relative require resolves against the file that made it. That
-seam was more permissive than the host it claimed to model, so the suite was green while
-the app failed. The community plugin installer also downloads only `main.js`,
-`manifest.json` and `styles.css`, so a multi-file plugin could not be distributed even
-if manual copies worked.
+Node's own loader does resolve relative paths, so a test that loads the adapter through it
+does not show this failure. The community plugin installer also downloads only `main.js`,
+`manifest.json` and `styles.css`, so a multi-file plugin could not be distributed even if
+manual copies worked.
+
+Obsidian recommends TypeScript, and its
+[sample plugin](https://github.com/obsidianmd/obsidian-sample-plugin) is the setup that
+plugin developers and reviewers expect.
 
 ## Decision
 
-Keep the modules in `src/` at the repository root, and generate
-`super-productive-time/main.js` as a single file that inlines them behind a tiny
-CommonJS registry. `scripts/build-plugin.js` performs the build; its output is
-committed so installing the plugin needs no toolchain. `super-productive-time/` is
-the distribution folder and holds `manifest.json`, the generated `main.js` and, when the
-settings tab or rendered output needs custom styling, a hand-written `styles.css`. Those are
-the three files the community installer downloads, so nothing else is ever shipped.
+Keep the modules in `src/` at the repository root, and build
+`super-productive-time/main.js` from them as a single file, the way the sample plugin does:
+`npm run build` type checks with `tsc`, then bundles with esbuild. A type error fails the
+build before anything is written. `npm run dev` rebuilds on every change.
+
+`tsconfig.json` and `esbuild.config.mjs` are the sample plugin's, except that:
+
+- the bundle is written to the distribution folder and committed, so installing the plugin
+  needs no toolchain, and it is not minified, so its diffs stay readable;
+- the build takes an optional output path, so the packaging test can build without touching
+  the committed file;
+- relative imports carry the `.ts` extension, so Node can load the source without a
+  compiler. `noEmit` and `allowImportingTsExtensions` permit this, and `erasableSyntaxOnly`
+  and `verbatimModuleSyntax` reject syntax Node cannot strip, such as `enum`;
+- the Obsidian types are pinned to the manifest's `minAppVersion`, so using a newer API
+  fails the type check.
+
+esbuild is pinned to an exact version, because another version may write different bytes for
+the same source.
+
+`super-productive-time/` is the distribution folder and holds `manifest.json`, the generated
+`main.js` and a hand-written `styles.css`. Those are the three files the community installer
+downloads, so nothing else is ever shipped.
 
 Styling lives in `styles.css`, not in `main.js`: no inline styles and no stylesheet injected
 at runtime. It uses Obsidian's theme variables (`--interactive-accent`,
 `--background-modifier-border`, …) rather than fixed colours, so it follows the person's
 theme, and its selectors are scoped to the plugin's own classes.
 
-Relative requires inside the bundle are rewritten to the bundle's own `__require`, so
-the delivered file contains no relative `require()` at all. The packaging test:
+The packaging test:
 
 - requires the committed `main.js` with an Obsidian-like loader that rejects relative
   paths, proving the file the app will see actually loads;
-- asserts the same loader rejects `src/main.js`, proving the test discriminates;
-- compares the committed bundle byte-for-byte with fresh build output, so a stale
-  bundle fails the suite.
+- asserts the same loader rejects the unbundled adapter, proving the test discriminates;
+- compares the committed bundle byte-for-byte with a fresh build in a temporary folder, so a
+  stale bundle fails the suite.
 
 ## Consequences
 
 - Manual and community-store installs both work: `main.js` is self-contained.
-- The distribution folder and the source are separate: `super-productive-time/`
-  contains only `manifest.json`, `main.js` and, if present, `styles.css`, while `src/` is
-  read by tests and the build. Obsidian ignores every other file, and no source files are
-  copied into a vault. The tests import the modules directly, so seams stay individually
-  testable.
+- The distribution folder and the source are separate: `src/` is read by tests and the
+  build, and no source files are copied into a vault. The tests import the modules directly,
+  so seams stay individually testable.
 - Contributors must run `npm run build` after changing `src/`; `npm test` fails
-  otherwise.
-- The adapter can no longer use top-level relative imports. If a module is added, it is
-  picked up automatically by the build's directory scan.
+  otherwise. It also fails on the output of `npm run dev`, which carries a source map.
+- esbuild follows the adapter's imports, so a new module is bundled as soon as something
+  imports it.
