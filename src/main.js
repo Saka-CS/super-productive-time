@@ -46,10 +46,10 @@ const {
   noRenderableActivityToBackfillText,
 } = require('./diagnosis.ts');
 const { desktopOnly } = require('./platform.ts');
-const { WeekStripView } = require('./week-strip-view.js');
-const { drawSetupHealth, drawHealthBadge } = require('./setup-health-view.js');
-const { drawNotesPage } = require('./notes-page-view.js');
-const { NotePreviewView, createPreviewState } = require('./note-preview-view.js');
+const { WeekStripView } = require('./week-strip-view.ts');
+const { drawSetupHealth, drawHealthBadge } = require('./setup-health-view.ts');
+const { drawNotesPage } = require('./notes-page-view.ts');
+const { NotePreviewView, createPreviewState } = require('./note-preview-view.ts');
 const {
   FIRST_PAGE,
   drawSettingsFrame,
@@ -57,7 +57,7 @@ const {
   rememberFocus,
   restoreFocus,
   focusSettingsField,
-} = require('./settings-frame-view.js');
+} = require('./settings-frame-view.ts');
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';

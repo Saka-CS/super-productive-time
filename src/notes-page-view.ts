@@ -1,5 +1,3 @@
-'use strict';
-
 // The settings tab's Notes page (#70): the import row (#48) while there is a
 // source, one native row per period (switch, folder, filename format), then the
 // sections grid, sections as rows and only the periods that are on as columns,
@@ -11,7 +9,7 @@
 // which sections a period can have, which sections are add-ons and what each
 // sample shows all come from the engine.
 
-const {
+import {
   PERIODS,
   PERIOD_LABELS,
   PERIOD_SHORT_LABELS,
@@ -20,8 +18,55 @@ const {
   SECTION_KEYS,
   SECTION_LABELS,
   periodsOn,
-} = require('./engine.ts');
-const { card } = require('./settings-frame-view.js');
+} from './engine.ts';
+import type { Engine } from './engine.ts';
+import type { SectionKey } from './sections.ts';
+import type { Period, PluginSettings } from './settings.ts';
+import { card } from './settings-frame-view.ts';
+import type { Card, SettingGroupClass } from './settings-frame-view.ts';
+
+/** An import source, as the engine lists it. */
+export interface ImportSourceEntry {
+  id: string;
+  label: string;
+}
+
+export interface NotesPageOptions {
+  SettingGroup: SettingGroupClass;
+  engine: Engine;
+  /** the live plugin settings, edited in place */
+  settings: PluginSettings;
+  /** applies `mutate` at once, then saves and refreshes setup health */
+  persist: (mutate: () => void) => Promise<void>;
+  /** redraws the page */
+  redraw: () => void;
+  /** lists the vault's folders under a folder box */
+  suggestFolders: (inputEl: HTMLInputElement) => void;
+  /** the import sources offered, as the engine last listed them */
+  importSources?: ImportSourceEntry[];
+  /** opens a source's import dialog; needed once a source is offered */
+  openImport?: (id: string) => void;
+  /**
+   * told when a grid box is ticked or cleared, after the change is applied
+   * and the box's cell has started to glow
+   */
+  onSectionChange?: (period: Period, section: SectionKey, on: boolean) => void;
+  /**
+   * told which section's grid row the pointer or focus is on, and `null` when
+   * it leaves
+   */
+  onSectionHover?: (section: SectionKey | null) => void;
+}
+
+interface SectionsGrid {
+  /** tints the grid column of the period the note preview shows */
+  showColumn: (period: Period) => void;
+}
+
+export interface NotesPage extends SectionsGrid {
+  /** redraws the import row alone */
+  showImportSources: (sources: ImportSourceEntry[]) => void;
+}
 
 /** How long a change's glow holds at full strength, then how long it fades (#72). */
 const GLOW_HOLD_MS = 1600;
@@ -33,7 +78,7 @@ const GLOW_ID = 'spt-glow';
  * (`--spt-glow`, and `--spt-glow-ring` for a ring), or null where it is not
  * defined.
  */
-function glowLook(el, ring) {
+function glowLook(el: HTMLElement, ring: boolean): { backgroundColor: string; boxShadow?: string } | null {
   const win = el.ownerDocument && el.ownerDocument.defaultView;
   if (!win || typeof win.getComputedStyle !== 'function') return null;
   const style = win.getComputedStyle(el);
@@ -49,12 +94,10 @@ function glowLook(el, ring) {
  * or nothing). A glow already running on `el` starts over. Its look lives in
  * styles.css; its timing is an element animation here, so no timers and it
  * never waits on a frame of the hidden main window. Colour only, so it also
- * runs with reduced motion.
- *
- * @param {HTMLElement} el
- * @param {{ring?: boolean}} [options]  `ring` also draws a halo around `el` (a stat in running text)
+ * runs with reduced motion. `ring` also draws a halo around `el` (a stat in
+ * running text).
  */
-function glow(el, { ring = false } = {}) {
+export function glow(el: HTMLElement, { ring = false }: { ring?: boolean } = {}): void {
   if (typeof el.animate !== 'function') return;
   if (typeof el.getAnimations === 'function') {
     for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
@@ -80,30 +123,8 @@ function glow(el, { ring = false } = {}) {
  * warning (and, through `persist`, setup health): the page is never redrawn,
  * so focus stays in the box. A period switch redraws the page, since it adds
  * or removes the row's boxes and the period's grid column.
- *
- * @param {object} options
- * @param {Function} options.SettingGroup  Obsidian's `SettingGroup`
- * @param {object} options.engine  the plugin's engine
- * @param {object} options.settings  the live plugin settings, edited in place
- * @param {(mutate: () => void) => Promise<void>} options.persist  applies `mutate` at once, then saves
- *   and refreshes setup health
- * @param {() => void} options.redraw  redraws the page
- * @param {(inputEl: HTMLInputElement) => void} options.suggestFolders  lists the
- *   vault's folders under a folder box
- * @param {{id: string, label: string}[]} [options.importSources]  the import
- *   sources offered, as the engine last listed them
- * @param {(id: string) => void} [options.openImport]  opens a source's import dialog
- * @param {(period: string, section: string, on: boolean) => void} [options.onSectionChange]
- *   told when a grid box is ticked or cleared, after the change is applied
- *   and the box's cell has started to glow
- * @param {(section: string|null) => void} [options.onSectionHover]  told which
- *   section's grid row the pointer or focus is on, and `null` when it leaves
- * @returns {{showColumn: (period: string) => void,
- *   showImportSources: (sources: {id: string, label: string}[]) => void}}
- *   `showColumn` tints the grid column of the period the note preview shows;
- *   `showImportSources` redraws the import row alone
  */
-function drawNotesPage(body, options) {
+export function drawNotesPage(body: HTMLElement, options: NotesPageOptions): NotesPage {
   const showImportSources = drawPeriodRows(body, options);
   return { ...drawSectionsGrid(body, options), showImportSources };
 }
@@ -113,26 +134,30 @@ function drawNotesPage(body, options) {
  * row when there is none. Returns a function that draws it again for another
  * list of sources, leaving the other rows as they are.
  */
-function drawImportRow(rows, { importSources = [], openImport }) {
-  let rowEl = null;
-  const show = (sources) => {
+function drawImportRow(
+  rows: Card,
+  { importSources = [], openImport }: NotesPageOptions,
+): NotesPage['showImportSources'] {
+  let rowEl: HTMLElement | null = null;
+  const show = (sources: ImportSourceEntry[]) => {
     if (rowEl) rowEl.remove();
     rowEl = null;
     if (sources.length === 0) return;
     rows.add((setting) => {
       setting.setName('Import settings from');
       for (const { id, label } of sources) {
-        setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
+        setting.addButton((button) => button.setButtonText(label).onClick(() => openImport!(id)));
       }
       rowEl = setting.settingEl;
     }, 'import');
-    rows.group.listEl.prepend(rowEl);
+    // `add` has just set it, which the compiler cannot see.
+    rows.group.listEl.prepend(rowEl!);
   };
   show(importSources);
   return show;
 }
 
-function drawPeriodRows(body, options) {
+function drawPeriodRows(body: HTMLElement, options: NotesPageOptions): NotesPage['showImportSources'] {
   const { SettingGroup, engine, settings, persist, redraw, suggestFolders } = options;
   const rows = card(SettingGroup, body, 'Where notes live', 'periods');
   const showImportSources = drawImportRow(rows, options);
@@ -140,7 +165,7 @@ function drawPeriodRows(body, options) {
     const config = settings.periods[period];
     rows.add((setting) => {
       setting.setName(PERIOD_LABELS[period]).setClass('spt-period-row');
-      let folderEl = null;
+      let folderEl: HTMLInputElement | null = null;
 
       const refresh = () => {
         const row = engine.periodRow(period);
@@ -210,20 +235,32 @@ function drawPeriodRows(body, options) {
   return showImportSources;
 }
 
+/** A checkbox of the grid, its cell, and what it switches. */
+interface GridBox {
+  box: HTMLInputElement;
+  cell: HTMLElement;
+  period: Period;
+  section: SectionKey;
+}
+
 function drawSectionsGrid(
-  body,
-  { SettingGroup, engine, settings, persist, onSectionChange = () => {}, onSectionHover = () => {} },
-) {
+  body: HTMLElement,
+  { SettingGroup, engine, settings, persist, onSectionChange = () => {}, onSectionHover = () => {} }: NotesPageOptions,
+): SectionsGrid {
   const columns = periodsOn(settings);
-  const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
-  const showColumn = (shown) => {
+  // Both records hold only the periods shown, and are read only for those.
+  const columnCells = Object.fromEntries(columns.map((period) => [period, []])) as unknown as Record<Period, HTMLElement[]>;
+  const showColumn = (shown: Period) => {
     for (const [period, cells] of Object.entries(columnCells)) {
       for (const cell of cells) cell.toggleClass('is-shown', period === shown);
     }
   };
   if (columns.length === 0) return { showColumn };
 
-  const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
+  const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)])) as Record<
+    Period,
+    SectionKey[]
+  >;
   const sections = SECTION_KEYS.filter((section) =>
     columns.some((period) => applicable[period].includes(section)),
   );
@@ -241,7 +278,7 @@ function drawSectionsGrid(
     columnCells[period].push(head.createEl('th', { text: PERIOD_SHORT_LABELS[period], attr: { scope: 'col' } }));
   }
 
-  const boxes = [];
+  const boxes: GridBox[] = [];
   // A box that would show nothing is disabled, with the engine's hint: an
   // add-on while what it adds to is off, Share change while the share column
   // is hidden.
@@ -256,7 +293,7 @@ function drawSectionsGrid(
 
   const rows = table.createEl('tbody');
   for (const section of sections) {
-    // A keyboard row (#74): see navRow in settings-frame-view.js.
+    // A keyboard row (#74): see navRow in settings-frame-view.ts.
     const row = rows.createEl('tr', {
       cls: SECTION_ADD_ONS[section] ? ['setting-item', 'spt-grid-add-on'] : ['setting-item'],
       attr: { tabindex: '-1' },
@@ -320,8 +357,3 @@ function drawSectionsGrid(
   });
   return { showColumn };
 }
-
-module.exports = {
-  drawNotesPage,
-  glow,
-};

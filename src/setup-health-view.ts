@@ -1,5 +1,3 @@
-'use strict';
-
 // Setup health (#69): the DOM half of `engine.setupHealth()`, drawn first on
 // the settings tab's General page.
 // One headline with its icon, the snapshot's age and a Rebuild snapshot icon,
@@ -10,18 +8,32 @@
 // `setIcon`, but it never imports `obsidian` itself. It never decides what an
 // action does: every button hands its action to `run`.
 
-const { PERIOD_SHORT_LABELS } = require('./engine.ts');
-const { navRow, rememberFocus, restoreFocus } = require('./settings-frame-view.js');
+import { PERIOD_SHORT_LABELS } from './engine.ts';
+import type { Period } from './settings.ts';
+import { navRow, rememberFocus, restoreFocus } from './settings-frame-view.ts';
+import type { SetIcon } from './settings-frame-view.ts';
+import type { HealthAction, HealthKind, HealthProblem, PeriodHealth, SetupHealth } from './setup-health.ts';
 
-const KIND_ICONS = {
+/** What a button asks for: an action, and the period it is about. */
+export interface HealthRequest {
+  id: HealthAction['id'];
+  period?: Period;
+}
+
+export interface SetupHealthOptions {
+  run: (action: HealthRequest) => void;
+  setIcon: SetIcon;
+}
+
+const KIND_ICONS: Record<HealthKind, string> = {
   ok: 'circle-check',
   warn: 'triangle-alert',
   error: 'circle-x',
 };
 
-const CHIP_ICONS = { ok: 'check', warn: 'alert-circle', off: 'minus' };
+const CHIP_ICONS: Record<PeriodHealth['kind'], string> = { ok: 'check', warn: 'alert-circle', off: 'minus' };
 
-function icon(el, name, setIcon, cls) {
+function icon(el: HTMLElement, name: string, setIcon: SetIcon, cls?: string): HTMLSpanElement {
   const span = el.createSpan({
     cls: cls ? ['spt-health-glyph', cls] : ['spt-health-glyph'],
     attr: { 'aria-hidden': 'true' },
@@ -35,16 +47,16 @@ const HEAD_KEY = 'health:head';
 const NOTES_KEY = 'health:notes';
 
 /** A keyboard row (#74) under `el`, found again by `key` after a redraw. */
-function healthRow(el, key) {
+function healthRow(el: HTMLElement, key: string): HTMLDivElement {
   const row = navRow(el);
   row.setAttribute('data-spt-focus', key);
   return row;
 }
 
 /** Where a period's chip takes you: its switch while off, its format box when that cannot name a note, else its folder box. */
-const CHIP_ACTIONS = { off: 'turn-on', 'bad-format': 'set-format' };
+const CHIP_ACTIONS: Partial<Record<PeriodHealth['state'], HealthAction['id']>> = { off: 'turn-on', 'bad-format': 'set-format' };
 
-function chipAction(entry) {
+function chipAction(entry: PeriodHealth): HealthRequest {
   return { id: CHIP_ACTIONS[entry.state] || 'set-folder', period: entry.period };
 }
 
@@ -52,14 +64,8 @@ function chipAction(entry) {
  * Draws `health` into `host`, replacing what was there. Focus stays on the
  * control that had it, or moves to the headline's row when that is gone (the
  * Notes line's where the headline has nothing to click).
- *
- * @param {HTMLElement} host
- * @param {object} health  what `engine.setupHealth()` resolved to
- * @param {object} options
- * @param {(action: {id: string, period?: string}) => void} options.run
- * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
  */
-function drawSetupHealth(host, health, { run, setIcon }) {
+export function drawSetupHealth(host: HTMLElement, health: SetupHealth, { run, setIcon }: SetupHealthOptions): void {
   const focus = rememberFocus(host);
   host.empty();
   const el = host.createDiv({ cls: ['spt-health', `is-${health.kind}`] });
@@ -82,7 +88,7 @@ function drawSetupHealth(host, health, { run, setIcon }) {
   }
 
   const facts = el.createDiv({ cls: 'spt-health-facts' });
-  const fact = (glyph, label, kind, under = facts) => {
+  const fact = (glyph: string, label: string, kind: HealthKind, under: HTMLElement = facts) => {
     const row = under.createDiv({ cls: ['spt-health-fact', `is-${kind}`] });
     icon(row, glyph, setIcon);
     row.createSpan({ cls: 'spt-health-fact-label', text: label });
@@ -113,11 +119,11 @@ function drawSetupHealth(host, health, { run, setIcon }) {
   restoreFocus(host, focus, health.canRebuild ? HEAD_KEY : NOTES_KEY);
 }
 
-function drawProblems(el, problems, { run, setIcon }) {
+function drawProblems(el: HTMLElement, problems: readonly HealthProblem[], { run, setIcon }: SetupHealthOptions): void {
   if (problems.length === 0) return;
   const list = el.createDiv({ cls: 'spt-health-problems' });
   for (const problem of problems) {
-    const { action } = problem;
+    const { action }: { action: (HealthRequest & { label: string }) | null } = problem;
     const under = action ? healthRow(list, `health:problem:${action.id}:${action.period || ''}`) : list;
     const row = under.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
     icon(row, KIND_ICONS[problem.kind], setIcon);
@@ -137,11 +143,9 @@ function drawProblems(el, problems, { run, setIcon }) {
  * Fills General's tab badge with setup health's problem count, coloured by
  * its kind; it stays empty (and hidden) when nothing needs attention.
  */
-function drawHealthBadge(badge, health) {
+export function drawHealthBadge(badge: HTMLElement, health: SetupHealth | null): void {
   const count = health ? health.problems.length : 0;
   badge.setText(count ? String(count) : '');
-  badge.toggleClass('is-warn', count > 0 && health.kind === 'warn');
-  badge.toggleClass('is-error', count > 0 && health.kind === 'error');
+  badge.toggleClass('is-warn', count > 0 && health!.kind === 'warn');
+  badge.toggleClass('is-error', count > 0 && health!.kind === 'error');
 }
-
-module.exports = { drawSetupHealth, drawHealthBadge };

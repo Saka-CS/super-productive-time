@@ -11,9 +11,6 @@ var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __esm = (fn, res) => function __init() {
   return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
-var __commonJS = (cb, mod) => function __require() {
-  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
-};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -3496,20 +3493,26 @@ var init_platform = __esm({
   }
 });
 
-// src/week-strip-view.js
-var require_week_strip_view = __commonJS({
-  "src/week-strip-view.js"(exports2, module2) {
+// src/week-strip-view.ts
+var week_strip_view_exports = {};
+__export(week_strip_view_exports, {
+  WeekStripView: () => WeekStripView
+});
+function isRightToLeft(el) {
+  try {
+    const view = el.win || globalThis;
+    return view.getComputedStyle(el).direction === "rtl";
+  } catch {
+    return false;
+  }
+}
+var WeekStripView;
+var init_week_strip_view = __esm({
+  "src/week-strip-view.ts"() {
     "use strict";
-    var { weekStripKey: weekStripKey2 } = (init_engine(), __toCommonJS(engine_exports));
-    var WeekStripView2 = class {
-      /**
-       * @param {object} setting  the Obsidian `Setting` the strip lives in
-       * @param {object} callbacks
-       * @param {() => object} callbacks.read  the engine's live strip model
-       * @param {(day: number, redraw: () => void) => Promise<void>} callbacks.toggle
-       *   switches `day` in or out of the weekend, calls `redraw` once the setting
-       *   has changed, and saves
-       */
+    init_engine();
+    WeekStripView = class {
+      /** Draws the strip into `setting`, the row it lives in. */
       constructor(setting, { read, toggle }) {
         this.setting = setting;
         this.read = read;
@@ -3556,10 +3559,10 @@ var require_week_strip_view = __commonJS({
         return this.toggle(this.buttons[index].day, () => this.draw({ refocus: true }));
       }
       keydown(event, index) {
-        const action2 = weekStripKey2(index, event.key, { rtl: isRightToLeft(this.strip) });
+        const action2 = weekStripKey(index, event.key, { rtl: isRightToLeft(this.strip) });
         if (!action2) return void 0;
         event.preventDefault();
-        if (action2.toggle) return this.toggleAt(index);
+        if ("toggle" in action2) return this.toggleAt(index);
         this.focus = action2.focus;
         this.buttons.forEach(
           ({ button }, position) => button.setAttribute("tabindex", position === action2.focus ? "0" : "-1")
@@ -3568,529 +3571,514 @@ var require_week_strip_view = __commonJS({
         return void 0;
       }
     };
-    function isRightToLeft(el) {
-      try {
-        const view = el.win || globalThis;
-        return view.getComputedStyle(el).direction === "rtl";
-      } catch {
-        return false;
-      }
-    }
-    module2.exports = { WeekStripView: WeekStripView2 };
   }
 });
 
-// src/settings-frame-view.js
-var require_settings_frame_view = __commonJS({
-  "src/settings-frame-view.js"(exports2, module2) {
+// src/settings-frame-view.ts
+var settings_frame_view_exports = {};
+__export(settings_frame_view_exports, {
+  FIRST_PAGE: () => FIRST_PAGE,
+  SETTINGS_PAGES: () => SETTINGS_PAGES,
+  card: () => card,
+  drawSettingsFrame: () => drawSettingsFrame,
+  focusSettingsField: () => focusSettingsField,
+  navBlock: () => navBlock,
+  navRow: () => navRow,
+  rememberFocus: () => rememberFocus,
+  restoreFocus: () => restoreFocus
+});
+function navRow(el) {
+  return el.createDiv({ cls: ["setting-item", "spt-nav"], attr: { tabindex: "-1" } });
+}
+function navBlock(el) {
+  return el.createDiv({ cls: [...BLOCK_CLASSES, "spt-nav"], attr: { tabindex: "-1" } });
+}
+function pageForKey(index, key) {
+  const last = SETTINGS_PAGES.length - 1;
+  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last }[key];
+  if (next === void 0) return null;
+  return SETTINGS_PAGES[(next + SETTINGS_PAGES.length) % SETTINGS_PAGES.length].id;
+}
+function addEscapeStep(body, currentTab) {
+  body.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (!event.target.matches(".setting-item")) return;
+    event.preventDefault();
+    currentTab.focus({ preventScroll: true, focusVisible: true });
+  });
+}
+function drawSettingsFrame(containerEl, { page, pick, setIcon: setIcon2 }) {
+  const root = containerEl.createDiv({ cls: "spt-settings" });
+  const list = root.createDiv({ cls: "spt-page-tabs", attr: { role: "tablist" } });
+  const tabs = {};
+  let badge = null;
+  SETTINGS_PAGES.forEach((entry, index) => {
+    const active = entry.id === page;
+    const button = list.createEl("button", {
+      // To the keyboard model (#74) each tab is its own block: Tab reaches it
+      // from the first row, and Escape goes from it to the sidebar.
+      cls: ["spt-page-tab", ...BLOCK_CLASSES, ...active ? ["is-active"] : []],
+      attr: {
+        type: "button",
+        role: "tab",
+        id: `spt-page-tab-${entry.id}`,
+        "aria-selected": String(active),
+        "aria-controls": PANEL_ID,
+        tabindex: active ? "0" : "-1",
+        "data-spt-page": entry.id,
+        "data-spt-focus": `page:${entry.id}`
+      }
+    });
+    const icon2 = button.createSpan({ cls: "spt-page-tab-icon", attr: { "aria-hidden": "true" } });
+    setIcon2(icon2, entry.icon);
+    button.createSpan({ cls: "spt-page-tab-label", text: entry.label });
+    if (entry.id === FIRST_PAGE) badge = button.createSpan({ cls: "spt-page-tab-badge" });
+    tabs[entry.id] = button;
+    button.addEventListener("click", () => pick(entry.id));
+    button.addEventListener("keydown", (event) => {
+      const target = pageForKey(index, event.key);
+      if (!target) return;
+      event.preventDefault();
+      pick(target, { focusTab: true });
+    });
+  });
+  const body = root.createDiv({
+    cls: "spt-page-body",
+    attr: { role: "tabpanel", id: PANEL_ID, "aria-labelledby": `spt-page-tab-${page}` }
+  });
+  addEscapeStep(body, tabs[page]);
+  return { root, list, tabs, body, badge };
+}
+function card(SettingGroup2, el, heading, key = heading) {
+  const group = new SettingGroup2(el);
+  if (heading) group.setHeading(heading);
+  let rows = 0;
+  return {
+    group,
+    add(configure, focusKey) {
+      const mark = focusKey || `${key}:${rows += 1}`;
+      group.addSetting((setting) => {
+        configure(setting);
+        setting.settingEl.setAttribute("data-spt-focus", mark);
+      });
+      return this;
+    }
+  };
+}
+function rememberFocus(containerEl) {
+  const doc = containerEl.ownerDocument;
+  const active = doc && doc.activeElement;
+  if (!active || !containerEl.contains(active) || typeof active.closest !== "function") return null;
+  const marked = active.closest("[data-spt-focus]");
+  if (!marked) return null;
+  const key = marked.getAttribute("data-spt-focus");
+  const visible = typeof active.matches === "function" ? active.matches(":focus-visible") : void 0;
+  if (active === marked) return { key, index: -1, visible };
+  return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)), visible };
+}
+function restoreFocus(containerEl, memory, fallbackKey) {
+  if (!memory || typeof containerEl.querySelector !== "function") return;
+  const find = (key) => [...containerEl.querySelectorAll("[data-spt-focus]")].find((el) => el.getAttribute("data-spt-focus") === key);
+  const marked = find(memory.key);
+  let target = null;
+  if (!marked) target = fallbackKey ? find(fallbackKey) : null;
+  else if (memory.index < 0) target = marked;
+  else target = marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
+  if (target) target.focus({ preventScroll: true, focusVisible: memory.visible });
+}
+function focusSettingsField(containerEl, { period, field }) {
+  if (typeof containerEl.querySelector !== "function") return false;
+  const control = [field, "enabled"].map((name) => containerEl.querySelector(FIELD_SELECTORS[name](period))).find(Boolean);
+  if (!control) return false;
+  control.focus({ preventScroll: true });
+  control.scrollIntoView({ block: "center" });
+  return true;
+}
+var SETTINGS_PAGES, FIRST_PAGE, PANEL_ID, BLOCK_CLASSES, FOCUSABLE, FIELD_SELECTORS;
+var init_settings_frame_view = __esm({
+  "src/settings-frame-view.ts"() {
     "use strict";
-    var SETTINGS_PAGES = [
+    SETTINGS_PAGES = [
       { id: "general", label: "General", icon: "gauge" },
       { id: "notes", label: "Notes", icon: "notebook-pen" },
       { id: "display", label: "Display", icon: "palette" }
     ];
-    var FIRST_PAGE2 = SETTINGS_PAGES[0].id;
-    var PANEL_ID = "spt-page-panel";
-    var BLOCK_CLASSES = ["setting-item", "setting-item-heading"];
-    function navRow(el) {
-      return el.createDiv({ cls: ["setting-item", "spt-nav"], attr: { tabindex: "-1" } });
-    }
-    function navBlock(el) {
-      return el.createDiv({ cls: [...BLOCK_CLASSES, "spt-nav"], attr: { tabindex: "-1" } });
-    }
-    function pageForKey(index, key) {
-      const last = SETTINGS_PAGES.length - 1;
-      const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last }[key];
-      if (next === void 0) return null;
-      return SETTINGS_PAGES[(next + SETTINGS_PAGES.length) % SETTINGS_PAGES.length].id;
-    }
-    function addEscapeStep(body, currentTab) {
-      body.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
-        if (!event.target.matches(".setting-item")) return;
-        event.preventDefault();
-        currentTab.focus({ preventScroll: true, focusVisible: true });
-      });
-    }
-    function drawSettingsFrame2(containerEl, { page, pick, setIcon: setIcon2 }) {
-      const root = containerEl.createDiv({ cls: "spt-settings" });
-      const list = root.createDiv({ cls: "spt-page-tabs", attr: { role: "tablist" } });
-      const tabs = {};
-      let badge = null;
-      SETTINGS_PAGES.forEach((entry, index) => {
-        const active = entry.id === page;
-        const button = list.createEl("button", {
-          // To the keyboard model (#74) each tab is its own block: Tab reaches it
-          // from the first row, and Escape goes from it to the sidebar.
-          cls: ["spt-page-tab", ...BLOCK_CLASSES, ...active ? ["is-active"] : []],
-          attr: {
-            type: "button",
-            role: "tab",
-            id: `spt-page-tab-${entry.id}`,
-            "aria-selected": String(active),
-            "aria-controls": PANEL_ID,
-            tabindex: active ? "0" : "-1",
-            "data-spt-page": entry.id,
-            "data-spt-focus": `page:${entry.id}`
-          }
-        });
-        const icon = button.createSpan({ cls: "spt-page-tab-icon", attr: { "aria-hidden": "true" } });
-        setIcon2(icon, entry.icon);
-        button.createSpan({ cls: "spt-page-tab-label", text: entry.label });
-        if (entry.id === FIRST_PAGE2) badge = button.createSpan({ cls: "spt-page-tab-badge" });
-        tabs[entry.id] = button;
-        button.addEventListener("click", () => pick(entry.id));
-        button.addEventListener("keydown", (event) => {
-          const target = pageForKey(index, event.key);
-          if (!target) return;
-          event.preventDefault();
-          pick(target, { focusTab: true });
-        });
-      });
-      const body = root.createDiv({
-        cls: "spt-page-body",
-        attr: { role: "tabpanel", id: PANEL_ID, "aria-labelledby": `spt-page-tab-${page}` }
-      });
-      addEscapeStep(body, tabs[page]);
-      return { root, list, tabs, body, badge };
-    }
-    function card2(SettingGroup2, el, heading, key = heading) {
-      const group = new SettingGroup2(el);
-      if (heading) group.setHeading(heading);
-      let rows = 0;
-      return {
-        group,
-        add(configure, focusKey) {
-          const mark = focusKey || `${key}:${rows += 1}`;
-          group.addSetting((setting) => {
-            configure(setting);
-            setting.settingEl.setAttribute("data-spt-focus", mark);
-          });
-          return this;
-        }
-      };
-    }
-    var FOCUSABLE = "input, select, textarea, button, [tabindex]";
-    function rememberFocus2(containerEl) {
-      const doc = containerEl.ownerDocument;
-      const active = doc && doc.activeElement;
-      if (!active || !containerEl.contains(active) || typeof active.closest !== "function") return null;
-      const marked = active.closest("[data-spt-focus]");
-      if (!marked) return null;
-      const key = marked.getAttribute("data-spt-focus");
-      const visible = typeof active.matches === "function" ? active.matches(":focus-visible") : void 0;
-      if (active === marked) return { key, index: -1, visible };
-      return { key, index: Math.max(0, [...marked.querySelectorAll(FOCUSABLE)].indexOf(active)), visible };
-    }
-    function restoreFocus2(containerEl, memory, fallbackKey) {
-      if (!memory || typeof containerEl.querySelector !== "function") return;
-      const find = (key) => [...containerEl.querySelectorAll("[data-spt-focus]")].find((el) => el.getAttribute("data-spt-focus") === key);
-      const marked = find(memory.key);
-      let target = null;
-      if (!marked) target = fallbackKey && find(fallbackKey);
-      else if (memory.index < 0) target = marked;
-      else target = marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
-      if (target) target.focus({ preventScroll: true, focusVisible: memory.visible });
-    }
-    var FIELD_SELECTORS = {
+    FIRST_PAGE = SETTINGS_PAGES[0].id;
+    PANEL_ID = "spt-page-panel";
+    BLOCK_CLASSES = ["setting-item", "setting-item-heading"];
+    FOCUSABLE = "input, select, textarea, button, [tabindex]";
+    FIELD_SELECTORS = {
       folder: (period) => `[data-spt-folder="${period}"]`,
       format: (period) => `[data-spt-format="${period}"]`,
       enabled: (period) => `[data-spt-focus="toggle:${period}"]`
     };
-    function focusSettingsField2(containerEl, { period, field }) {
-      if (typeof containerEl.querySelector !== "function") return false;
-      const control = [field, "enabled"].map((name) => containerEl.querySelector(FIELD_SELECTORS[name](period))).find(Boolean);
-      if (!control) return false;
-      control.focus({ preventScroll: true });
-      control.scrollIntoView({ block: "center" });
-      return true;
-    }
-    module2.exports = {
-      SETTINGS_PAGES,
-      FIRST_PAGE: FIRST_PAGE2,
-      drawSettingsFrame: drawSettingsFrame2,
-      navRow,
-      navBlock,
-      card: card2,
-      rememberFocus: rememberFocus2,
-      restoreFocus: restoreFocus2,
-      focusSettingsField: focusSettingsField2
-    };
   }
 });
 
-// src/setup-health-view.js
-var require_setup_health_view = __commonJS({
-  "src/setup-health-view.js"(exports2, module2) {
+// src/setup-health-view.ts
+var setup_health_view_exports = {};
+__export(setup_health_view_exports, {
+  drawHealthBadge: () => drawHealthBadge,
+  drawSetupHealth: () => drawSetupHealth
+});
+function icon(el, name, setIcon2, cls) {
+  const span = el.createSpan({
+    cls: cls ? ["spt-health-glyph", cls] : ["spt-health-glyph"],
+    attr: { "aria-hidden": "true" }
+  });
+  setIcon2(span, name);
+  return span;
+}
+function healthRow(el, key) {
+  const row = navRow(el);
+  row.setAttribute("data-spt-focus", key);
+  return row;
+}
+function chipAction(entry) {
+  return { id: CHIP_ACTIONS[entry.state] || "set-folder", period: entry.period };
+}
+function drawSetupHealth(host, health, { run, setIcon: setIcon2 }) {
+  const focus = rememberFocus(host);
+  host.empty();
+  const el = host.createDiv({ cls: ["spt-health", `is-${health.kind}`] });
+  const headHost = health.canRebuild ? healthRow(el, HEAD_KEY) : el;
+  const head = headHost.createDiv({ cls: "spt-health-head" });
+  icon(head, KIND_ICONS[health.kind], setIcon2, "spt-health-icon");
+  const title = head.createDiv({ cls: "spt-health-title" });
+  title.createDiv({ cls: "spt-health-headline", text: health.headline });
+  title.createDiv({ cls: "spt-health-sub", text: health.snapshot.built });
+  if (health.canRebuild) {
+    const rebuild = head.createEl("button", {
+      cls: ["clickable-icon", "spt-health-rebuild"],
+      attr: { type: "button", "aria-label": "Rebuild snapshot" }
+    });
+    setIcon2(rebuild, "refresh-cw");
+    rebuild.addEventListener("click", () => run({ id: "rebuild" }));
+  }
+  const facts = el.createDiv({ cls: "spt-health-facts" });
+  const fact = (glyph, label, kind, under = facts) => {
+    const row = under.createDiv({ cls: ["spt-health-fact", `is-${kind}`] });
+    icon(row, glyph, setIcon2);
+    row.createSpan({ cls: "spt-health-fact-label", text: label });
+    return row;
+  };
+  fact("archive", "Backups", health.backups.kind).createSpan({
+    cls: "spt-health-fact-value",
+    text: `${health.backups.value} \xB7 ${health.backups.detail}`
+  });
+  fact("database", "Snapshot", health.snapshot.kind).createSpan({
+    cls: "spt-health-fact-value",
+    text: `${health.snapshot.trackedDays} tracked days \xB7 ${health.snapshot.activityDays} activity days`
+  });
+  const notes = health.periods.length > 0 ? healthRow(facts, NOTES_KEY) : facts;
+  const chips = fact("notebook-pen", "Notes", "ok", notes).createDiv({ cls: "spt-health-chips" });
+  for (const entry of health.periods) {
+    const chip = chips.createEl("button", {
+      cls: ["spt-health-chip", `is-${entry.kind}`],
+      attr: { type: "button", "aria-label": `${entry.label}: ${entry.text}. Edit.` }
+    });
+    icon(chip, CHIP_ICONS[entry.kind] || CHIP_ICONS.warn, setIcon2);
+    chip.createSpan({ text: PERIOD_SHORT_LABELS[entry.period] || entry.period });
+    chip.addEventListener("click", () => run(chipAction(entry)));
+  }
+  drawProblems(el, health.problems, { run, setIcon: setIcon2 });
+  restoreFocus(host, focus, health.canRebuild ? HEAD_KEY : NOTES_KEY);
+}
+function drawProblems(el, problems, { run, setIcon: setIcon2 }) {
+  if (problems.length === 0) return;
+  const list = el.createDiv({ cls: "spt-health-problems" });
+  for (const problem of problems) {
+    const { action: action2 } = problem;
+    const under = action2 ? healthRow(list, `health:problem:${action2.id}:${action2.period || ""}`) : list;
+    const row = under.createDiv({ cls: ["spt-health-problem", `is-${problem.kind}`] });
+    icon(row, KIND_ICONS[problem.kind], setIcon2);
+    row.createSpan({ cls: "spt-health-problem-text", text: problem.text });
+    if (action2) {
+      const button = row.createEl("button", {
+        cls: "spt-health-problem-button",
+        text: action2.label,
+        attr: { type: "button" }
+      });
+      button.addEventListener("click", () => run(action2));
+    }
+  }
+}
+function drawHealthBadge(badge, health) {
+  const count = health ? health.problems.length : 0;
+  badge.setText(count ? String(count) : "");
+  badge.toggleClass("is-warn", count > 0 && health.kind === "warn");
+  badge.toggleClass("is-error", count > 0 && health.kind === "error");
+}
+var KIND_ICONS, CHIP_ICONS, HEAD_KEY, NOTES_KEY, CHIP_ACTIONS;
+var init_setup_health_view = __esm({
+  "src/setup-health-view.ts"() {
     "use strict";
-    var { PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2 } = (init_engine(), __toCommonJS(engine_exports));
-    var { navRow, rememberFocus: rememberFocus2, restoreFocus: restoreFocus2 } = require_settings_frame_view();
-    var KIND_ICONS = {
+    init_engine();
+    init_settings_frame_view();
+    KIND_ICONS = {
       ok: "circle-check",
       warn: "triangle-alert",
       error: "circle-x"
     };
-    var CHIP_ICONS = { ok: "check", warn: "alert-circle", off: "minus" };
-    function icon(el, name, setIcon2, cls) {
-      const span = el.createSpan({
-        cls: cls ? ["spt-health-glyph", cls] : ["spt-health-glyph"],
-        attr: { "aria-hidden": "true" }
-      });
-      setIcon2(span, name);
-      return span;
-    }
-    var HEAD_KEY = "health:head";
-    var NOTES_KEY = "health:notes";
-    function healthRow(el, key) {
-      const row = navRow(el);
-      row.setAttribute("data-spt-focus", key);
-      return row;
-    }
-    var CHIP_ACTIONS = { off: "turn-on", "bad-format": "set-format" };
-    function chipAction(entry) {
-      return { id: CHIP_ACTIONS[entry.state] || "set-folder", period: entry.period };
-    }
-    function drawSetupHealth2(host, health, { run, setIcon: setIcon2 }) {
-      const focus = rememberFocus2(host);
-      host.empty();
-      const el = host.createDiv({ cls: ["spt-health", `is-${health.kind}`] });
-      const headHost = health.canRebuild ? healthRow(el, HEAD_KEY) : el;
-      const head = headHost.createDiv({ cls: "spt-health-head" });
-      icon(head, KIND_ICONS[health.kind], setIcon2, "spt-health-icon");
-      const title = head.createDiv({ cls: "spt-health-title" });
-      title.createDiv({ cls: "spt-health-headline", text: health.headline });
-      title.createDiv({ cls: "spt-health-sub", text: health.snapshot.built });
-      if (health.canRebuild) {
-        const rebuild = head.createEl("button", {
-          cls: ["clickable-icon", "spt-health-rebuild"],
-          attr: { type: "button", "aria-label": "Rebuild snapshot" }
-        });
-        setIcon2(rebuild, "refresh-cw");
-        rebuild.addEventListener("click", () => run({ id: "rebuild" }));
-      }
-      const facts = el.createDiv({ cls: "spt-health-facts" });
-      const fact = (glyph, label, kind, under = facts) => {
-        const row = under.createDiv({ cls: ["spt-health-fact", `is-${kind}`] });
-        icon(row, glyph, setIcon2);
-        row.createSpan({ cls: "spt-health-fact-label", text: label });
-        return row;
-      };
-      fact("archive", "Backups", health.backups.kind).createSpan({
-        cls: "spt-health-fact-value",
-        text: `${health.backups.value} \xB7 ${health.backups.detail}`
-      });
-      fact("database", "Snapshot", health.snapshot.kind).createSpan({
-        cls: "spt-health-fact-value",
-        text: `${health.snapshot.trackedDays} tracked days \xB7 ${health.snapshot.activityDays} activity days`
-      });
-      const notes = health.periods.length > 0 ? healthRow(facts, NOTES_KEY) : facts;
-      const chips = fact("notebook-pen", "Notes", "ok", notes).createDiv({ cls: "spt-health-chips" });
-      for (const entry of health.periods) {
-        const chip = chips.createEl("button", {
-          cls: ["spt-health-chip", `is-${entry.kind}`],
-          attr: { type: "button", "aria-label": `${entry.label}: ${entry.text}. Edit.` }
-        });
-        icon(chip, CHIP_ICONS[entry.kind] || CHIP_ICONS.warn, setIcon2);
-        chip.createSpan({ text: PERIOD_SHORT_LABELS2[entry.period] || entry.period });
-        chip.addEventListener("click", () => run(chipAction(entry)));
-      }
-      drawProblems(el, health.problems, { run, setIcon: setIcon2 });
-      restoreFocus2(host, focus, health.canRebuild ? HEAD_KEY : NOTES_KEY);
-    }
-    function drawProblems(el, problems, { run, setIcon: setIcon2 }) {
-      if (problems.length === 0) return;
-      const list = el.createDiv({ cls: "spt-health-problems" });
-      for (const problem of problems) {
-        const { action: action2 } = problem;
-        const under = action2 ? healthRow(list, `health:problem:${action2.id}:${action2.period || ""}`) : list;
-        const row = under.createDiv({ cls: ["spt-health-problem", `is-${problem.kind}`] });
-        icon(row, KIND_ICONS[problem.kind], setIcon2);
-        row.createSpan({ cls: "spt-health-problem-text", text: problem.text });
-        if (action2) {
-          const button = row.createEl("button", {
-            cls: "spt-health-problem-button",
-            text: action2.label,
-            attr: { type: "button" }
-          });
-          button.addEventListener("click", () => run(action2));
-        }
-      }
-    }
-    function drawHealthBadge2(badge, health) {
-      const count = health ? health.problems.length : 0;
-      badge.setText(count ? String(count) : "");
-      badge.toggleClass("is-warn", count > 0 && health.kind === "warn");
-      badge.toggleClass("is-error", count > 0 && health.kind === "error");
-    }
-    module2.exports = { drawSetupHealth: drawSetupHealth2, drawHealthBadge: drawHealthBadge2 };
+    CHIP_ICONS = { ok: "check", warn: "alert-circle", off: "minus" };
+    HEAD_KEY = "health:head";
+    NOTES_KEY = "health:notes";
+    CHIP_ACTIONS = { off: "turn-on", "bad-format": "set-format" };
   }
 });
 
-// src/notes-page-view.js
-var require_notes_page_view = __commonJS({
-  "src/notes-page-view.js"(exports2, module2) {
-    "use strict";
-    var {
-      PERIODS: PERIODS2,
-      PERIOD_LABELS: PERIOD_LABELS2,
-      PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2,
-      DEFAULT_FORMATS: DEFAULT_FORMATS2,
-      SECTION_ADD_ONS: SECTION_ADD_ONS2,
-      SECTION_KEYS: SECTION_KEYS2,
-      SECTION_LABELS: SECTION_LABELS2,
-      periodsOn: periodsOn3
-    } = (init_engine(), __toCommonJS(engine_exports));
-    var { card: card2 } = require_settings_frame_view();
-    var GLOW_HOLD_MS = 1600;
-    var GLOW_FADE_MS = 2e3;
-    var GLOW_ID = "spt-glow";
-    function glowLook(el, ring) {
-      const win = el.ownerDocument && el.ownerDocument.defaultView;
-      if (!win || typeof win.getComputedStyle !== "function") return null;
-      const style = win.getComputedStyle(el);
-      const backgroundColor = style.getPropertyValue("--spt-glow").trim();
-      if (!backgroundColor) return null;
-      const boxShadow = ring ? style.getPropertyValue("--spt-glow-ring").trim() : "";
-      return boxShadow ? { backgroundColor, boxShadow } : { backgroundColor };
-    }
-    function glow(el, { ring = false } = {}) {
-      if (typeof el.animate !== "function") return;
-      if (typeof el.getAnimations === "function") {
-        for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
+// src/notes-page-view.ts
+var notes_page_view_exports = {};
+__export(notes_page_view_exports, {
+  drawNotesPage: () => drawNotesPage,
+  glow: () => glow
+});
+function glowLook(el, ring) {
+  const win = el.ownerDocument && el.ownerDocument.defaultView;
+  if (!win || typeof win.getComputedStyle !== "function") return null;
+  const style = win.getComputedStyle(el);
+  const backgroundColor = style.getPropertyValue("--spt-glow").trim();
+  if (!backgroundColor) return null;
+  const boxShadow = ring ? style.getPropertyValue("--spt-glow-ring").trim() : "";
+  return boxShadow ? { backgroundColor, boxShadow } : { backgroundColor };
+}
+function glow(el, { ring = false } = {}) {
+  if (typeof el.animate !== "function") return;
+  if (typeof el.getAnimations === "function") {
+    for (const running of el.getAnimations()) if (running.id === GLOW_ID) running.cancel();
+  }
+  const lit = glowLook(el, ring);
+  if (!lit) return;
+  const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
+  const animation = el.animate(
+    [
+      { ...lit, offset: 0 },
+      { ...lit, offset: hold, easing: "ease-in" }
+    ],
+    { duration: GLOW_HOLD_MS + GLOW_FADE_MS }
+  );
+  animation.id = GLOW_ID;
+}
+function drawNotesPage(body, options) {
+  const showImportSources = drawPeriodRows(body, options);
+  return { ...drawSectionsGrid(body, options), showImportSources };
+}
+function drawImportRow(rows, { importSources: importSources2 = [], openImport }) {
+  let rowEl = null;
+  const show = (sources) => {
+    if (rowEl) rowEl.remove();
+    rowEl = null;
+    if (sources.length === 0) return;
+    rows.add((setting) => {
+      setting.setName("Import settings from");
+      for (const { id, label } of sources) {
+        setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
       }
-      const lit = glowLook(el, ring);
-      if (!lit) return;
-      const hold = GLOW_HOLD_MS / (GLOW_HOLD_MS + GLOW_FADE_MS);
-      const animation = el.animate(
-        [
-          { ...lit, offset: 0 },
-          { ...lit, offset: hold, easing: "ease-in" }
-        ],
-        { duration: GLOW_HOLD_MS + GLOW_FADE_MS }
-      );
-      animation.id = GLOW_ID;
-    }
-    function drawNotesPage2(body, options) {
-      const showImportSources = drawPeriodRows(body, options);
-      return { ...drawSectionsGrid(body, options), showImportSources };
-    }
-    function drawImportRow(rows, { importSources: importSources2 = [], openImport }) {
-      let rowEl = null;
-      const show = (sources) => {
-        if (rowEl) rowEl.remove();
-        rowEl = null;
-        if (sources.length === 0) return;
-        rows.add((setting) => {
-          setting.setName("Import settings from");
-          for (const { id, label } of sources) {
-            setting.addButton((button) => button.setButtonText(label).onClick(() => openImport(id)));
-          }
-          rowEl = setting.settingEl;
-        }, "import");
-        rows.group.listEl.prepend(rowEl);
+      rowEl = setting.settingEl;
+    }, "import");
+    rows.group.listEl.prepend(rowEl);
+  };
+  show(importSources2);
+  return show;
+}
+function drawPeriodRows(body, options) {
+  const { SettingGroup: SettingGroup2, engine, settings, persist, redraw, suggestFolders } = options;
+  const rows = card(SettingGroup2, body, "Where notes live", "periods");
+  const showImportSources = drawImportRow(rows, options);
+  for (const period of PERIODS) {
+    const config = settings.periods[period];
+    rows.add((setting) => {
+      setting.setName(PERIOD_LABELS[period]).setClass("spt-period-row");
+      let folderEl = null;
+      const refresh = () => {
+        const row = engine.periodRow(period);
+        setting.setDesc(row.line);
+        if (setting.descEl) setting.descEl.toggleClass("spt-text-warn", row.warn);
+        if (folderEl) folderEl.toggleClass("spt-input-warn", row.folderWarn);
       };
-      show(importSources2);
-      return show;
-    }
-    function drawPeriodRows(body, options) {
-      const { SettingGroup: SettingGroup2, engine, settings, persist, redraw, suggestFolders } = options;
-      const rows = card2(SettingGroup2, body, "Where notes live", "periods");
-      const showImportSources = drawImportRow(rows, options);
-      for (const period of PERIODS2) {
-        const config = settings.periods[period];
-        rows.add((setting) => {
-          setting.setName(PERIOD_LABELS2[period]).setClass("spt-period-row");
-          let folderEl = null;
-          const refresh = () => {
-            const row = engine.periodRow(period);
-            setting.setDesc(row.line);
-            if (setting.descEl) setting.descEl.toggleClass("spt-text-warn", row.warn);
-            if (folderEl) folderEl.toggleClass("spt-input-warn", row.folderWarn);
-          };
-          if (config.enabled) {
-            setting.addText((text) => {
-              folderEl = text.inputEl || null;
-              text.setPlaceholder("Folder").setValue(config.folder).onChange((value) => {
-                const saved = persist(() => {
-                  config.folder = value.trim();
-                });
-                refresh();
-                return saved;
-              });
-              if (folderEl) {
-                folderEl.addClass("spt-period-folder");
-                folderEl.setAttr("aria-label", `${PERIOD_SHORT_LABELS2[period]} folder`);
-                folderEl.setAttr("data-spt-folder", period);
-                suggestFolders(folderEl);
-              }
-            });
-            setting.addText((text) => {
-              text.setPlaceholder(DEFAULT_FORMATS2[period]).setValue(config.format).onChange((value) => {
-                const saved = persist(() => {
-                  config.format = value;
-                });
-                refresh();
-                return saved;
-              });
-              if (text.inputEl) {
-                text.inputEl.addClass("spt-period-format");
-                text.inputEl.setAttr("data-spt-format", period);
-                text.inputEl.setAttr("aria-label", `${PERIOD_SHORT_LABELS2[period]} filename format`);
-              }
-            });
-          }
-          setting.addToggle((toggle) => {
-            toggle.setValue(config.enabled === true).onChange(async (value) => {
-              await persist(() => {
-                config.enabled = value;
-              });
-              redraw();
-            });
-            if (toggle.toggleEl) {
-              toggle.toggleEl.setAttr("aria-label", `Hours block in ${period} notes`);
-              toggle.toggleEl.setAttr("data-spt-focus", `toggle:${period}`);
-            }
-          });
-          refresh();
-        });
-      }
-      return showImportSources;
-    }
-    function drawSectionsGrid(body, { SettingGroup: SettingGroup2, engine, settings, persist, onSectionChange = () => {
-    }, onSectionHover = () => {
-    } }) {
-      const columns = periodsOn3(settings);
-      const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
-      const showColumn = (shown) => {
-        for (const [period, cells] of Object.entries(columnCells)) {
-          for (const cell of cells) cell.toggleClass("is-shown", period === shown);
-        }
-      };
-      if (columns.length === 0) return { showColumn };
-      const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
-      const sections = SECTION_KEYS2.filter(
-        (section) => columns.some((period) => applicable[period].includes(section))
-      );
-      const samples = engine.sectionSamples(columns);
-      const grid = card2(SettingGroup2, body, "What each note shows", "grid");
-      grid.group.addClass("spt-grid-card");
-      const table = grid.group.listEl.createDiv({ cls: "spt-grid-scroll" }).createEl("table", { cls: "spt-grid" });
-      const head = table.createEl("thead").createEl("tr");
-      head.createEl("th", { text: "Section", attr: { scope: "col" } });
-      for (const period of columns) {
-        columnCells[period].push(head.createEl("th", { text: PERIOD_SHORT_LABELS2[period], attr: { scope: "col" } }));
-      }
-      const boxes = [];
-      const paintBlocked = () => {
-        for (const { box, cell, period, section } of boxes) {
-          const blocker = engine.sectionBlocker(period, section);
-          cell.toggleClass("spt-grid-off", blocker !== null);
-          box.disabled = blocker !== null;
-          cell.setAttr("title", blocker || "");
-        }
-      };
-      const rows = table.createEl("tbody");
-      for (const section of sections) {
-        const row = rows.createEl("tr", {
-          cls: SECTION_ADD_ONS2[section] ? ["setting-item", "spt-grid-add-on"] : ["setting-item"],
-          attr: { tabindex: "-1" }
-        });
-        row.addEventListener("mouseenter", () => onSectionHover(section));
-        row.addEventListener("mouseleave", () => onSectionHover(null));
-        row.addEventListener("focusin", () => onSectionHover(section));
-        row.addEventListener("focusout", () => onSectionHover(null));
-        const name = row.createEl("th", { attr: { scope: "row" } });
-        name.createDiv({ cls: "spt-grid-name", text: SECTION_LABELS2[section] });
-        if (samples[section] && samples[section].text) {
-          name.createEl("code", { cls: "spt-grid-sample", text: samples[section].text });
-        }
-        for (const period of columns) {
-          const cell = row.createEl("td");
-          columnCells[period].push(cell);
-          if (!applicable[period].includes(section)) {
-            cell.createSpan({ cls: "spt-grid-none", text: "\xB7", attr: { "aria-hidden": "true" } });
-            cell.setAttr("title", `Not available in ${period} notes`);
-            continue;
-          }
-          const box = cell.createEl("input", {
-            attr: {
-              type: "checkbox",
-              "aria-label": `${SECTION_LABELS2[section]} in ${period} notes`,
-              "data-spt-period": period,
-              "data-spt-section": section
-            }
-          });
-          box.checked = settings.periods[period].sections[section] === true;
-          box.addEventListener("keydown", (event) => {
-            if (event.key !== "Enter" || event.defaultPrevented || event.repeat) return;
-            event.preventDefault();
-            box.click();
-          });
-          box.addEventListener("change", () => {
-            const on = box.checked === true;
+      if (config.enabled) {
+        setting.addText((text) => {
+          folderEl = text.inputEl || null;
+          text.setPlaceholder("Folder").setValue(config.folder).onChange((value) => {
             const saved = persist(() => {
-              settings.periods[period].sections[section] = on;
+              config.folder = value.trim();
             });
-            paintBlocked();
-            glow(cell);
-            onSectionChange(period, section, on);
+            refresh();
             return saved;
           });
-          boxes.push({ box, cell, period, section });
-        }
+          if (folderEl) {
+            folderEl.addClass("spt-period-folder");
+            folderEl.setAttr("aria-label", `${PERIOD_SHORT_LABELS[period]} folder`);
+            folderEl.setAttr("data-spt-folder", period);
+            suggestFolders(folderEl);
+          }
+        });
+        setting.addText((text) => {
+          text.setPlaceholder(DEFAULT_FORMATS[period]).setValue(config.format).onChange((value) => {
+            const saved = persist(() => {
+              config.format = value;
+            });
+            refresh();
+            return saved;
+          });
+          if (text.inputEl) {
+            text.inputEl.addClass("spt-period-format");
+            text.inputEl.setAttr("data-spt-format", period);
+            text.inputEl.setAttr("aria-label", `${PERIOD_SHORT_LABELS[period]} filename format`);
+          }
+        });
       }
-      paintBlocked();
-      grid.group.listEl.createDiv({
-        cls: "spt-grid-note",
-        text: "A dot means that kind of note cannot have the section."
+      setting.addToggle((toggle) => {
+        toggle.setValue(config.enabled === true).onChange(async (value) => {
+          await persist(() => {
+            config.enabled = value;
+          });
+          redraw();
+        });
+        if (toggle.toggleEl) {
+          toggle.toggleEl.setAttr("aria-label", `Hours block in ${period} notes`);
+          toggle.toggleEl.setAttr("data-spt-focus", `toggle:${period}`);
+        }
       });
-      return { showColumn };
+      refresh();
+    });
+  }
+  return showImportSources;
+}
+function drawSectionsGrid(body, { SettingGroup: SettingGroup2, engine, settings, persist, onSectionChange = () => {
+}, onSectionHover = () => {
+} }) {
+  const columns = periodsOn(settings);
+  const columnCells = Object.fromEntries(columns.map((period) => [period, []]));
+  const showColumn = (shown) => {
+    for (const [period, cells] of Object.entries(columnCells)) {
+      for (const cell of cells) cell.toggleClass("is-shown", period === shown);
     }
-    module2.exports = {
-      drawNotesPage: drawNotesPage2,
-      glow
-    };
+  };
+  if (columns.length === 0) return { showColumn };
+  const applicable = Object.fromEntries(columns.map((period) => [period, engine.applicableSections(period)]));
+  const sections = SECTION_KEYS.filter(
+    (section) => columns.some((period) => applicable[period].includes(section))
+  );
+  const samples = engine.sectionSamples(columns);
+  const grid = card(SettingGroup2, body, "What each note shows", "grid");
+  grid.group.addClass("spt-grid-card");
+  const table = grid.group.listEl.createDiv({ cls: "spt-grid-scroll" }).createEl("table", { cls: "spt-grid" });
+  const head = table.createEl("thead").createEl("tr");
+  head.createEl("th", { text: "Section", attr: { scope: "col" } });
+  for (const period of columns) {
+    columnCells[period].push(head.createEl("th", { text: PERIOD_SHORT_LABELS[period], attr: { scope: "col" } }));
+  }
+  const boxes = [];
+  const paintBlocked = () => {
+    for (const { box, cell, period, section } of boxes) {
+      const blocker = engine.sectionBlocker(period, section);
+      cell.toggleClass("spt-grid-off", blocker !== null);
+      box.disabled = blocker !== null;
+      cell.setAttr("title", blocker || "");
+    }
+  };
+  const rows = table.createEl("tbody");
+  for (const section of sections) {
+    const row = rows.createEl("tr", {
+      cls: SECTION_ADD_ONS[section] ? ["setting-item", "spt-grid-add-on"] : ["setting-item"],
+      attr: { tabindex: "-1" }
+    });
+    row.addEventListener("mouseenter", () => onSectionHover(section));
+    row.addEventListener("mouseleave", () => onSectionHover(null));
+    row.addEventListener("focusin", () => onSectionHover(section));
+    row.addEventListener("focusout", () => onSectionHover(null));
+    const name = row.createEl("th", { attr: { scope: "row" } });
+    name.createDiv({ cls: "spt-grid-name", text: SECTION_LABELS[section] });
+    if (samples[section] && samples[section].text) {
+      name.createEl("code", { cls: "spt-grid-sample", text: samples[section].text });
+    }
+    for (const period of columns) {
+      const cell = row.createEl("td");
+      columnCells[period].push(cell);
+      if (!applicable[period].includes(section)) {
+        cell.createSpan({ cls: "spt-grid-none", text: "\xB7", attr: { "aria-hidden": "true" } });
+        cell.setAttr("title", `Not available in ${period} notes`);
+        continue;
+      }
+      const box = cell.createEl("input", {
+        attr: {
+          type: "checkbox",
+          "aria-label": `${SECTION_LABELS[section]} in ${period} notes`,
+          "data-spt-period": period,
+          "data-spt-section": section
+        }
+      });
+      box.checked = settings.periods[period].sections[section] === true;
+      box.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.defaultPrevented || event.repeat) return;
+        event.preventDefault();
+        box.click();
+      });
+      box.addEventListener("change", () => {
+        const on = box.checked === true;
+        const saved = persist(() => {
+          settings.periods[period].sections[section] = on;
+        });
+        paintBlocked();
+        glow(cell);
+        onSectionChange(period, section, on);
+        return saved;
+      });
+      boxes.push({ box, cell, period, section });
+    }
+  }
+  paintBlocked();
+  grid.group.listEl.createDiv({
+    cls: "spt-grid-note",
+    text: "A dot means that kind of note cannot have the section."
+  });
+  return { showColumn };
+}
+var GLOW_HOLD_MS, GLOW_FADE_MS, GLOW_ID;
+var init_notes_page_view = __esm({
+  "src/notes-page-view.ts"() {
+    "use strict";
+    init_engine();
+    init_settings_frame_view();
+    GLOW_HOLD_MS = 1600;
+    GLOW_FADE_MS = 2e3;
+    GLOW_ID = "spt-glow";
   }
 });
 
-// src/note-preview-view.js
-var require_note_preview_view = __commonJS({
-  "src/note-preview-view.js"(exports2, module2) {
+// src/note-preview-view.ts
+var note_preview_view_exports = {};
+__export(note_preview_view_exports, {
+  NotePreviewView: () => NotePreviewView,
+  createPreviewState: () => createPreviewState
+});
+function createPreviewState() {
+  return { period: null, view: "example" };
+}
+function prefersReducedMotion(el) {
+  const win = el.ownerDocument && el.ownerDocument.defaultView || globalThis;
+  return Boolean(win && typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+var EASING, PILL_MS, SLIDE_MS, SLIDE_PX, GONE_MS, GONE_REDUCED_MS, SCROLL_MARGIN_PX, NotePreviewView;
+var init_note_preview_view = __esm({
+  "src/note-preview-view.ts"() {
     "use strict";
-    var { PERIODS: PERIODS2, PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2, PREVIEW_VIEWS: PREVIEW_VIEWS2, SECTION_LABELS: SECTION_LABELS2, periodsOn: periodsOn3 } = (init_engine(), __toCommonJS(engine_exports));
-    var { card: card2, navBlock } = require_settings_frame_view();
-    var { glow } = require_notes_page_view();
-    var EASING = "cubic-bezier(.2,.8,.2,1)";
-    var PILL_MS = 380;
-    var SLIDE_MS = 400;
-    var SLIDE_PX = 36;
-    var GONE_MS = 900;
-    var GONE_REDUCED_MS = 250;
-    var SCROLL_MARGIN_PX = 28;
-    function createPreviewState2() {
-      return { period: null, view: "example" };
-    }
-    function prefersReducedMotion(el) {
-      const win = el.ownerDocument && el.ownerDocument.defaultView || globalThis;
-      return Boolean(win && typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    }
-    function sleep(ms) {
-      return new Promise((resolve) => setTimeout(resolve, ms));
-    }
-    var NotePreviewView2 = class {
-      /**
-       * Builds the card under `body`; call `draw()` to fill it.
-       *
-       * @param {HTMLElement} body  the page body the card goes into
-       * @param {object} options
-       * @param {Function} options.SettingGroup  Obsidian's `SettingGroup`
-       * @param {object} options.engine  the plugin's engine
-       * @param {object} options.settings  the live plugin settings
-       * @param {{period: string|null, view: string}} options.state  what is picked; edited in place
-       * @param {(markdown: string, el: HTMLElement) => Promise<void>} options.renderMarkdown  renders into `el`
-       * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
-       * @param {(period: string) => void} [options.onShow]  told which period's note is shown
-       */
+    init_engine();
+    init_settings_frame_view();
+    init_notes_page_view();
+    EASING = "cubic-bezier(.2,.8,.2,1)";
+    PILL_MS = 380;
+    SLIDE_MS = 400;
+    SLIDE_PX = 36;
+    GONE_MS = 900;
+    GONE_REDUCED_MS = 250;
+    SCROLL_MARGIN_PX = 28;
+    NotePreviewView = class {
+      /** Builds the card under `body`, the page body; call `draw()` to fill it. */
       constructor(body, { SettingGroup: SettingGroup2, engine, settings, state, renderMarkdown, setIcon: setIcon2, onShow = () => {
       } }) {
         this.engine = engine;
@@ -4107,7 +4095,7 @@ var require_note_preview_view = __commonJS({
         this.marked = null;
         this.lit = null;
         this.pillAt = {};
-        const group = card2(SettingGroup2, body, "Preview", "preview").group;
+        const group = card(SettingGroup2, body, "Preview", "preview").group;
         group.addClass("spt-preview-card");
         this.periodBar = group.headerEl.createDiv({ cls: "spt-preview-periods" });
         group.headerEl.setAttr("tabindex", "-1");
@@ -4126,7 +4114,7 @@ var require_note_preview_view = __commonJS({
       }
       /** The periods that are on, in order: the period switch lists only these. */
       periods() {
-        return periodsOn3(this.settings);
+        return periodsOn(this.settings);
       }
       /**
        * Runs `job` after every earlier one: draws never overlap, so a later
@@ -4182,7 +4170,7 @@ var require_note_preview_view = __commonJS({
       async cannotShow(period, section, on) {
         if (this.state.view === "example" || !this.shown) return false;
         const from = this.shown.label;
-        const what = SECTION_LABELS2[section] || section;
+        const what = SECTION_LABELS[section] || section;
         this.state.view = "example";
         this.say(
           on ? `${from} has no ${what} to show, so the preview switched to Example.` : `${from} has no ${what} to show, so the preview switched to Example to show it being removed.`
@@ -4285,14 +4273,14 @@ var require_note_preview_view = __commonJS({
         this.drawSwitch(
           this.periodBar,
           "period",
-          periods.map((key) => [key, PERIOD_SHORT_LABELS2[key]]),
+          periods.map((key) => [key, PERIOD_SHORT_LABELS[key]]),
           period,
           (key) => this.pickPeriod(key)
         );
         this.drawSwitch(
           this.viewBar,
           "view",
-          PREVIEW_VIEWS2.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
+          PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
           this.state.view,
           (key) => this.pickView(key)
         );
@@ -4325,7 +4313,7 @@ var require_note_preview_view = __commonJS({
         this.footEl.setText(
           this.state.view === "example" ? "Example: a made-up full period, the same for everyone." : "Built from your own tracked hours."
         );
-        if (previous && previous !== period) this.slideIn(next, PERIODS2.indexOf(period) > PERIODS2.indexOf(previous));
+        if (previous && previous !== period) this.slideIn(next, PERIODS.indexOf(period) > PERIODS.indexOf(previous));
         this.onShow(period);
         return true;
       }
@@ -4393,10 +4381,6 @@ var require_note_preview_view = __commonJS({
         });
       }
     };
-    module2.exports = {
-      NotePreviewView: NotePreviewView2,
-      createPreviewState: createPreviewState2
-    };
   }
 });
 
@@ -4439,18 +4423,18 @@ var {
   noRenderableActivityToBackfillText: noRenderableActivityToBackfillText2
 } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
 var { desktopOnly: desktopOnly2 } = (init_platform(), __toCommonJS(platform_exports));
-var { WeekStripView } = require_week_strip_view();
-var { drawSetupHealth, drawHealthBadge } = require_setup_health_view();
-var { drawNotesPage } = require_notes_page_view();
-var { NotePreviewView, createPreviewState } = require_note_preview_view();
+var { WeekStripView: WeekStripView2 } = (init_week_strip_view(), __toCommonJS(week_strip_view_exports));
+var { drawSetupHealth: drawSetupHealth2, drawHealthBadge: drawHealthBadge2 } = (init_setup_health_view(), __toCommonJS(setup_health_view_exports));
+var { drawNotesPage: drawNotesPage2 } = (init_notes_page_view(), __toCommonJS(notes_page_view_exports));
+var { NotePreviewView: NotePreviewView2, createPreviewState: createPreviewState2 } = (init_note_preview_view(), __toCommonJS(note_preview_view_exports));
 var {
-  FIRST_PAGE,
-  drawSettingsFrame,
-  card,
-  rememberFocus,
-  restoreFocus,
-  focusSettingsField
-} = require_settings_frame_view();
+  FIRST_PAGE: FIRST_PAGE2,
+  drawSettingsFrame: drawSettingsFrame2,
+  card: card2,
+  rememberFocus: rememberFocus2,
+  restoreFocus: restoreFocus2,
+  focusSettingsField: focusSettingsField2
+} = (init_settings_frame_view(), __toCommonJS(settings_frame_view_exports));
 var REFRESH_COMMAND_ID = "refresh-this-note";
 var REFRESH_TODAY_COMMAND_ID = "refresh-today";
 var REFRESH_ALL_COMMAND_ID = "refresh-all";
@@ -4756,8 +4740,8 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
-    this.page = FIRST_PAGE;
-    this.previewState = createPreviewState();
+    this.page = FIRST_PAGE2;
+    this.previewState = createPreviewState2();
     this.healthEl = null;
     this.healthBadge = null;
     this.healthRequest = 0;
@@ -4772,14 +4756,14 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   }
   display({ focusTab = false } = {}) {
     const { containerEl } = this;
-    const focus = rememberFocus(containerEl);
+    const focus = rememberFocus2(containerEl);
     const scrollTop = containerEl.scrollTop;
     containerEl.empty();
     this.healthEl = null;
     this.backupsDirText = null;
     this.weekStrip = null;
     this.notesPage = null;
-    const frame = drawSettingsFrame(containerEl, {
+    const frame = drawSettingsFrame2(containerEl, {
       page: this.page,
       pick: (page, options) => this.showPage(page, options),
       setIcon
@@ -4792,15 +4776,15 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     const pending = this.pendingFocus;
     this.pendingFocus = null;
     if (focusTab) frame.tabs[this.page].focus();
-    else if (!(pending && focusSettingsField(containerEl, pending))) restoreFocus(containerEl, focus);
+    else if (!(pending && focusSettingsField2(containerEl, pending))) restoreFocus2(containerEl, focus);
     this.refreshSetupHealth();
     if (this.page === "notes") this.refreshImportSources();
   }
   /** Obsidian calls this when Settings closes or another tab is picked. */
   hide() {
     super.hide();
-    this.page = FIRST_PAGE;
-    this.previewState = createPreviewState();
+    this.page = FIRST_PAGE2;
+    this.previewState = createPreviewState2();
     this.healthEl = null;
     this.healthBadge = null;
     this.weekStrip = null;
@@ -4876,7 +4860,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     this.renderWeeks(body);
   }
   renderBackups(body) {
-    card(SettingGroup, body, "Backups").add((setting) => {
+    card2(SettingGroup, body, "Backups").add((setting) => {
       setting.setName("Backups directory").setDesc(
         "Super Productivity backup folder. Leave empty to detect it automatically on desktop."
       ).addText((text) => {
@@ -4957,7 +4941,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       health = null;
     }
     if (request !== this.healthRequest) return;
-    if (this.healthBadge) drawHealthBadge(this.healthBadge, health);
+    if (this.healthBadge) drawHealthBadge2(this.healthBadge, health);
     if (!this.healthEl) return;
     if (!health) {
       this.healthEl.empty();
@@ -4967,7 +4951,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       });
       return;
     }
-    drawSetupHealth(this.healthEl, health, {
+    drawSetupHealth2(this.healthEl, health, {
       run: (action2) => this.runHealthAction(action2),
       setIcon
     });
@@ -4975,7 +4959,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   /** Display: the Hours block card (heading, level, insertion point) and the Numbers card (decimals, share column, zero rows). */
   renderDisplay(body) {
     const settings = this.plugin.settings;
-    card(SettingGroup, body, "Hours block").add(
+    card2(SettingGroup, body, "Hours block").add(
       (setting) => setting.setName("Heading text").setDesc("The heading above the hours block. Leave empty to omit it.").addText(
         (text) => text.setPlaceholder("Tracked hours").setValue(settings.heading).onChange(
           (value) => this.persist(() => {
@@ -5003,7 +4987,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
         )
       )
     );
-    card(SettingGroup, body, "Numbers").add(
+    card2(SettingGroup, body, "Numbers").add(
       (setting) => setting.setName("Decimal places").setDesc("How many decimals hours are shown with.").addDropdown((dropdown) => {
         for (const decimals of [0, 1, 2]) {
           dropdown.addOption(String(decimals), String(decimals));
@@ -5038,7 +5022,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
    */
   renderNotes(body) {
     let preview = null;
-    const grid = drawNotesPage(body, {
+    const grid = drawNotesPage2(body, {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
@@ -5052,7 +5036,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     });
     this.notesPage = grid;
     if (periodsOn2(this.plugin.settings).length === 0) return;
-    preview = new NotePreviewView(body, {
+    preview = new NotePreviewView2(body, {
       SettingGroup,
       engine: this.plugin.engine,
       settings: this.plugin.settings,
@@ -5066,7 +5050,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
   /** The Weeks card: first day of the week, then the weekend's week strip (#49). */
   renderWeeks(body) {
     const settings = this.plugin.settings;
-    card(SettingGroup, body, "Weeks").add(
+    card2(SettingGroup, body, "Weeks").add(
       (setting) => setting.setName("First day of the week").setDesc(
         "Weekly notes, the days they cover and the weekday order follow it. Week 1 is the week containing 1 January."
       ).addDropdown((dropdown) => {
@@ -5080,7 +5064,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       })
     ).add((setting) => {
       setting.setName("Weekend").setClass("spt-weekend-setting");
-      this.weekStrip = new WeekStripView(setting, {
+      this.weekStrip = new WeekStripView2(setting, {
         read: () => this.plugin.engine.weekendStrip(),
         toggle: (day, redraw) => this.persist(() => {
           settings.weekendDays = toggleWeekendDay2(settings.weekendDays, day);
