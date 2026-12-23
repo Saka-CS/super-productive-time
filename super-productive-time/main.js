@@ -1862,7 +1862,7 @@ function frontmatterBounds(lines, bom) {
   }
   return { opened: true, close: -1 };
 }
-function parseMarkers(content) {
+function parseMarkers(content, insertion) {
   const text = typeof content === "string" ? content : "";
   const bom = text.startsWith(BOM) ? BOM.length : 0;
   const lines = splitLines(text);
@@ -1909,6 +1909,9 @@ function parseMarkers(content) {
         fence = null;
       } else if (containsMarkerToken(candidate)) {
         skipped.push({ line: index + 1, region: "fence" });
+        const covered = trimTrailingSpace(candidate);
+        if (covered === MARKERS.start) fence.coversStart = true;
+        if (covered === MARKERS.end) fence.coversEnd = true;
       }
       continue;
     }
@@ -1917,7 +1920,7 @@ function parseMarkers(content) {
       if (containsMarkerToken(candidate)) {
         skipped.push({ line: index + 1, region: "fence" });
       }
-      fence = opened;
+      fence = { ...opened, line: index + 1, coversStart: false, coversEnd: false };
       continue;
     }
     const trimmed = trimTrailingSpace(candidate);
@@ -1959,6 +1962,9 @@ function parseMarkers(content) {
       line: ends[0].line
     });
   }
+  if (fence && (starts.length === 0 && fence.coversStart || ends.length === 0 && fence.coversEnd || starts.length === 0 && ends.length === 0 && insertion === "end")) {
+    return done("malformed", { reason: "unclosed-fence", line: fence.line });
+  }
   if (starts.length === 1) {
     return done("malformed", { reason: "missing-end-marker", line: starts[0].line });
   }
@@ -1992,7 +1998,7 @@ function insertBlock(content, block, insertion, eol) {
   return `${before}${block}`;
 }
 function place(current, { insertion, existing, render }) {
-  const parsed = parseMarkers(current);
+  const parsed = parseMarkers(current, insertion);
   if (parsed.refused) {
     return { content: current, result: { status: "refused" } };
   }
@@ -2008,8 +2014,8 @@ function place(current, { insertion, existing, render }) {
 function markerDetail({ state, refused, reason, line, starts, ambiguity, skipped }) {
   return { state, refused, reason, line, starts, ambiguity, skipped };
 }
-function inspect(content) {
-  return markerDetail(parseMarkers(content));
+function inspect(content, insertion) {
+  return markerDetail(parseMarkers(content, insertion));
 }
 async function write(vault, path, { insertion, existing, render }) {
   if (existing !== "replace" && existing !== "keep") {
@@ -2050,6 +2056,8 @@ function markerNotice(parsed) {
       return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}. Put the start marker before the end marker, then try again; nothing was written.`;
     case "unclosed-frontmatter":
       return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed. Close it with ---, then try again; nothing was written.`;
+    case "unclosed-fence":
+      return `${NOTICE_PREFIX}the code fence opened on line ${parsed.line} is not closed, so everything after it counts as code. Close it, then try again; nothing was written.`;
     default:
       return `${NOTICE_PREFIX}the hours markers could not be read safely. Check the markers and try again; nothing was written.`;
   }
@@ -2094,17 +2102,13 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
       if (action2 === "refresh") outcome.notice = notFoundNotice();
       return outcome;
     }
-    const markers = inspect(content);
+    const settings = env.settings();
+    const markers = inspect(content, settings.insertion);
     if (action2 === "create") {
       if (markers.state === "complete") {
         outcome.reason = "already-has-markers";
         return outcome;
       }
-    }
-    if (markers.refused) {
-      outcome.reason = markers.reason;
-      outcome.notice = markerNotice(markers);
-      return outcome;
     }
     const recognition = recognizeNote(env, path, calendarConfig);
     if (!recognition.recognized) {
@@ -2112,6 +2116,11 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
       if (action2 === "refresh") {
         outcome.notice = `${NOTICE_PREFIX}${recognitionText(recognition)}`;
       }
+      return outcome;
+    }
+    if (markers.refused) {
+      outcome.reason = markers.reason;
+      outcome.notice = markerNotice(markers);
       return outcome;
     }
     outcome.period = recognition.period;
@@ -2126,7 +2135,6 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
       outcome.notice = action2 === "create" ? `${NOTICE_PREFIX}${noReadableBackupText()}` : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
       return outcome;
     }
-    const settings = env.settings();
     if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
       outcome.reason = "no-renderable-data";
       outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action2)}`;
@@ -2312,7 +2320,7 @@ async function computePlan(env, { write: write2, calendar = null }) {
           row.notes.push(note);
           continue;
         }
-        const markers = inspect(content);
+        const markers = inspect(content, settings.insertion);
         if (markers.state === "complete") {
           note.state = "skip";
           note.reason = "already-has-markers";

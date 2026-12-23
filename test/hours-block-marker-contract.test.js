@@ -73,8 +73,8 @@ async function refresh(content, options = {}) {
   return { ...harness, outcome, after: harness.readFile(WEEKLY_NOTE) };
 }
 
-async function assertRefused(content, expected) {
-  const harness = await refresh(content);
+async function assertRefused(content, expected, options = {}) {
+  const harness = await refresh(content, options);
   const { outcome, after } = harness;
 
   assert.equal(after, content, 'a refusal leaves every byte alone');
@@ -212,6 +212,117 @@ for (const fixture of REFUSALS) {
     await assertRefused(fixture.content, fixture);
   });
 }
+
+// ---------------------------------------------------------------------------
+// Refusals: a code fence that is never closed
+// ---------------------------------------------------------------------------
+
+function insertingAt(insertion) {
+  const settings = createDefaultSettings();
+  settings.insertion = insertion;
+  return { settings };
+}
+
+const unclosedFence = (line) => ({
+  reason: 'unclosed-fence',
+  notice:
+    `Super Productive Time: the code fence opened on line ${line} is not closed, so everything ` +
+    'after it counts as code. Close it, then try again; nothing was written.',
+});
+
+for (const fence of ['```js', '~~~', '````']) {
+  test(`end of note: an unclosed ${fence} fence is refused, because the block would be code`, async () => {
+    await assertRefused(`text\n${fence}\ncode\n`, unclosedFence(2), insertingAt('end'));
+  });
+}
+
+for (const insertion of ['after-frontmatter', 'end']) {
+  test(`${insertion}: a block covered by an unclosed fence is refused, and refreshes in place once the fence is closed`, async () => {
+    const covered = `text\n\`\`\`js\ncode\n\n${START}\nstale\n${END}\n`;
+    await assertRefused(covered, unclosedFence(2), insertingAt(insertion));
+
+    await assertRoundTrip(
+      covered.replace('code\n', 'code\n```\n'),
+      `text\n\`\`\`js\ncode\n\`\`\`\n\n${BLOCK}\n`,
+      { insertion },
+    );
+  });
+
+  test(`${insertion}: a fence opened inside the hours block is named instead of a missing end marker`, async () => {
+    await assertRefused(
+      `Intro.\n\n${START}\n\`\`\`\nstale\n${END}\n`,
+      unclosedFence(4),
+      insertingAt(insertion),
+    );
+  });
+
+  test(`${insertion}: a marker missing from the whole note is still named when a fence is unclosed`, async () => {
+    await assertRefused(
+      `Intro.\n\n${START}\nstale\n\`\`\`\ncode\n`,
+      {
+        reason: 'missing-end-marker',
+        notice:
+          'Super Productive Time: the hours markers are incomplete: the start marker on line 3 has no ' +
+          'end marker. Add an end marker after it, then try again; nothing was written.',
+      },
+      insertingAt(insertion),
+    );
+  });
+
+  test(`${insertion}: a block above an unclosed fence is refreshed, even with a sample inside the fence`, async () => {
+    const after = `\n\n\`\`\`\n${START}\nsample\n${END}\n`;
+    await assertRoundTrip(`${START}\nstale\n${END}${after}`, `${BLOCK}${after}`, { insertion });
+  });
+}
+
+test('after frontmatter: an unclosed fence without markers still gets the block above it', async () => {
+  const content = 'text\n```js\ncode\n';
+  await assertRoundTrip(content, `${BLOCK}\n\n${content}`);
+});
+
+test('end of note: a sample inside a closed fence still gets a block after it', async () => {
+  const content = `\`\`\`\n${START}\nsample\n${END}\n\`\`\`\n`;
+  await assertRoundTrip(content, `${content}\n${BLOCK}\n`, { insertion: 'end' });
+});
+
+test('create refuses an unclosed fence in a periodic note and says why', async () => {
+  const content = 'text\n```js\ncode\n';
+  const harness = makeEnv(content, insertingAt('end'));
+
+  const outcome = await harness.engine.onNoteCreated(WEEKLY_NOTE);
+
+  assert.equal(outcome.reason, 'unclosed-fence');
+  assert.equal(outcome.notice, unclosedFence(2).notice);
+  assert.equal(harness.readFile(WEEKLY_NOTE), content);
+});
+
+test('create is silent about an unclosed fence in a note that is not periodic', async () => {
+  const path = 'Projects/Readme.md';
+  const harness = makeEnv('', { ...insertingAt('end'), files: { [path]: 'text\n```js\ncode\n' } });
+
+  const outcome = await harness.engine.onNoteCreated(path);
+
+  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.notice, null);
+});
+
+test('refresh all and backfill leave a note with an unclosed fence alone and count it', async () => {
+  const content = 'text\n```js\ncode\n';
+  const refreshed = makeEnv(content, insertingAt('end'));
+  const all = await refreshed.engine.refreshAll();
+  assert.equal(all.failed, 1);
+  assert.match(all.notice, /1 note could not be refreshed: 2026-W51/);
+  assert.equal(refreshed.readFile(WEEKLY_NOTE), content);
+
+  const backfilled = makeEnv(content, insertingAt('end'));
+  const plan = await backfilled.engine.planBackfill();
+  const weekly = plan.rows.find((row) => row.period === 'weekly');
+  assert.equal(weekly.notes[0].reason, 'unclosed-fence');
+  const result = await backfilled.engine.executeBackfill(['weekly']);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.modified, 0);
+  assert.equal(backfilled.readFile(WEEKLY_NOTE), content);
+});
 
 // ---------------------------------------------------------------------------
 // Marker-shaped text that is not a marker: inserted into, never rewritten

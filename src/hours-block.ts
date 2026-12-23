@@ -20,7 +20,8 @@ export type MarkerReason =
   | 'missing-end-marker'
   | 'missing-start-marker'
   | 'reversed-markers'
-  | 'unclosed-frontmatter';
+  | 'unclosed-frontmatter'
+  | 'unclosed-fence';
 
 /** Why a marker-shaped line is not a marker. */
 export type SkippedRegion = 'frontmatter' | 'fence' | 'quote' | 'indentation' | 'trailing text';
@@ -65,6 +66,15 @@ interface Line {
 interface Fence {
   char: string;
   length: number;
+}
+
+/** A fence with no closing line so far: everything after `line` is code. */
+interface OpenFence extends Fence {
+  /** 1-based */
+  line: number;
+  /** whether a start or end marker line is inside it */
+  coversStart: boolean;
+  coversEnd: boolean;
 }
 
 /** How `write` places a block. */
@@ -223,11 +233,13 @@ function frontmatterBounds(lines: readonly Line[], bom: number): { opened: boole
  *
  * States are `none`, `complete`, `ambiguous` and `malformed`. Ambiguous means
  * more than one start or end marker; malformed means one side only, reversed
- * order, or unclosed frontmatter. `skipped` records marker-shaped lines that
- * were not accepted, with their 1-based line number and region. `refused` is
- * the one place that decides which states are never written to.
+ * order, unclosed frontmatter, or an unclosed fence that covers a missing
+ * marker or the place where a new block would go. `skipped` records
+ * marker-shaped lines that were not accepted, with their 1-based line number
+ * and region. `refused` is the one place that decides which states are never
+ * written to.
  */
-function parseMarkers(content: string): ParsedMarkers {
+function parseMarkers(content: string, insertion: Insertion): ParsedMarkers {
   const text = typeof content === 'string' ? content : '';
   const bom = text.startsWith(BOM) ? BOM.length : 0;
   const lines = splitLines(text);
@@ -275,7 +287,7 @@ function parseMarkers(content: string): ParsedMarkers {
   }
 
   const bodyStart = frontmatter.opened ? frontmatter.close + 1 : 0;
-  let fence: Fence | null = null;
+  let fence: OpenFence | null = null;
 
   for (let index = bodyStart; index < lines.length; index += 1) {
     const candidate = at(index);
@@ -285,6 +297,9 @@ function parseMarkers(content: string): ParsedMarkers {
         fence = null;
       } else if (containsMarkerToken(candidate)) {
         skipped.push({ line: index + 1, region: 'fence' });
+        const covered = trimTrailingSpace(candidate);
+        if (covered === MARKERS.start) fence.coversStart = true;
+        if (covered === MARKERS.end) fence.coversEnd = true;
       }
       continue;
     }
@@ -296,7 +311,7 @@ function parseMarkers(content: string): ParsedMarkers {
       if (containsMarkerToken(candidate)) {
         skipped.push({ line: index + 1, region: 'fence' });
       }
-      fence = opened;
+      fence = { ...opened, line: index + 1, coversStart: false, coversEnd: false };
       continue;
     }
 
@@ -349,6 +364,20 @@ function parseMarkers(content: string): ParsedMarkers {
     });
   }
 
+  // The fence is still open at the end of the note. Closing it is the repair
+  // when it covers a marker the note is missing: that may be the real block,
+  // and a second one would make the note ambiguous once the fence is closed.
+  // Without markers it matters only at the end of the note, where a new block
+  // would be code, so the next refresh would not find it and would add another.
+  if (
+    fence &&
+    ((starts.length === 0 && fence.coversStart) ||
+      (ends.length === 0 && fence.coversEnd) ||
+      (starts.length === 0 && ends.length === 0 && insertion === 'end'))
+  ) {
+    return done('malformed', { reason: 'unclosed-fence', line: fence.line });
+  }
+
   if (starts.length === 1) {
     return done('malformed', { reason: 'missing-end-marker', line: starts[0]!.line });
   }
@@ -399,7 +428,7 @@ function place(
   current: string,
   { insertion, existing, render }: WriteOptions,
 ): { content: string; result: WriteResult } {
-  const parsed = parseMarkers(current);
+  const parsed = parseMarkers(current, insertion);
 
   if (parsed.refused) {
     return { content: current, result: { status: 'refused' } };
@@ -425,7 +454,8 @@ function markerDetail({ state, refused, reason, line, starts, ambiguity, skipped
 }
 
 /**
- * The marker state of a note's text. Reads and writes nothing.
+ * The marker state of a note's text, for a block that would go in at
+ * `insertion`. Reads and writes nothing.
  *
  * `state` is `none`, `complete`, `ambiguous` or `malformed`. `refused` says
  * whether `write` would refuse this text because of its markers; `reason`,
@@ -433,8 +463,8 @@ function markerDetail({ state, refused, reason, line, starts, ambiguity, skipped
  * the marker-shaped lines that are not markers, with their line number and
  * region.
  */
-export function inspect(content: string): NoteMarkers {
-  return markerDetail(parseMarkers(content));
+export function inspect(content: string, insertion: Insertion): NoteMarkers {
+  return markerDetail(parseMarkers(content, insertion));
 }
 
 /**

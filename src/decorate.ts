@@ -93,6 +93,8 @@ function markerNotice(parsed: NoteMarkers): string {
       return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}. Put the start marker before the end marker, then try again; nothing was written.`;
     case 'unclosed-frontmatter':
       return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed. Close it with ---, then try again; nothing was written.`;
+    case 'unclosed-fence':
+      return `${NOTICE_PREFIX}the code fence opened on line ${parsed.line} is not closed, so everything after it counts as code. Close it, then try again; nothing was written.`;
     default:
       return `${NOTICE_PREFIX}the hours markers could not be read safely. Check the markers and try again; nothing was written.`;
   }
@@ -155,7 +157,8 @@ export async function decorateNote(
       return outcome;
     }
 
-    const markers = hoursBlock.inspect(content);
+    const settings = env.settings();
+    const markers = hoursBlock.inspect(content, settings.insertion);
 
     if (action === 'create') {
       // A note that already contains markers arrived from somewhere else
@@ -166,20 +169,22 @@ export async function decorateNote(
       }
     }
 
-    // Ambiguity and malformed markers are fail-closed for every single-note
-    // operation: no pair is guessed at, no duplicate is deleted.
-    if (markers.refused) {
-      outcome.reason = markers.reason;
-      outcome.notice = markerNotice(markers);
-      return outcome;
-    }
-
+    // Only a periodic note's markers matter: any other note, a new one included,
+    // is never told to repair them.
     const recognition = recognizeNote(env, path, calendarConfig);
     if (!recognition.recognized) {
       outcome.reason = recognition.reason;
       if (action === 'refresh') {
         outcome.notice = `${NOTICE_PREFIX}${recognitionText(recognition)}`;
       }
+      return outcome;
+    }
+
+    // Ambiguity and malformed markers are fail-closed for every single-note
+    // operation: no pair is guessed at, no duplicate is deleted.
+    if (markers.refused) {
+      outcome.reason = markers.reason;
+      outcome.notice = markerNotice(markers);
       return outcome;
     }
 
@@ -206,7 +211,6 @@ export async function decorateNote(
       return outcome;
     }
 
-    const settings = env.settings();
     // Nothing renderable (no tracked hours, no section turned on with a positive
     // count, or no snapshot at all on mobile): write nothing, not even an old
     // `No tracked time.` replacement, and say why.

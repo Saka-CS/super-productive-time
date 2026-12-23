@@ -302,7 +302,7 @@ async function computePlan(
           continue;
         }
 
-        const markers = hoursBlock.inspect(content);
+        const markers = hoursBlock.inspect(content, settings.insertion);
         if (markers.state === 'complete') {
           note.state = 'skip';
           note.reason = 'already-has-markers';

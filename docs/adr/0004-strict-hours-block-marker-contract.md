@@ -69,13 +69,29 @@ stopping at the first pair. The result is one of four states:
 | No markers | No valid marker line exists |
 | Complete | Exactly one start and one end, in that order |
 | Ambiguous | More than one start, more than one end, or nesting |
-| Malformed | One side only, reversed order, or unclosed frontmatter |
+| Malformed | One side only, reversed order, unclosed frontmatter, or an unclosed fence in one of the cases below |
 
 Marker-shaped lines that were skipped are recorded with their line number and
 the region that caused the skip. They are reported only when they matter: a note
 with a valid block stays silent, so a documentation sample does not nag on every
 refresh. A note with no valid block inserts as before, and its Notice names the
 first skipped line and region.
+
+### An unclosed code fence
+
+Everything after a fence that is never closed is code, markers included. A block
+placed there is not found by the next refresh, which would add another one. A note
+with an unclosed fence is therefore malformed, and refused, when:
+
+- it has no valid marker, and a new block would go at the end of the note;
+- the fence covers a marker that the note is otherwise missing, whatever the
+  insertion point. It may be a sample or the real block, and the plugin cannot
+  tell which. A second block would make the note ambiguous once the fence is
+  closed.
+
+The Notice names the line where the fence opens, because closing it is the repair.
+A complete block above the fence is still refreshed. A note with no markers still
+gets a block after the frontmatter, which is above the fence.
 
 ### Refusal is fail-closed
 
@@ -84,9 +100,9 @@ backfill. The plugin never chooses a winner, never rewrites every pair, and neve
 deletes a duplicate. A single-note Notice names the first conflicting or broken
 line and the reason; bulk operations count the note as not refreshed, and
 backfill counts it as skipped. A refusal leaves the note byte-identical and is
-never reported as written. A note with no valid markers is still decorated, and
-a refresh of such a note still inserts a block, because that is existing
-behaviour rather than a refusal.
+never reported as written. Only a periodic note is told about its markers. A note
+with no valid markers is still decorated, and a refresh of such a note still
+inserts a block, unless an unclosed fence makes it malformed.
 
 ### Whole-line span, preserved surroundings
 
@@ -143,7 +159,8 @@ command and a remove-block command are deliberately deferred.
   outcome when ownership is unclear.
 - Notes with fenced, quoted, indented or frontmatter marker-shaped text are no
   longer rewritten there. If such text is the only marker-shaped content, the
-  block is inserted and the Notice explains what was ignored.
+  block is inserted and the Notice explains what was ignored. Markers in an
+  unclosed fence are the exception: that note is refused.
 - Every outside byte, the BOM and the note's own line-ending convention survive a
   refresh. A mixed-line-ending note is edited only where the block lives.
 - Concurrent edits and simultaneous commands cannot lose an update, at the cost

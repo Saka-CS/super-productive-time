@@ -117,6 +117,17 @@ test('an unexpected vault error reaches the caller', async () => {
   await assert.rejects(harness.write('replace'), /disk full/);
 });
 
+for (const existing of RULES) {
+  test(`${existing}: a fence left open during the write is refused at the end of the note`, async () => {
+    const open = '# Friday\n\n```js\n';
+    const harness = makeNote(PLAIN);
+    harness.beforeProcess((path, store) => store.set(path, open));
+
+    assert.equal((await harness.write(existing, { insertion: 'end' })).status, 'refused');
+    assert.equal(harness.note(), open);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // The note changes between the first read and the atomic write
 // ---------------------------------------------------------------------------
