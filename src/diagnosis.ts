@@ -14,8 +14,8 @@
 // A missing mapping must never expose a raw reason code. Every lookup in this
 // module therefore falls back to understandable prose for unknown keys.
 
-/** The short label a period is named by in a sentence. */
 import type { NoteAction } from './decorate.ts';
+/** The short label a period is named by in a sentence. */
 import { PERIOD_SHORT_LABELS as PERIOD_LABELS } from './settings.ts';
 import type { Period } from './settings.ts';
 
