@@ -1,4 +1,4 @@
-'use strict';
+/// <reference lib="dom.iterable" />
 
 // The note preview card (#71) under the Notes page's sections grid: a period
 // switch listing the periods that are on, a data switch (Example, and Last and
@@ -26,9 +26,39 @@
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = require('./engine.ts');
-const { card, navBlock } = require('./settings-frame-view.js');
-const { glow } = require('./notes-page-view.js');
+import { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } from './engine.ts';
+import type { Engine } from './engine.ts';
+import type { NotePreview, PreviewOptions, PreviewView } from './preview.ts';
+import type { SectionKey } from './sections.ts';
+import type { Period, PluginSettings } from './settings.ts';
+import { card, navBlock } from './settings-frame-view.ts';
+import type { SetIcon, SettingGroupClass } from './settings-frame-view.ts';
+import { glow } from './notes-page-view.ts';
+
+/** What the two switches have picked. */
+export interface PreviewState {
+  period: Period | null;
+  view: PreviewView;
+}
+
+export interface NotePreviewOptions {
+  SettingGroup: SettingGroupClass;
+  engine: Engine;
+  /** the live plugin settings */
+  settings: PluginSettings;
+  /** what is picked; edited in place */
+  state: PreviewState;
+  /** renders into `el` */
+  renderMarkdown: (markdown: string, el: HTMLElement) => Promise<void>;
+  setIcon: SetIcon;
+  /** told which period's note is shown */
+  onShow?: (period: Period) => void;
+}
+
+type SwitchId = 'period' | 'view';
+
+/** Where a switch's pill sits, as an animation keyframe. */
+type PillPlace = { transform: string; width: string };
 
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 const PILL_MS = 380;
@@ -41,34 +71,46 @@ const GONE_REDUCED_MS = 250;
 const SCROLL_MARGIN_PX = 28;
 
 /** A fresh preview state: no period picked yet, Example. The tab keeps it while Settings stays open. */
-function createPreviewState() {
+export function createPreviewState(): PreviewState {
   return { period: null, view: 'example' };
 }
 
-function prefersReducedMotion(el) {
+function prefersReducedMotion(el: HTMLElement): boolean {
   const win = (el.ownerDocument && el.ownerDocument.defaultView) || globalThis;
   return Boolean(win && typeof win.matchMedia === 'function' && win.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
-function sleep(ms) {
+function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-class NotePreviewView {
-  /**
-   * Builds the card under `body`; call `draw()` to fill it.
-   *
-   * @param {HTMLElement} body  the page body the card goes into
-   * @param {object} options
-   * @param {Function} options.SettingGroup  Obsidian's `SettingGroup`
-   * @param {object} options.engine  the plugin's engine
-   * @param {object} options.settings  the live plugin settings
-   * @param {{period: string|null, view: string}} options.state  what is picked; edited in place
-   * @param {(markdown: string, el: HTMLElement) => Promise<void>} options.renderMarkdown  renders into `el`
-   * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
-   * @param {(period: string) => void} [options.onShow]  told which period's note is shown
-   */
-  constructor(body, { SettingGroup, engine, settings, state, renderMarkdown, setIcon, onShow = () => {} }) {
+export class NotePreviewView {
+  engine: Engine;
+  setIcon: SetIcon;
+  settings: PluginSettings;
+  state: PreviewState;
+  renderMarkdown: NotePreviewOptions['renderMarkdown'];
+  onShow: (period: Period) => void;
+  queue: Promise<unknown>;
+  generation: number;
+  shownPeriod: Period | null;
+  shown: NotePreview | null;
+  block: HTMLElement | null;
+  marked: { period: Period; section: SectionKey } | null;
+  lit: SectionKey | null;
+  pillAt: Partial<Record<SwitchId, PillPlace>>;
+  periodBar: HTMLElement;
+  viewBar: HTMLElement;
+  whyEl: HTMLElement;
+  pageBox: HTMLElement;
+  footEl: HTMLElement;
+  page: HTMLElement | null;
+
+  /** Builds the card under `body`, the page body; call `draw()` to fill it. */
+  constructor(
+    body: HTMLElement,
+    { SettingGroup, engine, settings, state, renderMarkdown, setIcon, onShow = () => {} }: NotePreviewOptions,
+  ) {
     this.engine = engine;
     this.setIcon = setIcon;
     this.settings = settings;
@@ -80,7 +122,7 @@ class NotePreviewView {
     this.shownPeriod = null;
     this.shown = null;
     this.block = null;
-    // The last change's part, marked until the next change: {period, section}.
+    // The last change's part, marked until the next change.
     this.marked = null;
     // The section whose grid row the pointer or focus is on, lit in the note.
     this.lit = null;
@@ -109,7 +151,7 @@ class NotePreviewView {
   }
 
   /** The periods that are on, in order: the period switch lists only these. */
-  periods() {
+  periods(): Period[] {
     return periodsOn(this.settings);
   }
 
@@ -117,7 +159,7 @@ class NotePreviewView {
    * Runs `job` after every earlier one: draws never overlap, so a later
    * change (#72) always lands on the note drawn before it.
    */
-  enqueue(job) {
+  enqueue(job: () => unknown): Promise<unknown> {
     this.queue = this.queue
       .then(() => (this.live() ? job() : null))
       .catch((error) => console.error('Super Productive Time: preview', error));
@@ -125,7 +167,7 @@ class NotePreviewView {
   }
 
   /** Whether the card is still on the page: a redraw of the tab replaces it, and the old one goes quiet. */
-  live() {
+  live(): boolean {
     return this.pageBox.isConnected !== false;
   }
 
@@ -133,11 +175,11 @@ class NotePreviewView {
    * A grid box was ticked (`on`) or cleared: show `period`'s note and its
    * part going in or out. The grid has already applied the change.
    */
-  changed(period, section, on) {
+  changed(period: Period, section: SectionKey, on: boolean): Promise<unknown> {
     return this.enqueue(() => this.applyChange(period, section, on));
   }
 
-  async applyChange(period, section, on) {
+  async applyChange(period: Period, section: SectionKey, on: boolean): Promise<void> {
     this.marked = null;
     this.say(null);
     if (this.periods().includes(period)) this.state.period = period;
@@ -159,11 +201,11 @@ class NotePreviewView {
     this.marked = { period, section };
     this.mark(parts);
     for (const part of parts) glow(part, { ring: part.tagName === 'STRONG' });
-    this.scrollTo(parts[0]);
+    this.scrollTo(parts[0]!);
   }
 
   /** Whether the note shown has `section`, by `notePreview`'s section list. */
-  shows(section) {
+  shows(section: SectionKey): boolean {
     return Boolean(this.shown && this.shown.sections.includes(section));
   }
 
@@ -174,7 +216,7 @@ class NotePreviewView {
    * Example itself shows every section that can be ticked, so it has nowhere
    * else to go.
    */
-  async cannotShow(period, section, on) {
+  async cannotShow(period: Period, section: SectionKey, on: boolean): Promise<boolean> {
     if (this.state.view === 'example' || !this.shown) return false;
     const from = this.shown.label;
     const what = SECTION_LABELS[section] || section;
@@ -188,7 +230,7 @@ class NotePreviewView {
   }
 
   /** Shows `text` as the warning under the data switch, or clears it (`null`). */
-  say(text) {
+  say(text: string | null): void {
     this.whyEl.empty();
     if (!text) return;
     this.setIcon(this.whyEl.createSpan({ cls: 'spt-preview-why-icon' }), 'alert-circle');
@@ -196,7 +238,7 @@ class NotePreviewView {
   }
 
   /** The elements of `section`'s part in the note shown, as `notePreview` places it. */
-  partsOf(section) {
+  partsOf(section: SectionKey): HTMLElement[] {
     const part = this.shown && this.shown.parts && this.shown.parts[section];
     const block = this.block;
     if (!part || !block || typeof block.querySelectorAll !== 'function') return [];
@@ -206,24 +248,24 @@ class NotePreviewView {
       const stats = [...block.querySelectorAll('strong')].filter(
         (el) => !el.closest('table, h1, h2, h3, h4, h5, h6'),
       );
-      return stats[part.index] ? [stats[part.index]] : [];
+      return stats[part.index] ? [stats[part.index]!] : [];
     }
     const table = block.querySelectorAll('table')[part.index];
     if (!table) return [];
     if (part.kind === 'table') return [table];
-    return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean);
+    return [...table.querySelectorAll('tr')].map((row) => row.children[part.column!]).filter(Boolean) as HTMLElement[];
   }
 
   /**
    * Lights `section`'s part in the note shown while its grid row has the
    * pointer or focus; `null` puts the light out. A redrawn note keeps it.
    */
-  light(section) {
+  light(section: SectionKey | null): void {
     this.lit = section;
     this.paintLight();
   }
 
-  paintLight() {
+  paintLight(): void {
     const block = this.block;
     if (!block || typeof block.querySelectorAll !== 'function') return;
     for (const el of block.querySelectorAll('.spt-preview-lit')) el.removeClass('spt-preview-lit');
@@ -231,14 +273,14 @@ class NotePreviewView {
   }
 
   /** Marks the last change's part until the next change. */
-  mark(parts) {
+  mark(parts: readonly HTMLElement[]): void {
     for (const part of parts) part.addClass('spt-preview-mark');
   }
 
   /** Strikes `parts` out in red at once, fades them, and waits until they are gone. */
-  async strike(parts) {
-    this.scrollTo(parts[0]);
-    const reduced = prefersReducedMotion(parts[0]);
+  async strike(parts: readonly HTMLElement[]): Promise<void> {
+    this.scrollTo(parts[0]!);
+    const reduced = prefersReducedMotion(parts[0]!);
     for (const part of parts) {
       part.addClass('spt-preview-gone');
       if (!reduced && typeof part.animate === 'function') {
@@ -252,7 +294,7 @@ class NotePreviewView {
   }
 
   /** Scrolls the note so `part` is in view: smoothly, or at once with reduced motion. */
-  scrollTo(part) {
+  scrollTo(part: HTMLElement): void {
     const page = this.page;
     if (!page || typeof page.scrollTo !== 'function' || typeof part.getBoundingClientRect !== 'function') return;
     const top =
@@ -261,18 +303,18 @@ class NotePreviewView {
   }
 
   /** Redraws the card with the current settings and picks. */
-  draw() {
+  draw(): Promise<unknown> {
     return this.enqueue(() => this.drawNow());
   }
 
   /** Shows `period`'s note. */
-  pickPeriod(period) {
+  pickPeriod(period: Period): Promise<unknown> {
     this.state.period = period;
     return this.draw();
   }
 
   /** Shows `view` of the current note. */
-  pickView(view) {
+  pickView(view: PreviewView): Promise<unknown> {
     this.say(null);
     this.state.view = view;
     return this.draw();
@@ -283,12 +325,12 @@ class NotePreviewView {
    * with that section still on: the note as it was before a box was cleared.
    * Returns whether this draw is the one shown.
    */
-  async drawNow({ stillOn = null } = {}) {
+  async drawNow({ stillOn = null }: PreviewOptions = {}): Promise<boolean> {
     const periods = this.periods();
     if (periods.length === 0) return false;
     const generation = (this.generation += 1);
-    if (!periods.includes(this.state.period)) this.state.period = periods[0];
-    const period = this.state.period;
+    if (!periods.includes(this.state.period!)) this.state.period = periods[0]!;
+    const period = this.state.period!;
 
     const previews = await this.engine.notePreviews(period, { stillOn });
     if (generation !== this.generation) return false;
@@ -354,7 +396,7 @@ class NotePreviewView {
   }
 
   /** Whether `period` has no section turned on at all. */
-  nothingOn(period) {
+  nothingOn(period: Period): boolean {
     const sections = this.settings.periods[period].sections;
     return !this.engine.applicableSections(period).some((section) => sections[section] === true);
   }
@@ -363,14 +405,20 @@ class NotePreviewView {
    * A segmented switch in `bar`: one button per `[key, label]`, the picked
    * one pressed and under the pill. Focus stays on the option that had it.
    */
-  drawSwitch(bar, id, items, picked, pick) {
+  drawSwitch<Key extends string>(
+    bar: HTMLElement,
+    id: SwitchId,
+    items: readonly (readonly [Key, string])[],
+    picked: Key,
+    pick: (key: Key) => void,
+  ): void {
     const doc = bar.ownerDocument;
     const active = doc && doc.activeElement;
     const focused =
       active && typeof bar.contains === 'function' && bar.contains(active) ? active.getAttribute('data-spt-option') : null;
     bar.empty();
     const group = bar.createDiv({ cls: 'spt-switch' });
-    let pressed = null;
+    let pressed: HTMLElement | null = null;
     for (const [key, label] of items) {
       const on = key === picked;
       const button = group.createEl('button', {
@@ -393,7 +441,7 @@ class NotePreviewView {
    * highlight itself (no `is-pill-ready`), so an unlaid-out switch still shows
    * what is picked.
    */
-  placePill(group, pressed, id) {
+  placePill(group: HTMLElement, pressed: HTMLElement, id: SwitchId): void {
     const pill = group.createDiv({ cls: 'spt-switch-pill', attr: { 'aria-hidden': 'true' } });
     if (!pressed.offsetWidth || typeof pill.animate !== 'function') {
       delete this.pillAt[id];
@@ -412,7 +460,7 @@ class NotePreviewView {
   }
 
   /** Slides a note of another period in from the side it lies on. */
-  slideIn(page, fromRight) {
+  slideIn(page: HTMLElement, fromRight: boolean): void {
     if (typeof page.animate !== 'function' || prefersReducedMotion(page)) return;
     const offset = `translateX(${fromRight ? SLIDE_PX : -SLIDE_PX}px)`;
     page.animate([{ opacity: 0, transform: offset }, { opacity: 1, transform: 'none' }], {
@@ -421,8 +469,3 @@ class NotePreviewView {
     });
   }
 }
-
-module.exports = {
-  NotePreviewView,
-  createPreviewState,
-};

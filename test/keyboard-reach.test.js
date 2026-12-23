@@ -10,8 +10,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const { createEngine, createDefaultSettings } = require('../src/engine.ts');
-const { drawSettingsFrame } = require('../src/settings-frame-view.js');
-const { drawNotesPage } = require('../src/notes-page-view.js');
+const { drawSettingsFrame } = require('../src/settings-frame-view.ts');
+const { drawNotesPage } = require('../src/notes-page-view.ts');
 const { El, SettingGroup, setIcon, createObsidian, requirePlugin } = require('./acceptance/obsidian-stub.js');
 const { createEnv } = require('./helpers.js');
 

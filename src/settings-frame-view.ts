@@ -1,4 +1,4 @@
-'use strict';
+/// <reference lib="dom.iterable" />
 
 // The settings tab's frame (#68): three pages, General, Notes and Display,
 // picked with underline tabs that stay at the top while the page scrolls, and
@@ -10,13 +10,31 @@
 // `obsidian` itself. Which page shows is the tab's business, not the
 // settings': Settings always opens on General.
 
-const SETTINGS_PAGES = [
+import type { Setting, SettingGroup } from 'obsidian';
+import type { Period } from './settings.ts';
+
+declare global {
+  /** Whether focusing shows the focus ring; the compiler's DOM types lack it. */
+  interface FocusOptions {
+    focusVisible?: boolean | undefined;
+  }
+}
+
+/** Obsidian's `setIcon`. */
+export type SetIcon = (el: HTMLElement, icon: string) => void;
+
+/** Obsidian's `SettingGroup` class, handed in by the adapter. */
+export type SettingGroupClass = typeof SettingGroup;
+
+export const SETTINGS_PAGES = [
   { id: 'general', label: 'General', icon: 'gauge' },
   { id: 'notes', label: 'Notes', icon: 'notebook-pen' },
   { id: 'display', label: 'Display', icon: 'palette' },
-];
+] as const;
 
-const FIRST_PAGE = SETTINGS_PAGES[0].id;
+export type SettingsPage = (typeof SETTINGS_PAGES)[number]['id'];
+
+export const FIRST_PAGE = SETTINGS_PAGES[0].id;
 
 const PANEL_ID = 'spt-page-panel';
 
@@ -31,21 +49,21 @@ const PANEL_ID = 'spt-page-panel';
 const BLOCK_CLASSES = ['setting-item', 'setting-item-heading'];
 
 /** A wrapper under `el` that the up and down arrows stop on. */
-function navRow(el) {
+export function navRow(el: HTMLElement): HTMLDivElement {
   return el.createDiv({ cls: ['setting-item', 'spt-nav'], attr: { tabindex: '-1' } });
 }
 
 /** A wrapper under `el` that Tab enters and Escape returns to, but the arrows pass by. */
-function navBlock(el) {
+export function navBlock(el: HTMLElement): HTMLDivElement {
   return el.createDiv({ cls: [...BLOCK_CLASSES, 'spt-nav'], attr: { tabindex: '-1' } });
 }
 
 /** The keyboard model of the page tabs: the page `key` moves to from `index`, or null. */
-function pageForKey(index, key) {
+function pageForKey(index: number, key: string): SettingsPage | null {
   const last = SETTINGS_PAGES.length - 1;
-  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last }[key];
+  const next = ({ ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last } as Record<string, number | undefined>)[key];
   if (next === undefined) return null;
-  return SETTINGS_PAGES[(next + SETTINGS_PAGES.length) % SETTINGS_PAGES.length].id;
+  return SETTINGS_PAGES[(next + SETTINGS_PAGES.length) % SETTINGS_PAGES.length]!.id;
 }
 
 /**
@@ -54,33 +72,47 @@ function pageForKey(index, key) {
  * default, which is left alone; from a row it has just moved to the sidebar,
  * which this overrides.
  */
-function addEscapeStep(body, currentTab) {
+function addEscapeStep(body: HTMLElement, currentTab: HTMLElement): void {
   body.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
-    if (!event.target.matches('.setting-item')) return;
+    if (!(event.target as Element).matches('.setting-item')) return;
     event.preventDefault();
     currentTab.focus({ preventScroll: true, focusVisible: true });
   });
+}
+
+export interface SettingsFrameOptions {
+  /** the id of the page shown */
+  page: SettingsPage;
+  /** shows `page`; `focusTab` puts focus on its tab */
+  pick: (page: SettingsPage, options?: { focusTab?: boolean }) => void;
+  setIcon: SetIcon;
+}
+
+export interface SettingsFrame {
+  root: HTMLElement;
+  list: HTMLElement;
+  tabs: Record<SettingsPage, HTMLButtonElement>;
+  body: HTMLElement;
+  badge: HTMLElement | null;
 }
 
 /**
  * Draws the frame into `containerEl`: the tab list, then an empty page body
  * the caller fills (`frame.body`); `frame.tabs` holds each page's tab button
  * and `frame.badge` the empty problem count on General's tab.
- *
- * @param {object} options
- * @param {string} options.page  the id of the page shown
- * @param {(page: string) => void} options.pick  shows `page`
- * @param {(el: HTMLElement, icon: string) => void} options.setIcon  Obsidian's `setIcon`
  */
-function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
+export function drawSettingsFrame(
+  containerEl: HTMLElement,
+  { page, pick, setIcon }: SettingsFrameOptions,
+): SettingsFrame {
   const root = containerEl.createDiv({ cls: 'spt-settings' });
   // No aria-label on the list: Obsidian shows any aria-label as a hover
   // tooltip, and it would pop up over every tab. Each tab names itself.
   const list = root.createDiv({ cls: 'spt-page-tabs', attr: { role: 'tablist' } });
 
-  const tabs = {};
-  let badge = null;
+  const tabs = {} as Record<SettingsPage, HTMLButtonElement>;
+  let badge: HTMLElement | null = null;
   SETTINGS_PAGES.forEach((entry, index) => {
     const active = entry.id === page;
     const button = list.createEl('button', {
@@ -123,13 +155,24 @@ function drawSettingsFrame(containerEl, { page, pick, setIcon }) {
 }
 
 /**
+ * A `SettingGroup` with its header and its list of rows. Obsidian has both
+ * elements, but its published types leave them out.
+ */
+export type CardGroup = SettingGroup & { headerEl: HTMLElement; listEl: HTMLElement };
+
+export interface Card {
+  group: CardGroup;
+  add(configure: (setting: Setting) => void, focusKey?: string): Card;
+}
+
+/**
  * A native setting group (a card) under `el`. `add` builds one setting row in
  * it and marks the row so a redraw can put focus back on the same control.
  * Rows are marked by their place; one that is not always there takes its own
  * `focusKey`, so it never shifts the marks of the others.
  */
-function card(SettingGroup, el, heading, key = heading) {
-  const group = new SettingGroup(el);
+export function card(SettingGroup: SettingGroupClass, el: HTMLElement, heading: string, key: string = heading): Card {
+  const group = new SettingGroup(el) as CardGroup;
   if (heading) group.setHeading(heading);
   let rows = 0;
   return {
@@ -147,11 +190,21 @@ function card(SettingGroup, el, heading, key = heading) {
 
 const FOCUSABLE = 'input, select, textarea, button, [tabindex]';
 
+/** The control that had focus, as `rememberFocus` explains it. */
+export interface FocusMemory {
+  /** the marked element's `data-spt-focus` */
+  key: string | null;
+  /** the control's place among the marked element's focusables; -1 for that element itself */
+  index: number;
+  /** whether the focus ring showed; undefined when that cannot be told */
+  visible: boolean | undefined;
+}
+
 /**
  * Where focus is inside `containerEl`, as a key a later redraw can find again:
  * the nearest marked element and the control's place among its focusables.
  */
-function rememberFocus(containerEl) {
+export function rememberFocus(containerEl: HTMLElement): FocusMemory | null {
   const doc = containerEl.ownerDocument;
   const active = doc && doc.activeElement;
   if (!active || !containerEl.contains(active) || typeof active.closest !== 'function') return null;
@@ -170,20 +223,23 @@ function rememberFocus(containerEl) {
  * Focuses the control `memory` names after a redraw, without scrolling. When
  * it is gone, focuses the element marked `fallbackKey`, if one is given.
  */
-function restoreFocus(containerEl, memory, fallbackKey) {
+export function restoreFocus(containerEl: HTMLElement, memory: FocusMemory | null, fallbackKey?: string): void {
   if (!memory || typeof containerEl.querySelector !== 'function') return;
-  const find = (key) =>
-    [...containerEl.querySelectorAll('[data-spt-focus]')].find((el) => el.getAttribute('data-spt-focus') === key);
+  const find = (key: string | null) =>
+    [...containerEl.querySelectorAll<HTMLElement>('[data-spt-focus]')].find((el) => el.getAttribute('data-spt-focus') === key);
   const marked = find(memory.key);
-  let target = null;
-  if (!marked) target = fallbackKey && find(fallbackKey);
+  let target: HTMLElement | null | undefined = null;
+  if (!marked) target = fallbackKey ? find(fallbackKey) : null;
   else if (memory.index < 0) target = marked;
-  else target = marked.querySelectorAll(FOCUSABLE)[memory.index] || marked.querySelector(FOCUSABLE);
+  else target = marked.querySelectorAll<HTMLElement>(FOCUSABLE)[memory.index] || marked.querySelector<HTMLElement>(FOCUSABLE);
   if (target) target.focus({ preventScroll: true, focusVisible: memory.visible });
 }
 
+/** A period's control on the Notes page. */
+export type SettingsField = 'folder' | 'format' | 'enabled';
+
 /** How the Notes page marks each period's controls (#70). */
-const FIELD_SELECTORS = {
+const FIELD_SELECTORS: Record<SettingsField, (period: Period) => string> = {
   folder: (period) => `[data-spt-folder="${period}"]`,
   format: (period) => `[data-spt-format="${period}"]`,
   enabled: (period) => `[data-spt-focus="toggle:${period}"]`,
@@ -195,25 +251,16 @@ const FIELD_SELECTORS = {
  * that field is not shown (an off period has no folder box). Returns whether
  * a control took focus.
  */
-function focusSettingsField(containerEl, { period, field }) {
+export function focusSettingsField(
+  containerEl: HTMLElement,
+  { period, field }: { period: Period; field: SettingsField },
+): boolean {
   if (typeof containerEl.querySelector !== 'function') return false;
-  const control = [field, 'enabled']
-    .map((name) => containerEl.querySelector(FIELD_SELECTORS[name](period)))
+  const control = ([field, 'enabled'] as const)
+    .map((name) => containerEl.querySelector<HTMLElement>(FIELD_SELECTORS[name](period)))
     .find(Boolean);
   if (!control) return false;
   control.focus({ preventScroll: true });
   control.scrollIntoView({ block: 'center' });
   return true;
 }
-
-module.exports = {
-  SETTINGS_PAGES,
-  FIRST_PAGE,
-  drawSettingsFrame,
-  navRow,
-  navBlock,
-  card,
-  rememberFocus,
-  restoreFocus,
-  focusSettingsField,
-};
