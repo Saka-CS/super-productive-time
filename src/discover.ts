@@ -1,5 +1,3 @@
-'use strict';
-
 // Finding Super Productivity's automatic backups.
 //
 // Super Productivity writes backups into its Electron `userData` directory,
@@ -15,12 +13,79 @@
 // real machine, so the other two are deliberately reported as candidates but
 // not claimed as verified.
 
-const { backupFiles, readNewestReadable } = require('./backups.ts');
-const {
+import { backupFiles, readNewestReadable } from './backups.ts';
+import {
   discoveryReasonText,
   candidateReasonText,
   backupsStatusReasonText,
-} = require('./diagnosis.ts');
+} from './diagnosis.ts';
+import type { BackupsCapability, DiscoveryCapability, EngineEnv } from './env.ts';
+
+/** A directory that may hold backups, and what put it on the list. */
+export interface CandidateDirectory {
+  path: string;
+  source:
+    | 'windows-roaming'
+    | 'windows-msix'
+    | 'macos-application-support'
+    | 'flatpak'
+    | 'xdg-config'
+    | 'dot-config'
+    | 'snap'
+    | 'manual';
+}
+
+/** Why a candidate cannot be used. */
+export type CandidateReason = 'not-found' | 'unreadable' | 'no-backups' | 'no-readable-backup';
+
+/** A candidate that holds a readable backup. */
+export interface ReadableCandidate extends CandidateDirectory {
+  valid: true;
+  /** how many backup files it holds, readable or not */
+  count: number;
+  /** the newest readable backup's filename and time */
+  newest: string;
+  mtimeMs: number | null;
+  reason: null;
+  reasonText: null;
+}
+
+/** A candidate that cannot be used. */
+export interface FailedCandidate extends CandidateDirectory {
+  valid: false;
+  count: number;
+  newest: null;
+  mtimeMs: null;
+  reason: CandidateReason;
+  reasonText: string;
+}
+
+export type ScannedCandidate = ReadableCandidate | FailedCandidate;
+
+/** Why there is no usable backups directory. */
+export type BackupsReason =
+  | 'no-filesystem'
+  | 'discovery-failed'
+  | 'no-candidates'
+  | 'no-backups-found'
+  | 'no-readable-backup'
+  | 'backups-unreadable';
+
+/** The backups directory to read, or why there is none. */
+export type BackupsStatus = {
+  candidates: ScannedCandidate[];
+  /** detection, or the person's own setting */
+  source: 'auto' | 'setting';
+} & (
+  | { ok: true; directory: string; reason: null; reasonText: null }
+  | {
+      ok: false;
+      /** a manual directory that cannot be used; null when detection found none */
+      directory: string | null;
+      reason: BackupsReason;
+      reasonText: string;
+    }
+);
 
 // Any JSON file in the backups directory is a candidate; a file named like
 // Super Productivity's automatic backups is the common case, not a rule.
@@ -52,7 +117,7 @@ const WINDOWS_MSIX_SEGMENTS = [
 ];
 
 /** Joins path segments with the separator of the simulated platform. */
-function joinPath(platform, ...segments) {
+export function joinPath(platform: string, ...segments: string[]): string {
   const separator = platform === 'win32' ? '\\' : '/';
   const parts = segments
     .filter((segment) => typeof segment === 'string' && segment.length > 0)
@@ -65,13 +130,18 @@ function joinPath(platform, ...segments) {
   return parts.join(separator);
 }
 
-function homePath(profile, ...segments) {
+function homePath(profile: DiscoveryCapability, ...segments: string[]): string {
   return joinPath(profile.platform, profile.home, ...segments);
 }
 
-function windowsAppData(profile, variable, fallbackSegments) {
+function windowsAppData(
+  profile: DiscoveryCapability,
+  variable: string,
+  fallbackSegments: string[],
+): string {
   const env = profile.env || {};
-  const value = typeof env[variable] === 'string' ? env[variable].trim() : '';
+  const raw = env[variable];
+  const value = typeof raw === 'string' ? raw.trim() : '';
   return value || homePath(profile, ...fallbackSegments);
 }
 
@@ -79,9 +149,9 @@ function windowsAppData(profile, variable, fallbackSegments) {
  * Candidate backup directories for the injected platform, in probe order.
  * Duplicates are removed while preserving the first (most specific) position.
  */
-function candidateDirectories(profile) {
+export function candidateDirectories(profile: DiscoveryCapability): CandidateDirectory[] {
   const platform = profile.platform;
-  const candidates = [];
+  const candidates: CandidateDirectory[] = [];
 
   if (platform === 'win32') {
     const roaming = windowsAppData(profile, 'APPDATA', ['AppData', 'Roaming']);
@@ -113,7 +183,7 @@ function candidateDirectories(profile) {
 
   candidates.push({ path: homePath(profile, ...SNAP_SEGMENTS), source: 'snap' });
 
-  const seen = new Set();
+  const seen = new Set<string>();
   return candidates.filter((candidate) => {
     if (seen.has(candidate.path)) return false;
     seen.add(candidate.path);
@@ -121,7 +191,12 @@ function candidateDirectories(profile) {
   });
 }
 
-function candidateFailure(path, source, reason, count = 0) {
+function candidateFailure(
+  path: string,
+  source: CandidateDirectory['source'],
+  reason: CandidateReason,
+  count = 0,
+): FailedCandidate {
   return {
     path,
     source,
@@ -135,12 +210,12 @@ function candidateFailure(path, source, reason, count = 0) {
 }
 
 /** One directory of the local profile as a backups capability: list, read and stat. */
-function directoryCapability(profile, directory) {
+export function directoryCapability(profile: DiscoveryCapability, directory: string): BackupsCapability {
   return {
     list: async () => profile.listDir(directory),
     read: async (name) => profile.readFile(directory, name),
     stat:
-      typeof profile.stat === 'function' ? async (name) => profile.stat(directory, name) : undefined,
+      typeof profile.stat === 'function' ? async (name) => profile.stat!(directory, name) : undefined,
   };
 }
 
@@ -150,12 +225,15 @@ function directoryCapability(profile, directory) {
  * `mtimeMs` are the newest readable backup's. An unreadable candidate is a
  * recorded failure, not a thrown error.
  */
-async function scanCandidate(profile, candidate) {
-  let names;
+async function scanCandidate(
+  profile: DiscoveryCapability,
+  candidate: CandidateDirectory,
+): Promise<ScannedCandidate> {
+  let names: string[];
   try {
     names = await profile.listDir(candidate.path);
   } catch (error) {
-    const reason = error && error.code === 'ENOENT' ? 'not-found' : 'unreadable';
+    const reason = error && (error as { code?: unknown }).code === 'ENOENT' ? 'not-found' : 'unreadable';
     return candidateFailure(candidate.path, candidate.source, reason);
   }
 
@@ -185,7 +263,7 @@ async function scanCandidate(profile, candidate) {
 }
 
 /** Newest by file time when both have one, then by filename. */
-function newer(a, b) {
+function newer(a: ReadableCandidate, b: ReadableCandidate): number {
   if (a.mtimeMs !== null && b.mtimeMs !== null && a.mtimeMs !== b.mtimeMs) {
     return b.mtimeMs - a.mtimeMs;
   }
@@ -193,7 +271,7 @@ function newer(a, b) {
   return (b.mtimeMs || 0) - (a.mtimeMs || 0);
 }
 
-function discoveryOf(env) {
+export function discoveryOf(env: EngineEnv): DiscoveryCapability | null {
   try {
     const discovery = typeof env.discovery === 'function' ? env.discovery() : null;
     if (!discovery || typeof discovery.listDir !== 'function') return null;
@@ -203,7 +281,10 @@ function discoveryOf(env) {
   }
 }
 
-function failure(reason, candidates = []) {
+function failure(
+  reason: BackupsReason,
+  candidates: ScannedCandidate[] = [],
+): BackupsStatus & { ok: false } {
   return {
     ok: false,
     directory: null,
@@ -217,15 +298,12 @@ function failure(reason, candidates = []) {
 /**
  * Scans every known location and picks the candidate whose newest readable
  * backup is newest, by file time where the platform reports it.
- *
- * @returns {Promise<{ok: boolean, directory: string|null, candidates: object[],
- *   source: string, reason: string|null, reasonText: string|null}>}
  */
-async function discoverBackups(env) {
+export async function discoverBackups(env: EngineEnv): Promise<BackupsStatus> {
   const profile = discoveryOf(env);
   if (!profile) return failure('no-filesystem');
 
-  let candidates;
+  let candidates: CandidateDirectory[];
   try {
     candidates = candidateDirectories(profile);
   } catch {
@@ -233,7 +311,7 @@ async function discoverBackups(env) {
   }
   if (candidates.length === 0) return failure('no-candidates');
 
-  const scanned = [];
+  const scanned: ScannedCandidate[] = [];
   for (const candidate of candidates) {
     try {
       scanned.push(await scanCandidate(profile, candidate));
@@ -242,8 +320,8 @@ async function discoverBackups(env) {
     }
   }
 
-  const valid = scanned.filter((candidate) => candidate.valid).sort(newer);
-  if (valid.length === 0) {
+  const [best] = scanned.filter((candidate) => candidate.valid).sort(newer);
+  if (!best) {
     // Backup files that cannot be read are something to act on, unlike having
     // none, so they win over a folder that could not be opened.
     if (scanned.some((candidate) => candidate.reason === 'no-readable-backup')) {
@@ -258,7 +336,7 @@ async function discoverBackups(env) {
 
   return {
     ok: true,
-    directory: valid[0].path,
+    directory: best.path,
     candidates: scanned,
     source: 'auto',
     reason: null,
@@ -266,7 +344,7 @@ async function discoverBackups(env) {
   };
 }
 
-function manualBackupsDir(env) {
+function manualBackupsDir(env: EngineEnv): string {
   try {
     const settings = typeof env.settings === 'function' ? env.settings() : null;
     return String((settings && settings.backupsDir) || '').trim();
@@ -282,7 +360,7 @@ function manualBackupsDir(env) {
  * explain a choice that is unreadable, empty or without a readable backup
  * instead of silently replacing it.
  */
-async function backupsStatus(env) {
+export async function backupsStatus(env: EngineEnv): Promise<BackupsStatus> {
   const manual = manualBackupsDir(env);
   if (!manual) return discoverBackups(env);
 
@@ -299,7 +377,7 @@ async function backupsStatus(env) {
     };
   }
 
-  let scanned;
+  let scanned: ScannedCandidate;
   try {
     scanned = await scanCandidate(profile, { path: manual, source: 'manual' });
   } catch {
@@ -329,12 +407,3 @@ async function backupsStatus(env) {
     reasonText,
   };
 }
-
-module.exports = {
-  candidateDirectories,
-  discoverBackups,
-  backupsStatus,
-  discoveryOf,
-  directoryCapability,
-  joinPath,
-};

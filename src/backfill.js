@@ -10,9 +10,9 @@
 // creates holds only the hours block: no template is ever read or applied.
 
 const { PERIODS } = require('./settings.ts');
-const periods = require('./periods.js');
+const periods = require('./periods.ts');
 const { readCalendarConfiguration } = require('./calendar.ts');
-const snapshotModule = require('./snapshot.js');
+const snapshotModule = require('./snapshot.ts');
 const { DAY_KEY, isPlainObject } = require('./backups.ts');
 const { renderBlock, hasRenderableActivity } = require('./render.js');
 const hoursBlock = require('./hours-block.js');

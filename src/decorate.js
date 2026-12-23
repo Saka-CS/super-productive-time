@@ -5,7 +5,7 @@
 // Everything here is a no-op with an explanation when it cannot act. No
 // function throws; the adapter can call any of these from a vault event.
 
-const { recognizeNote } = require('./periods.js');
+const { recognizeNote } = require('./periods.ts');
 const { readCalendarConfiguration } = require('./calendar.ts');
 const {
   TRY_AGAIN,
@@ -15,7 +15,7 @@ const {
   noSnapshotDesktopText,
   noRenderableActivityText,
 } = require('./diagnosis.ts');
-const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.js');
+const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.ts');
 const { renderBlock, hasRenderableActivity } = require('./render.js');
 const hoursBlock = require('./hours-block.js');
 

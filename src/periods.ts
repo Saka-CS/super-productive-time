@@ -1,5 +1,3 @@
-'use strict';
-
 // Period recognition.
 //
 // Every function here receives the calendar configuration (calendar.ts) the
@@ -12,12 +10,83 @@
 //   2. its basename round-trips through that period's configured moment format.
 // The longest (most specific) matching folder wins.
 
-const { PERIODS } = require('./settings.ts');
-const { causeHint, describeReason } = require('./diagnosis.ts');
-const { formatDayKey } = require('./backups.ts');
-const { readCalendarConfiguration } = require('./calendar.ts');
+import type moment from 'moment';
+import { PERIODS } from './settings.ts';
+import type { Period } from './settings.ts';
+import { causeHint, describeReason } from './diagnosis.ts';
+import { formatDayKey } from './backups.ts';
+import { readCalendarConfiguration } from './calendar.ts';
+import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
+import type { EngineEnv } from './env.ts';
 
-const UNIT_BY_PERIOD = {
+/** The moment unit one period spans. */
+type PeriodUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
+
+/** Why a period is not usable. */
+export type PeriodReason =
+  | 'disabled-in-settings'
+  | 'empty-folder'
+  | 'empty-format'
+  | 'iso-weekly-format';
+
+/** One period's configuration with the usable-period rule applied. */
+export interface PeriodEntry {
+  period: Period;
+  format: string;
+  folder: string;
+  usable: boolean;
+  /** null when the period is usable */
+  reason: PeriodReason | null;
+}
+
+/** One period's public status row. */
+export interface PeriodStatus {
+  period: Period;
+  usable: boolean;
+  reason: PeriodReason | null;
+  reasonText: string | null;
+}
+
+/** One period's row on the settings tab's Notes page. */
+export interface PeriodRow {
+  line: string;
+  warn: boolean;
+  folderWarn: boolean;
+}
+
+/** A note recognised as a periodic note. */
+export interface RecognizedNote {
+  recognized: true;
+  period: Period;
+  /** the note's title, which names the period */
+  key: string;
+  format: string;
+  folder: string;
+  /** the first and last day key */
+  startDate: string;
+  endDate: string;
+  /** every day key of the period, in order */
+  days: string[];
+}
+
+/** A note that is not a periodic note, and what is known about why. */
+export interface UnrecognizedNote {
+  recognized: false;
+  reason:
+    | 'not-a-markdown-note'
+    | 'no-usable-period'
+    | 'not-in-period-folder'
+    | 'title-does-not-match-format';
+  diagnostics?: {
+    period: Period;
+    format?: string | null;
+    reason?: PeriodReason | null;
+  };
+}
+
+export type Recognition = RecognizedNote | UnrecognizedNote;
+
+export const UNIT_BY_PERIOD: Record<Period, PeriodUnit> = {
   daily: 'day',
   weekly: 'week',
   monthly: 'month',
@@ -25,7 +94,7 @@ const UNIT_BY_PERIOD = {
   yearly: 'year',
 };
 
-function normalizePath(path) {
+export function normalizePath(path: string): string {
   return String(path || '')
     .replace(/\\/g, '/')
     .replace(/\/+/g, '/')
@@ -34,7 +103,7 @@ function normalizePath(path) {
     .replace(/\/$/, '');
 }
 
-function normalizeFolder(folder) {
+export function normalizeFolder(folder: string): string {
   return normalizePath(folder).replace(/^\/+|\/+$/g, '');
 }
 
@@ -42,32 +111,32 @@ function normalizeFolder(folder) {
  * The vault path of the note named `key` in `folder`: the one path rule
  * refresh, backfill, the period rows and the note preview all share.
  */
-function notePathOf(folder, key) {
+export function notePathOf(folder: string, key: string): string {
   return normalizePath(`${normalizeFolder(folder)}/${key}.md`);
 }
 
 /** The vault path of the note `format` names for `date` in `folder`. */
-function periodNotePath(folder, format, date) {
+export function periodNotePath(folder: string, format: string, date: moment.Moment): string {
   return notePathOf(folder, date.format(format));
 }
 
-function basenameOf(path) {
+export function basenameOf(path: string): string {
   const normalized = normalizePath(path);
   const index = normalized.lastIndexOf('/');
   return index === -1 ? normalized : normalized.slice(index + 1);
 }
 
-function parentOf(path) {
+export function parentOf(path: string): string {
   const normalized = normalizePath(path);
   const index = normalized.lastIndexOf('/');
   return index === -1 ? '' : normalized.slice(0, index);
 }
 
-function isInsideFolder(path, folder) {
+function isInsideFolder(path: string, folder: string): boolean {
   return path.startsWith(`${folder}/`);
 }
 
-function removeEscapedCharacters(format) {
+function removeEscapedCharacters(format: string): string {
   return String(format || '').replace(/\[[^\]]*\]/g, '');
 }
 
@@ -76,7 +145,7 @@ function removeEscapedCharacters(format) {
  * cannot contain a slash. Recognition reads that segment, as the tools that
  * create periodic notes do.
  */
-function effectiveFormat(format) {
+export function effectiveFormat(format: string): string {
   const value = String(format || '');
   return value.split('/').pop() || value;
 }
@@ -86,7 +155,7 @@ function effectiveFormat(format) {
  * moment: it silently ignores the week tokens. Recognition re-parses with the
  * month/day tokens stripped, so the week tokens decide which week a note is.
  */
-function isAmbiguousWeeklyFormat(format, period) {
+function isAmbiguousWeeklyFormat(format: string, period: Period): boolean {
   if (period !== 'weekly') return false;
   const clean = removeEscapedCharacters(format);
   return (
@@ -98,7 +167,12 @@ function isAmbiguousWeeklyFormat(format, period) {
 /**
  * The date a period key names. Returns null when the key does not parse.
  */
-function parsePeriodKey(moment, key, period, format) {
+function parsePeriodKey(
+  moment: PrivateDates['moment'],
+  key: string,
+  period: Period,
+  format: string,
+): moment.Moment | null {
   const pattern = effectiveFormat(format);
   if (!pattern) return null;
 
@@ -119,7 +193,7 @@ function parsePeriodKey(moment, key, period, format) {
  * note named with them would cover different days than its title, so such a
  * format counts as not set up.
  */
-function usesIsoWeekTokens(format) {
+function usesIsoWeekTokens(format: string): boolean {
   return /[GWE]/.test(removeEscapedCharacters(effectiveFormat(format)));
 }
 
@@ -132,13 +206,13 @@ function usesIsoWeekTokens(format) {
  * Type inference needs the unusable entries too: a note may match the Daily
  * format while the Daily folder is missing.
  */
-function periodEntries(calendar) {
+function periodEntries(calendar: CalendarConfiguration): PeriodEntry[] {
   return PERIODS.map((period) => {
     const raw = calendar.periods[period];
     const format = raw.format;
     const folder = normalizeFolder(raw.folder);
 
-    let reason = null;
+    let reason: PeriodReason | null = null;
     if (!raw.enabled) reason = 'disabled-in-settings';
     else if (!folder) reason = 'empty-folder';
     else if (!format.trim()) reason = 'empty-format';
@@ -149,12 +223,12 @@ function periodEntries(calendar) {
 }
 
 /** The periods this plugin may decorate. */
-function usablePeriods(calendar) {
+export function usablePeriods(calendar: CalendarConfiguration): PeriodEntry[] {
   return periodEntries(calendar).filter((entry) => entry.usable);
 }
 
 /** Whether a basename round-trips through one period's configured format. */
-function matchesFormat(moment, entry, key) {
+function matchesFormat(moment: PrivateDates['moment'], entry: PeriodEntry, key: string): boolean {
   if (!entry.format) return false;
   const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
   return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
@@ -164,36 +238,43 @@ function matchesFormat(moment, entry, key) {
  * The one period whose filename format a note's basename matches, usable or
  * not. Zero or several matching periods are ambiguous and return null.
  */
-function singleInferredPeriod(env, calendar, path) {
+function singleInferredPeriod(
+  env: EngineEnv,
+  calendar: CalendarConfiguration,
+  path: string,
+): PeriodEntry | null {
   const key = basenameOf(path).replace(/\.md$/i, '');
   const matches = periodEntries(calendar).filter((entry) =>
     matchesFormat(calendar.moment, entry, key),
   );
-  return matches.length === 1 ? matches[0] : null;
+  return matches.length === 1 ? matches[0]! : null;
 }
 
 /** Diagnosis for a note inside exactly one period's folder but with a wrong title. */
-function titleFormatDiagnostics(candidates) {
+function titleFormatDiagnostics(candidates: PeriodEntry[]): { period: Period; format: string } | null {
   if (candidates.length !== 1) return null;
-  const [entry] = candidates;
+  const entry = candidates[0]!;
   if (!entry.format) return null;
   return { period: entry.period, format: entry.format };
 }
 
 /**
- * One period's public status row: {period, usable, reason, reasonText}.
+ * One period's public status row.
  * The reason prose comes from the shared diagnosis catalog, so a status row
  * and a Notice can never describe the same cause differently. The text is the
  * cause followed by its fix; setup health prefixes the period label.
  */
-function statusRow(entry) {
+function statusRow(entry: PeriodEntry): PeriodStatus {
   const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
   if (!entry.reason) return { ...row, reasonText: null };
   return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
 }
 
 /** `calendar` is the operation's configuration; a lone status read builds its own. */
-function periodStatus(env, calendar = readCalendarConfiguration(env)) {
+export function periodStatus(
+  env: EngineEnv,
+  calendar: CalendarConfiguration = readCalendarConfiguration(env),
+): PeriodStatus[] {
   return periodEntries(calendar).map(statusRow);
 }
 
@@ -201,12 +282,10 @@ function periodStatus(env, calendar = readCalendarConfiguration(env)) {
  * One period's row on the settings tab's Notes page: the line under its name
  * and whether the row (and its folder box) warns. Read live, so the tab can
  * redraw the row on every keystroke.
- *
- * @returns {{line: string, warn: boolean, folderWarn: boolean}}
  */
-function periodRow(env, period) {
+export function periodRow(env: EngineEnv, period: Period): PeriodRow {
   const calendar = readCalendarConfiguration(env);
-  const entry = periodEntries(calendar).find((candidate) => candidate.period === period);
+  const entry = periodEntries(calendar).find((candidate) => candidate.period === period)!;
   if (entry.reason === 'disabled-in-settings') return { line: 'Off', warn: false, folderWarn: false };
   if (entry.reason === 'empty-folder') {
     return { line: 'Set a folder, or no note is written.', warn: true, folderWarn: true };
@@ -218,10 +297,10 @@ function periodRow(env, period) {
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 
-function rangeDays(parsed, unit) {
+function rangeDays(parsed: moment.Moment, unit: PeriodUnit): string[] {
   const start = parsed.clone().startOf(unit);
   const end = parsed.clone().endOf(unit);
-  const days = [];
+  const days: string[] = [];
   const cursor = start.clone();
   while (cursor.isSameOrBefore(end, 'day')) {
     days.push(formatDayKey(cursor));
@@ -234,7 +313,7 @@ function rangeDays(parsed, unit) {
  * The day keys of the `period` holding `date` (a moment in the calendar's
  * private locale), as a recognised note of that period would carry them.
  */
-function periodDaysAt(period, date) {
+export function periodDaysAt(period: Period, date: moment.Moment): string[] {
   return rangeDays(date, UNIT_BY_PERIOD[period]);
 }
 
@@ -243,7 +322,11 @@ function periodDaysAt(period, date) {
  * month/year) day keys, because every later operation aggregates by day.
  * `calendar` is the operation's configuration; a lone recognition builds its own.
  */
-function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
+export function recognizeNote(
+  env: EngineEnv,
+  path: string,
+  calendar: CalendarConfiguration = readCalendarConfiguration(env),
+): Recognition {
   const normalized = normalizePath(path);
 
   if (!/\.md$/i.test(normalized)) {
@@ -311,19 +394,3 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     ...(titleDiagnostics ? { diagnostics: titleDiagnostics } : {}),
   };
 }
-
-module.exports = {
-  UNIT_BY_PERIOD,
-  normalizePath,
-  normalizeFolder,
-  notePathOf,
-  periodNotePath,
-  basenameOf,
-  parentOf,
-  effectiveFormat,
-  usablePeriods,
-  periodStatus,
-  periodRow,
-  recognizeNote,
-  periodDaysAt,
-};

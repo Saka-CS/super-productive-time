@@ -6,7 +6,7 @@
 // the block in a note belongs to hours-block.js, which imports the marker
 // strings from here.
 
-const { dayTotalMs } = require('./snapshot.js');
+const { dayTotalMs } = require('./snapshot.ts');
 const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = require('./backups.ts');
 const { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } = require('./sections.ts');
 const { hasWeekendShare } = require('./weekdays.ts');

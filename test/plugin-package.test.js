@@ -191,8 +191,8 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
   assert.ok(ENGINE_MODULES.includes('engine.js'));
   assert.ok(ENGINE_MODULES.includes('render.js'));
   assert.ok(ENGINE_MODULES.includes('decorate.js'));
-  assert.ok(ENGINE_MODULES.includes('snapshot.js'));
-  assert.ok(ENGINE_MODULES.includes('discover.js'));
+  assert.ok(ENGINE_MODULES.includes('snapshot.ts'));
+  assert.ok(ENGINE_MODULES.includes('discover.ts'));
 
   for (const name of ENGINE_MODULES) {
     const fullPath = path.join(SOURCE_DIR, name);
@@ -206,12 +206,12 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
     assert.ok(require(fullPath), `${name} should load`);
   }
 
-  const discoverySource = fs.readFileSync(path.join(SOURCE_DIR, 'discover.js'), 'utf8');
+  const discoverySource = fs.readFileSync(path.join(SOURCE_DIR, 'discover.ts'), 'utf8');
   assert.doesNotMatch(discoverySource, /process\.(platform|env)|os\.homedir\s*\(/);
 });
 
 test('render, hours-block, decorate and snapshot never reference a filesystem module', () => {
-  for (const name of ['render.js', 'hours-block.js', 'decorate.js', 'snapshot.js']) {
+  for (const name of ['render.js', 'hours-block.js', 'decorate.js', 'snapshot.ts']) {
     const source = read(name);
     assert.doesNotMatch(source, /['"](?:node:)?(?:fs|path|os|child_process)['"]/, name);
     assert.doesNotMatch(source, /window\.require/, name);

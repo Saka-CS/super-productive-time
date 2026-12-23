@@ -1,5 +1,3 @@
-'use strict';
-
 // The hours snapshot: the single derived document every render reads.
 //
 // Read and written only through the environment's `snapshotFile`; where that
@@ -7,7 +5,7 @@
 // readable backup before a render; mobile never builds it and uses whatever
 // sync delivered. A failed build never deletes or rewrites an existing snapshot.
 
-const {
+import {
   DAY_KEY,
   isPlainObject,
   positiveCount,
@@ -15,18 +13,100 @@ const {
   aggregateActivity,
   formatSnapshotTimestamp,
   readNewestReadable,
-} = require('./backups.ts');
-const { discoveryOf, directoryCapability, backupsStatus } = require('./discover.js');
-const { logFailure } = require('./diagnosis.ts');
+} from './backups.ts';
+import type { ActivityByDay, HoursByDay, ReadableBackup } from './backups.ts';
+import { discoveryOf, directoryCapability, backupsStatus } from './discover.ts';
+import type { BackupsReason, BackupsStatus } from './discover.ts';
+import { logFailure } from './diagnosis.ts';
+import type { BackupsCapability, EngineEnv } from './env.ts';
 
-function serialize(snapshot) {
+/** The hours snapshot, as a build writes it. */
+export interface HoursSnapshot {
+  /** when it was built, by `formatSnapshotTimestamp` */
+  generatedAt: string;
+  /** the backup's filename; null only for the Example, which has none */
+  sourceBackup: string | null;
+  /** tracked milliseconds */
+  days: HoursByDay;
+  activity: ActivityByDay;
+}
+
+/**
+ * A snapshot as it is read. Only the timestamp and `days` being an object are
+ * checked: the file may be hand-edited, partially synced or older than activity
+ * data, so each reader checks the days, activity and source it uses.
+ */
+export interface StoredSnapshot {
+  generatedAt: string;
+  sourceBackup?: unknown;
+  days: Record<string, unknown>;
+  activity?: unknown;
+}
+
+/** What reading the snapshot gave: a snapshot, or why there is none. */
+export type SnapshotRead =
+  | {
+      snapshot: StoredSnapshot;
+      reason: null;
+      /** null when the timestamp is not a date */
+      ageMs: number | null;
+    }
+  | {
+      snapshot: null;
+      reason: 'snapshot-unreadable' | 'no-snapshot' | 'invalid-snapshot';
+      ageMs: null;
+    };
+
+/** Why a build produced no snapshot. */
+export type BuildFailureReason = BackupsReason | 'snapshot-write-failed' | 'snapshot-build-failed';
+
+/** A build that produced no snapshot. */
+export interface FailedBuild {
+  ok: false;
+  reason: BuildFailureReason;
+  snapshot: null;
+  path: string;
+  ageMs: null;
+}
+
+/** What building the snapshot gave. */
+export type SnapshotBuild =
+  | { ok: true; reason: null; snapshot: HoursSnapshot; path: string; ageMs: number }
+  | FailedBuild;
+
+/** One operation's snapshot: the build it tried and what it then reads. */
+export interface PreparedSnapshot {
+  capability: BackupsCapability | null;
+  build: SnapshotBuild;
+  read: SnapshotRead;
+}
+
+/** How a build runs. */
+export interface BuildOptions {
+  /** `false` builds in memory only */
+  write?: boolean;
+}
+
+/** The compact snapshot facts every outcome and Notice carries. */
+export interface SnapshotInfo {
+  generatedAt: string;
+  /** as stored, so unchecked */
+  sourceBackup: unknown;
+  ageMs: number | null;
+}
+
+/** The backups capability, or why there is none. */
+type ResolvedCapability =
+  | { capability: BackupsCapability; reason: null }
+  | { capability: null; reason: BackupsReason };
+
+export function serialize(snapshot: HoursSnapshot): string {
   return `${JSON.stringify(snapshot, null, 2)}\n`;
 }
 
-function validSnapshot(value) {
+function validSnapshot(value: unknown): value is StoredSnapshot {
   return (
-    value &&
-    typeof value === 'object' &&
+    isPlainObject(value) &&
     typeof value.generatedAt === 'string' &&
     isPlainObject(value.days)
   );
@@ -42,14 +122,14 @@ function validSnapshot(value) {
  * provide `env.backups()` keep working through the fallback below; the adapter
  * supplies `isDesktop` and `discovery` only.
  */
-async function resolveCapability(env) {
+export async function resolveCapability(env: EngineEnv): Promise<ResolvedCapability> {
   if (typeof env.isDesktop === 'function' && !env.isDesktop()) {
     return { capability: null, reason: 'no-filesystem' };
   }
 
   const discovery = discoveryOf(env);
   if (discovery) {
-    let source;
+    let source: BackupsStatus;
     try {
       source = await backupsStatus(env);
     } catch {
@@ -67,7 +147,7 @@ async function resolveCapability(env) {
 }
 
 /** A build result that produced no snapshot. */
-function failedBuild(reason, path) {
+function failedBuild(reason: BuildFailureReason, path: string): FailedBuild {
   return { ok: false, reason, snapshot: null, path, ageMs: null };
 }
 
@@ -76,9 +156,13 @@ function failedBuild(reason, path) {
  * snapshot is built in memory only, so a plan can count accurately without
  * writing the snapshot file. Never throws.
  */
-async function buildWith(env, capability, { write }) {
+async function buildWith(
+  env: EngineEnv,
+  capability: BackupsCapability,
+  { write }: BuildOptions,
+): Promise<SnapshotBuild> {
   const path = env.snapshotFile.path;
-  let readable;
+  let readable: ReadableBackup | null;
   try {
     readable = await readNewestReadable(capability);
   } catch {
@@ -89,7 +173,7 @@ async function buildWith(env, capability, { write }) {
     return failedBuild('no-readable-backup', path);
   }
 
-  const snapshot = {
+  const snapshot: HoursSnapshot = {
     generatedAt: formatSnapshotTimestamp(env.now()),
     sourceBackup: readable.name,
     days: aggregate(readable.backup),
@@ -114,16 +198,12 @@ async function buildWith(env, capability, { write }) {
  * Resolves the capability, builds (persisting unless `write:false`) and reads
  * the snapshot once. Bulk operations reuse one prepared result so a directory
  * of notes renders from a single backup instead of one read per note.
- *
- * @param {object} env
- * @param {{write?: boolean}} [options] `write:false` builds in memory only
- * @returns {Promise<{capability: object|null, build: object|null, read: object}>}
  */
-async function prepareSnapshot(env, options = {}) {
+export async function prepareSnapshot(env: EngineEnv, options: BuildOptions = {}): Promise<PreparedSnapshot> {
   const write = options.write !== false;
 
-  let capability = null;
-  let build = null;
+  let capability: BackupsCapability | null = null;
+  let build: SnapshotBuild;
   try {
     const resolved = await resolveCapability(env);
     capability = resolved.capability;
@@ -136,7 +216,7 @@ async function prepareSnapshot(env, options = {}) {
     build = failedBuild('snapshot-build-failed', env.snapshotFile.path);
   }
 
-  let read;
+  let read: SnapshotRead;
   try {
     read = await readSnapshot(env);
   } catch {
@@ -153,16 +233,13 @@ async function prepareSnapshot(env, options = {}) {
 }
 
 /** Rebuilds the snapshot, persisting it unless `write:false`. Never throws. */
-async function rebuildSnapshot(env, options = {}) {
+export async function rebuildSnapshot(env: EngineEnv, options: BuildOptions = {}): Promise<SnapshotBuild> {
   return (await prepareSnapshot(env, options)).build;
 }
 
-/**
- * Reads the snapshot file as it currently stands.
- * @returns {Promise<{snapshot: object|null, reason: string|null, ageMs: number|null}>}
- */
-async function readSnapshot(env) {
-  let raw;
+/** Reads the snapshot file as it currently stands. */
+export async function readSnapshot(env: EngineEnv): Promise<SnapshotRead> {
+  let raw: string | null;
   try {
     raw = await env.snapshotFile.read();
   } catch {
@@ -172,7 +249,7 @@ async function readSnapshot(env) {
     return { snapshot: null, reason: 'no-snapshot', ageMs: null };
   }
 
-  let snapshot;
+  let snapshot: unknown;
   try {
     snapshot = JSON.parse(String(raw).replace(/^\uFEFF/, ''));
   } catch {
@@ -195,7 +272,7 @@ async function readSnapshot(env) {
  * expected to hold only positive values; summing the positive ones keeps a
  * hand-edited or partially synced file honest.
  */
-function dayTotalMs(projects) {
+export function dayTotalMs(projects: unknown): number {
   if (!isPlainObject(projects)) return 0;
   let total = 0;
   for (const value of Object.values(projects)) {
@@ -206,7 +283,7 @@ function dayTotalMs(projects) {
 }
 
 /** The compact snapshot facts every outcome and Notice carries. */
-function snapshotInfo(read) {
+export function snapshotInfo(read: SnapshotRead | null): SnapshotInfo | null {
   if (!read || !read.snapshot) return null;
   return {
     generatedAt: read.snapshot.generatedAt,
@@ -218,7 +295,7 @@ function snapshotInfo(read) {
 /**
  * How many days in the snapshot carry tracked hours.
  */
-function trackedDayCount(snapshot) {
+export function trackedDayCount(snapshot: StoredSnapshot | null): number {
   const days = snapshot && snapshot.days;
   if (!isPlainObject(days)) return 0;
 
@@ -235,11 +312,11 @@ function trackedDayCount(snapshot) {
  * without an `activity` object predates activity data, so the count falls
  * back to tracked days; no snapshot counts zero.
  */
-function activityDayCount(snapshot) {
+export function activityDayCount(snapshot: StoredSnapshot | null): number {
   const activity = snapshot && snapshot.activity;
-  if (!isPlainObject(activity)) return trackedDayCount(snapshot);
+  if (!snapshot || !isPlainObject(activity)) return trackedDayCount(snapshot);
 
-  const days = new Set();
+  const days = new Set<string>();
   const tracked = isPlainObject(snapshot.days) ? snapshot.days : {};
   for (const [day, projects] of Object.entries(tracked)) {
     if (DAY_KEY.test(day) && dayTotalMs(projects) > 0) days.add(day);
@@ -254,7 +331,7 @@ function activityDayCount(snapshot) {
 }
 
 /** `just now`, `3 minutes old`, `2 hours old`, `4 days old`. */
-function formatAge(ageMs) {
+export function formatAge(ageMs: number | null | undefined): string {
   if (ageMs === null || ageMs === undefined || !Number.isFinite(ageMs)) return 'age unknown';
   if (ageMs < 60 * 1000) return 'just now';
 
@@ -267,16 +344,3 @@ function formatAge(ageMs) {
   const days = Math.floor(hours / 24);
   return `${days} day${days === 1 ? '' : 's'} old`;
 }
-
-module.exports = {
-  serialize,
-  resolveCapability,
-  prepareSnapshot,
-  rebuildSnapshot,
-  readSnapshot,
-  dayTotalMs,
-  snapshotInfo,
-  trackedDayCount,
-  activityDayCount,
-  formatAge,
-};
