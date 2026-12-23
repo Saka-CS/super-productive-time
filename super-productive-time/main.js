@@ -713,7 +713,7 @@ function normalizeFolder(folder) {
   return normalizePath(folder).replace(/^\/+|\/+$/g, "");
 }
 function notePathOf(folder, key) {
-  return normalizePath(`${normalizeFolder(folder)}/${key}.md`);
+  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(key)}.md`);
 }
 function periodNotePath(folder, format, date) {
   return notePathOf(folder, date.format(format));
@@ -729,9 +729,11 @@ function isInsideFolder(path, folder) {
 function removeEscapedCharacters(format) {
   return String(format || "").replace(/\[[^\]]*\]/g, "");
 }
+function pathFormat(format) {
+  return format.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+}
 function effectiveFormat(format) {
-  const value = String(format || "");
-  return value.split("/").pop() || value;
+  return pathFormat(format).split("/").pop();
 }
 function isAmbiguousWeeklyFormat(format, period) {
   if (period !== "weekly") return false;
@@ -751,12 +753,13 @@ function parseTitle(moment2, title, period, format) {
   const parsed = moment2(title, stripped, false);
   return parsed.format(pattern) === title ? parsed : null;
 }
-function pathFormat(format) {
-  return format.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
-}
 var PROBE_DAYS = [
   [2019, 9, 14],
-  [2022, 11, 25]
+  // a Monday
+  [2022, 11, 25],
+  // a Sunday, late in its quarter
+  [2024, 11, 30]
+  // in week 1 of 2025, so a week needs its own year
 ];
 function namesFullDate({ englishMoment }, format) {
   return PROBE_DAYS.every((day) => {
@@ -794,17 +797,18 @@ function withoutExtension(path) {
   return path.replace(/\.md$/i, "");
 }
 function readPeriodKey(dates, entry, datedPath) {
-  const title = datedPath.slice(datedPath.lastIndexOf("/") + 1);
   if (!spreadsDateOverFolders(dates, entry)) {
+    const title = datedPath.slice(datedPath.lastIndexOf("/") + 1);
     const date2 = parseTitle(dates.moment, title, entry.period, entry.format);
-    return date2 && { key: title, date: date2 };
+    if (date2) return { key: title, date: date2 };
   }
+  if (entry.period !== "daily") return null;
   const date = parseExactly(dates.moment, datedPath, pathFormat(entry.format));
   return date && { key: datedPath, date };
 }
 function matchesFormat(dates, entry, path) {
   if (!entry.format) return false;
-  const parts = pathFormat(entry.format).split("/").length;
+  const parts = dates.now().format(pathFormat(entry.format)).split("/").length;
   const trailing = withoutExtension(path).split("/").slice(-parts).join("/");
   return readPeriodKey(dates, entry, trailing) !== null;
 }
@@ -2988,7 +2992,7 @@ function noteName(calendar, period, date) {
   const config = calendar.periods[period];
   if (!config.format.trim()) return { title: "", path: "" };
   const path = periodNotePath(config.folder, config.format, date);
-  return { title: basenameOf(path).replace(/\.md$/i, ""), path };
+  return { title: withoutExtension(basenameOf(path)), path };
 }
 function previewOf(calendar, settings, period, view, snapshot) {
   const label = viewLabel(period, view);

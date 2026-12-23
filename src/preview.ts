@@ -12,7 +12,7 @@ import type { CalendarConfiguration } from './calendar.ts';
 import type { EngineEnv } from './env.ts';
 import { readSnapshot } from './snapshot.ts';
 import type { StoredSnapshot } from './snapshot.ts';
-import { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } from './periods.ts';
+import { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath, withoutExtension } from './periods.ts';
 import { SECTION_ADD_ONS, applicableSections, renderBlockBody } from './render.ts';
 import type { RenderedBody, SectionParts } from './render.ts';
 import type { SectionKey } from './sections.ts';
@@ -116,7 +116,7 @@ function noteName(
   const config = calendar.periods[period];
   if (!config.format.trim()) return { title: '', path: '' };
   const path = periodNotePath(config.folder, config.format, date);
-  return { title: basenameOf(path).replace(/\.md$/i, ''), path };
+  return { title: withoutExtension(basenameOf(path)), path };
 }
 
 /** One view of `period`'s note, from an already read snapshot (null when there is none). */

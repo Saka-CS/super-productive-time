@@ -1,6 +1,6 @@
 // The calendar configuration: every period's switch, folder and filename
-// format, the weekend days, and the operation's private dates (week start and
-// language).
+// format, the weekend days, and the operation's dates (the plugin's own
+// week start and language).
 //
 // `readCalendarConfiguration` is the only place that turns the plugin's
 // settings into this configuration. Every operation (recognition, status,

@@ -120,7 +120,7 @@ export function normalizeFolder(folder: unknown): string {
  * refresh, backfill, the period rows and the note preview all share.
  */
 export function notePathOf(folder: string, key: string): string {
-  return normalizePath(`${normalizeFolder(folder)}/${key}.md`);
+  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(key)}.md`);
 }
 
 /** The vault path of the note `format` names for `date` in `folder`. */
@@ -148,6 +148,11 @@ function removeEscapedCharacters(format: string): string {
   return String(format || '').replace(/\[[^\]]*\]/g, '');
 }
 
+/** A format's slashes as they end up in a note's path: single, none at the ends. */
+function pathFormat(format: string): string {
+  return format.replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
+}
+
 /**
  * Only the last `/` segment of a format names the file, because a filename
  * cannot contain a slash. Recognition reads that segment, as the tools that
@@ -155,8 +160,7 @@ function removeEscapedCharacters(format: string): string {
  * (`readPeriodKey`).
  */
 function effectiveFormat(format: string): string {
-  const value = String(format || '');
-  return value.split('/').pop() || value;
+  return pathFormat(format).split('/').pop()!;
 }
 
 /**
@@ -200,25 +204,23 @@ function parseTitle(
   return parsed.format(pattern) === title ? parsed : null;
 }
 
-/** A format's slashes as they end up in a note's path: single, none at the ends. */
-function pathFormat(format: string): string {
-  return format.replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
-}
-
 /**
- * Two days that share no year, month or day of the month. Neither is the first
- * of its month or in January, which moment fills in for a missing part, and one
- * is not in its quarter's first month, which moment fills in for a quarter.
+ * Days that a format without a full date cannot all read back, as
+ * `[year, month from 0, day]`. moment fills in a missing part with the current
+ * year, January, the first of the month, the first month of the quarter or the
+ * first day of the week, and each of those is wrong for one of these days.
  */
 const PROBE_DAYS = [
-  [2019, 9, 14],
-  [2022, 11, 25],
+  [2019, 9, 14], // a Monday
+  [2022, 11, 25], // a Sunday, late in its quarter
+  [2024, 11, 30], // in week 1 of 2025, so a week needs its own year
 ];
 
 /**
  * Whether `format` names a full date: moment reads the same day back from what
  * the format writes. Asking moment covers every way to write a date (`L`,
- * `DDDD`, `Do`, ...) without a list of tokens.
+ * `DDDD`, `Do`, ...) without a list of tokens, and turns down formats moment
+ * cannot read back.
  */
 function namesFullDate({ englishMoment }: PrivateDates, format: string): boolean {
   return PROBE_DAYS.every((day) => {
@@ -277,39 +279,39 @@ export function usablePeriods(calendar: CalendarConfiguration): PeriodEntry[] {
 }
 
 /** `path` without its `.md`. */
-function withoutExtension(path: string): string {
+export function withoutExtension(path: string): string {
   return path.replace(/\.md$/i, '');
 }
 
 /**
- * The date `entry`'s format reads from a note, and the key that names it.
- * A daily note is read from `datedPath`, its path below the Daily folder, as
- * Obsidian's core Daily notes does; failing that from its title, but only when
- * the filename part of the format names a full date. Every other period is
- * read from the title alone.
+ * The date `entry`'s format reads from a note, and the key that names it: the
+ * title when that names the date, otherwise, for a daily note, its path below
+ * the Daily folder (`datedPath`), as in Obsidian's core Daily notes. A title
+ * that is a full date settles the day, so its folders need no check.
  */
 function readPeriodKey(
   dates: PrivateDates,
   entry: PeriodEntry,
   datedPath: string,
 ): { key: string; date: moment.Moment } | null {
-  const title = datedPath.slice(datedPath.lastIndexOf('/') + 1);
   if (!spreadsDateOverFolders(dates, entry)) {
-    // The title of a note whose whole path matches is that same full date.
+    const title = datedPath.slice(datedPath.lastIndexOf('/') + 1);
     const date = parseTitle(dates.moment, title, entry.period, entry.format);
-    return date && { key: title, date };
+    if (date) return { key: title, date };
   }
+  if (entry.period !== 'daily') return null;
   const date = parseExactly(dates.moment, datedPath, pathFormat(entry.format));
   return date && { key: datedPath, date };
 }
 
 /**
  * Whether a note reads as one of `entry`'s, wherever it sits: as many trailing
- * parts of its path as the format has are compared.
+ * parts of its path as the format writes are compared.
  */
 function matchesFormat(dates: PrivateDates, entry: PeriodEntry, path: string): boolean {
   if (!entry.format) return false;
-  const parts = pathFormat(entry.format).split('/').length;
+  // Counted in a written name, because a token such as `L` writes slashes too.
+  const parts = dates.now().format(pathFormat(entry.format)).split('/').length;
   const trailing = withoutExtension(path).split('/').slice(-parts).join('/');
   return readPeriodKey(dates, entry, trailing) !== null;
 }
@@ -323,7 +325,7 @@ function singleInferredPeriod(calendar: CalendarConfiguration, path: string): Pe
   return matches.length === 1 ? matches[0]! : null;
 }
 
-/** Diagnosis for a note inside exactly one period's folder but with a wrong title. */
+/** Diagnosis for a note inside exactly one period's folder but with a wrong title or path. */
 function titleFormatDiagnostics(
   dates: PrivateDates,
   candidates: PeriodEntry[],

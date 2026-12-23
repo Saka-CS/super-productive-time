@@ -65,6 +65,9 @@ test('a daily note is read from its date folders, or from a title that is a full
     ['2025/03-march/04', 'YYYY/MM-MMMM/DD', null],
     ['2025/3/4', 'YYYY/MM/DD', null],
     ['2025/02/30', 'YYYY/MM/DD', null],
+    ['03/04/2025', 'L', '2025-03-04'],
+    ['Journal/2025-03-04', '[Journal/]YYYY-MM-DD', '2025-03-04'],
+    ['2025/03/04', 'YYYY/MM/DD/', '2025-03-04'],
   ];
   for (const [note, format, day] of cases) {
     assert.equal(dayOf(format, note), day, `${note} with ${format}`);
@@ -118,7 +121,7 @@ test('backfill and refresh keep the same day of two years apart (#94)', async ()
 });
 
 test('a Daily format without a full date counts as not set up, everywhere it is shown', async () => {
-  for (const format of ['MM-DD', 'DD', 'YYYY/DD', 'YYYY-MM', 'YYYY', 'gggg-[W]ww', '[Daily]']) {
+  for (const format of ['MM-DD', 'DD', 'YYYY/DD', 'YYYY-MM', 'YYYY', 'gggg-[W]ww', '[Daily]', 'YYYY/ww/dddd']) {
     const { engine } = setup(format, { snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }) });
 
     const status = engine.periodStatus().find((entry) => entry.period === 'daily');
@@ -153,9 +156,27 @@ test('a Daily format that names a full date is set up, however it is written', (
     'YYYY/DDDD',
     'gggg/[W]ww/YYYY-MM-DD',
     'YYYY/MM/DD',
+    'gggg/ww/dddd',
+    'L',
   ];
   for (const format of formats) {
     assert.equal(setup(format).engine.periodStatus()[0].usable, true, format);
+  }
+});
+
+test('backfill reads back every note it names, whatever slashes the format writes', async () => {
+  const cases = [
+    ['L', 'Daily/03/04/2025.md'],
+    ['[Journal/]YYYY-MM-DD', 'Daily/Journal/2025-03-04.md'],
+    ['YYYY/MM/DD/', 'Daily/2025/03/04.md'],
+  ];
+  for (const [format, path] of cases) {
+    const { engine, writtenPaths } = setup(format, {
+      snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }),
+    });
+    const result = await engine.executeBackfill(['daily']);
+    assert.equal(result.failed, 0, format);
+    assert.deepEqual(writtenPaths(), [path], format);
   }
 });
 
@@ -223,6 +244,7 @@ test('a note gets the reason Daily is not usable only when its path reads as a w
 
   assert.match(await refreshNotice('YYYY/MM/DD', 'Journal/2025/03/04.md', off), switchedOff);
   assert.match(await refreshNotice('YYYY/MM/DD', 'Recipes/04.md', off), generic);
+  assert.match(await refreshNotice('L', 'Journal/03/04/2025.md', off), generic, 'a yearly title too');
   assert.match(await refreshNotice('YYYY/MM/YYYY-MM-DD', 'Journal/2025-03-04.md', off), switchedOff);
   assert.equal(
     await refreshNotice('MM-DD', 'Daily/03-04.md'),
