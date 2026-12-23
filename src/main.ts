@@ -1,13 +1,12 @@
-'use strict';
-
 // The Obsidian adapter.
 //
-// This file is the only place that imports `obsidian`. It translates Obsidian
+// This file is the only place that loads `obsidian`; the view
+// modules import its types alone. It translates Obsidian
 // objects into the environment the engine expects and turns engine outcomes
 // into Notices. It makes no decisions of its own: period recognition,
 // aggregation, rendering and failure handling all live in the engine.
 
-const {
+import {
   Plugin,
   Notice,
   PluginSettingTab,
@@ -26,9 +25,10 @@ const {
   prepareFuzzySearch,
   sortSearchResults,
   renderResults,
-} = require('obsidian');
+} from 'obsidian';
+import type { App, SearchResult, TAbstractFile, TextComponent } from 'obsidian';
 
-const {
+import {
   createEngine,
   mergeSettings,
   selectionSummary,
@@ -36,28 +36,40 @@ const {
   toggleWeekendDay,
   periodsOn,
   DAY_NAMES,
-} = require('./engine.ts');
-const {
+} from './engine.ts';
+import type { Engine } from './engine.ts';
+import {
   TRY_AGAIN,
   logFailure,
   detectionFailureText,
   snapshotBuildFailureText,
   withFullStop,
   noRenderableActivityToBackfillText,
-} = require('./diagnosis.ts');
-const { desktopOnly } = require('./platform.ts');
-const { WeekStripView } = require('./week-strip-view.ts');
-const { drawSetupHealth, drawHealthBadge } = require('./setup-health-view.ts');
-const { drawNotesPage } = require('./notes-page-view.ts');
-const { NotePreviewView, createPreviewState } = require('./note-preview-view.ts');
-const {
+} from './diagnosis.ts';
+import { desktopOnly } from './platform.ts';
+import { WeekStripView } from './week-strip-view.ts';
+import { drawSetupHealth, drawHealthBadge } from './setup-health-view.ts';
+import type { HealthRequest } from './setup-health-view.ts';
+import { drawNotesPage } from './notes-page-view.ts';
+import type { ImportSourceEntry, NotesPage } from './notes-page-view.ts';
+import { NotePreviewView, createPreviewState } from './note-preview-view.ts';
+import type { PreviewState } from './note-preview-view.ts';
+import {
   FIRST_PAGE,
   drawSettingsFrame,
   card,
   rememberFocus,
   restoreFocus,
   focusSettingsField,
-} = require('./settings-frame-view.ts');
+} from './settings-frame-view.ts';
+import type { SettingsField, SettingsPage } from './settings-frame-view.ts';
+import type { BackfillPlan, BackfillRow } from './backfill.ts';
+import type { BackupsStatus } from './discover.ts';
+import type { DiscoveryCapability, EngineEnv, SnapshotFile } from './env.ts';
+import type { ImportPlan } from './import.ts';
+import type { Insertion, Period, PluginSettings } from './settings.ts';
+import type { SetupHealth } from './setup-health.ts';
+import type { SnapshotBuild } from './snapshot.ts';
 
 const REFRESH_COMMAND_ID = 'refresh-this-note';
 const REFRESH_TODAY_COMMAND_ID = 'refresh-today';
@@ -73,6 +85,11 @@ const SNAPSHOT_FILE_NAME = 'snapshot.json';
 
 const MAX_FOLDER_SUGGESTIONS = 100;
 
+interface FolderMatch {
+  folder: TFolder;
+  match: SearchResult;
+}
+
 /**
  * The folder list under a period's folder box, behaving as the one in
  * Obsidian's own settings does (its class is not public, the parts are): every
@@ -80,10 +97,13 @@ const MAX_FOLDER_SUGGESTIONS = 100;
  * first. Picking one types it into the box. As in Obsidian, only the first 100
  * matches in the vault's own order are kept, and those are what get sorted.
  */
-class FolderSuggest extends AbstractInputSuggest {
-  getSuggestions(query) {
+class FolderSuggest extends AbstractInputSuggest<FolderMatch> {
+  /** The box itself. Obsidian sets it, but its published types leave it out. */
+  declare textInputEl: HTMLInputElement;
+
+  getSuggestions(query: string): FolderMatch[] {
     const search = prepareFuzzySearch(query);
-    const results = [];
+    const results: FolderMatch[] = [];
     // The root is left out: an empty folder never means the whole vault.
     for (const folder of this.app.vault.getAllFolders(false)) {
       if (results.length >= MAX_FOLDER_SUGGESTIONS) break;
@@ -94,11 +114,11 @@ class FolderSuggest extends AbstractInputSuggest {
     return results;
   }
 
-  renderSuggestion({ folder, match }, el) {
+  renderSuggestion({ folder, match }: FolderMatch, el: HTMLElement): void {
     renderResults(el, folder.path, match);
   }
 
-  selectSuggestion({ folder }) {
+  selectSuggestion({ folder }: FolderMatch): void {
     this.setValue(folder.path);
     // The box saves on `input`, which also reopens the list: close it after.
     this.textInputEl.trigger('input');
@@ -106,9 +126,12 @@ class FolderSuggest extends AbstractInputSuggest {
   }
 }
 
+export default class SuperProductiveTimePlugin extends Plugin {
+  // Both are set first thing in `onload`.
+  settings!: PluginSettings;
+  engine!: Engine;
 
-module.exports = class SuperProductiveTimePlugin extends Plugin {
-  async onload() {
+  async onload(): Promise<void> {
     await this.loadSettings();
 
     this.engine = createEngine(this.createEnvironment());
@@ -152,14 +175,14 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     });
   }
 
-  onunload() {}
+  onunload(): void {}
 
   /**
    * Rebuilds the snapshot now. Desktop only: mobile has no filesystem and
    * renders whatever the vault holds. The acceptance run awaits this method,
    * which is also how the load-time rebuild is exercised.
    */
-  async rebuildSnapshot() {
+  async rebuildSnapshot(): Promise<SnapshotBuild | null> {
     if (!Platform.isDesktopApp) return null;
     try {
       return await this.engine.rebuildSnapshot();
@@ -174,7 +197,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * a failure the person can act on is reported, and setup health always
    * reflects whatever happened.
    */
-  async rebuildSnapshotOnLoad() {
+  async rebuildSnapshotOnLoad(): Promise<void> {
     const result = await this.rebuildSnapshot();
     if (!result || result.ok) return;
 
@@ -182,15 +205,15 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     if (text) new Notice(`Super Productive Time: ${text}`);
   }
 
-  async loadSettings() {
+  async loadSettings(): Promise<void> {
     this.settings = mergeSettings(await this.loadData());
   }
 
-  async saveSettings() {
+  async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
   }
 
-  async refreshActiveNote() {
+  async refreshActiveNote(): Promise<void> {
     const file = this.app.workspace.getActiveFile();
     if (!file || file.extension !== 'md') {
       new Notice('Super Productive Time: open a note to refresh its hours block.');
@@ -207,7 +230,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
   }
 
   /** Runs a bulk engine operation and shows the one Notice it returns. */
-  async refreshPeriods(operation) {
+  async refreshPeriods(operation: 'refreshToday' | 'refreshAll'): Promise<void> {
     try {
       const outcome = await this.engine[operation]();
       if (outcome.notice) new Notice(outcome.notice);
@@ -217,8 +240,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     }
   }
 
-  async openBackfill() {
-    let plan;
+  async openBackfill(): Promise<void> {
+    let plan: BackfillPlan;
     try {
       plan = await this.engine.planBackfill();
     } catch (error) {
@@ -238,7 +261,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     new BackfillModal(this.app, plan, (selection) => this.runBackfill(selection)).open();
   }
 
-  async runBackfill(selection) {
+  async runBackfill(selection: Period[]): Promise<void> {
     try {
       const result = await this.engine.executeBackfill(selection);
       if (result.notice) new Notice(result.notice);
@@ -248,7 +271,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     }
   }
 
-  async handleCreate(file) {
+  async handleCreate(file: TAbstractFile): Promise<void> {
     if (!(file instanceof TFile) || file.extension !== 'md') return;
 
     try {
@@ -272,18 +295,18 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * from Super Productivity's source but are untested here: this machine runs
    * Linux, so only the Flatpak/XDG/snap paths have been exercised.
    */
-  discoveryCapability() {
+  discoveryCapability(): DiscoveryCapability | null {
     return desktopOnly({
       isDesktop: Platform.isDesktopApp,
       create: () => {
         // eslint-disable-next-line no-undef
-        const fs = window.require('fs');
+        const fs: typeof import('fs') = window.require('fs');
         // eslint-disable-next-line no-undef
-        const path = window.require('path');
+        const path: typeof import('path') = window.require('path');
         // eslint-disable-next-line no-undef
-        const os = window.require('os');
+        const os: typeof import('os') = window.require('os');
         // eslint-disable-next-line no-undef
-        const processModule = window.require('process');
+        const processModule: typeof import('process') = window.require('process');
 
         return {
           platform: os.platform(),
@@ -313,9 +336,10 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * Adapter-internal: only `createEnvironment` calls this, to supply the
    * environment's `snapshotFile` capability.
    */
-  createSnapshotFile() {
+  createSnapshotFile(): SnapshotFile {
     const adapter = this.app.vault.adapter;
-    const folder = normalizePath(this.manifest.dir);
+    // Optional in Obsidian's types, but set on every plugin it loads.
+    const folder = normalizePath(this.manifest.dir!);
     const filePath = normalizePath(`${folder}/${SNAPSHOT_FILE_NAME}`);
     return {
       path: filePath,
@@ -339,29 +363,29 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    * Adapter-internal: only `createEnvironment` calls this, to supply the
    * environment's `readImportSource` capability.
    */
-  createImportSourceReader() {
+  createImportSourceReader(): (id: string) => Promise<string | null> {
     const { adapter, configDir } = this.app.vault;
-    const files = {
+    const files: Record<string, string> = {
       'calendar-plus': 'plugins/calendar-plus/data.json',
       'periodic-notes': 'plugins/periodic-notes/data.json',
       'daily-notes': 'daily-notes.json',
       calendar: 'plugins/calendar/data.json',
     };
     return async (id) => {
-      if (!Object.hasOwn(files, id)) return null;
-      const filePath = normalizePath(`${configDir}/${files[id]}`);
+      if (!Object.prototype.hasOwnProperty.call(files, id)) return null;
+      const filePath = normalizePath(`${configDir}/${files[id]!}`);
       if (!(await adapter.exists(filePath))) return null;
       return adapter.read(filePath);
     };
   }
 
-  createEnvironment() {
+  createEnvironment(): EngineEnv {
     const vault = this.app.vault;
 
-    const exists = async (path) =>
+    const exists = async (path: string) =>
       Boolean(vault.getAbstractFileByPath(normalizePath(path)));
 
-    const ensureFolder = async (folderPath) => {
+    const ensureFolder = async (folderPath: string): Promise<void> => {
       const normalized = normalizePath(folderPath);
       if (!normalized) return;
       if (vault.getAbstractFileByPath(normalized) instanceof TFolder) return;
@@ -434,10 +458,25 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
       moment,
     };
   }
-};
+}
 
-class SuperProductiveTimeSettingTab extends PluginSettingTab {
-  constructor(app, plugin) {
+export class SuperProductiveTimeSettingTab extends PluginSettingTab {
+  plugin: SuperProductiveTimePlugin;
+  page: SettingsPage;
+  previewState: PreviewState;
+  healthEl: HTMLElement | null;
+  healthBadge: HTMLElement | null;
+  healthRequest: number;
+  pendingFocus: { period: Period; field: SettingsField } | null;
+  backupsDirText: TextComponent | null;
+  weekStrip: WeekStripView | null;
+  importSources: ImportSourceEntry[];
+  importRequest: number;
+  notesPage: NotesPage | null;
+  visit: number;
+  importOpening: number | null;
+
+  constructor(app: App, plugin: SuperProductiveTimePlugin) {
     super(app, plugin);
     this.plugin = plugin;
     // The page shown lives only here, never in the settings: Settings always
@@ -463,7 +502,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
     this.importOpening = null;
   }
 
-  display({ focusTab = false } = {}) {
+  display({ focusTab = false }: { focusTab?: boolean } = {}): void {
     const { containerEl } = this;
     const focus = rememberFocus(containerEl);
     const scrollTop = containerEl.scrollTop;
@@ -494,7 +533,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** Obsidian calls this when Settings closes or another tab is picked. */
-  hide() {
+  hide(): void {
     super.hide();
     this.page = FIRST_PAGE;
     this.previewState = createPreviewState();
@@ -507,7 +546,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** Shows `page` from its top; `focusTab` puts focus on its tab (keyboard). */
-  showPage(page, { focusTab = false } = {}) {
+  showPage(page: SettingsPage, { focusTab = false }: { focusTab?: boolean } = {}): void {
     const changed = page !== this.page;
     this.page = page;
     if (changed) {
@@ -522,7 +561,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
    * shows stale facts. Every settings change, including each keystroke in a
    * Notes page folder or format box, goes through here.
    */
-  async persist(mutate) {
+  async persist(mutate: () => void): Promise<void> {
     mutate();
     try {
       await this.plugin.saveSettings();
@@ -539,11 +578,11 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
    * folder list and scroll position. An older answer that arrives late is
    * ignored.
    */
-  async refreshImportSources() {
+  async refreshImportSources(): Promise<void> {
     const request = (this.importRequest += 1);
     const sources = await this.plugin.engine.importSources();
     if (request !== this.importRequest) return;
-    const ids = (list) => list.map((source) => source.id).join();
+    const ids = (list: ImportSourceEntry[]) => list.map((source) => source.id).join();
     if (ids(sources) === ids(this.importSources)) return;
     this.importSources = sources;
     if (this.notesPage) this.notesPage.showImportSources(sources);
@@ -553,7 +592,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
    * Reads the source afresh and shows what importing it would change. One read
    * at a time, and no dialog once its page has been left.
    */
-  async openImport(id) {
+  async openImport(id: string): Promise<void> {
     const { engine } = this.plugin;
     const { visit } = this;
     if (this.importOpening === visit) return;
@@ -573,13 +612,13 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** General: setup health, then the Backups and Weeks cards. */
-  renderGeneral(body) {
+  renderGeneral(body: HTMLElement): void {
     this.healthEl = body.createDiv({ cls: 'spt-health-host' });
     this.renderBackups(body);
     this.renderWeeks(body);
   }
 
-  renderBackups(body) {
+  renderBackups(body: HTMLElement): void {
     card(SettingGroup, body, 'Backups').add((setting) => {
       setting
         .setName('Backups directory')
@@ -607,13 +646,13 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** Runs discovery, fills the field on success, and explains a failure. */
-  async detectBackups() {
+  async detectBackups(): Promise<void> {
     if (!Platform.isDesktopApp) {
       new Notice('Super Productive Time: backup detection is only available on desktop.');
       return;
     }
 
-    let result = null;
+    let result: BackupsStatus | null = null;
     try {
       result = await this.plugin.engine.discoverBackups();
     } catch {
@@ -634,7 +673,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** Setup health's Rebuild: builds the hours snapshot now and says how it went. */
-  async rebuildFromSettings() {
+  async rebuildFromSettings(): Promise<void> {
     const result = await this.plugin.rebuildSnapshot();
     await this.refreshSetupHealth();
     if (result && result.ok) {
@@ -650,10 +689,10 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** Does what a setup health action says: rebuild, detect, or go to a Notes control. */
-  runHealthAction(action) {
+  runHealthAction(action: HealthRequest): Promise<void> | undefined {
     if (action.id === 'rebuild') return this.rebuildFromSettings();
     if (action.id === 'detect') return this.detectBackups();
-    const field = { 'set-folder': 'folder', 'set-format': 'format', 'turn-on': 'enabled' }[
+    const field = ({ 'set-folder': 'folder', 'set-format': 'format', 'turn-on': 'enabled' } as const)[
       action.id
     ];
     if (!field) return undefined;
@@ -668,11 +707,11 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
    * setting that could change setup health; an older answer that arrives late
    * is ignored.
    */
-  async refreshSetupHealth() {
+  async refreshSetupHealth(): Promise<void> {
     if (!this.healthEl && !this.healthBadge) return;
     const request = (this.healthRequest += 1);
 
-    let health = null;
+    let health: SetupHealth | null = null;
     try {
       health = await this.plugin.engine.setupHealth();
     } catch (error) {
@@ -698,7 +737,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** Display: the Hours block card (heading, level, insertion point) and the Numbers card (decimals, share column, zero rows). */
-  renderDisplay(body) {
+  renderDisplay(body: HTMLElement): void {
     const settings = this.plugin.settings;
 
     card(SettingGroup, body, 'Hours block')
@@ -740,7 +779,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
               .setValue(settings.insertion)
               .onChange((value) =>
                 this.persist(() => {
-                  settings.insertion = value;
+                  settings.insertion = value as Insertion;
                 }),
               ),
           ),
@@ -792,8 +831,8 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
    * Notes: the period rows and the sections grid (#70), then the note preview
    * (#71), which shows each grid change (#72). Text boxes never redraw it.
    */
-  renderNotes(body) {
-    let preview = null;
+  renderNotes(body: HTMLElement): void {
+    let preview: NotePreviewView | null = null;
     const grid = drawNotesPage(body, {
       SettingGroup,
       engine: this.plugin.engine,
@@ -822,7 +861,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
   }
 
   /** The Weeks card: first day of the week, then the weekend's week strip (#49). */
-  renderWeeks(body) {
+  renderWeeks(body: HTMLElement): void {
     const settings = this.plugin.settings;
 
     card(SettingGroup, body, 'Weeks')
@@ -860,7 +899,7 @@ class SuperProductiveTimeSettingTab extends PluginSettingTab {
  * Obsidian's display language: `getLanguage()` where the API has it, otherwise
  * the `language` Obsidian keeps in local storage (absent means English).
  */
-function displayLanguage() {
+function displayLanguage(): string {
   if (typeof getLanguage === 'function') {
     const language = getLanguage();
     if (language) return language;
@@ -875,20 +914,23 @@ function displayLanguage() {
 }
 
 /** The seven weekdays as the week-start dropdown offers them, Monday first. */
-const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]]);
+const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((day) => [day, DAY_NAMES[day]!] as const);
 
 /**
  * The import dialog (#48): each change as current → new, with Import and
  * Cancel. It only presents the engine's plan and forwards the confirmation.
  */
 class ImportModal extends Modal {
-  constructor(app, plan, onImport) {
+  plan: ImportPlan;
+  onImport: () => Promise<void>;
+
+  constructor(app: App, plan: ImportPlan, onImport: () => Promise<void>) {
     super(app);
     this.plan = plan;
     this.onImport = onImport;
   }
 
-  onOpen() {
+  onOpen(): void {
     const { contentEl, titleEl } = this;
     const { title, changes, notes, message } = this.plan;
     titleEl.setText(title);
@@ -914,7 +956,7 @@ class ImportModal extends Modal {
     buttons.addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()));
   }
 
-  onClose() {
+  onClose(): void {
     this.contentEl.empty();
   }
 }
@@ -924,14 +966,18 @@ class ImportModal extends Modal {
  * confirmation; every count, sentence and write belongs to the engine.
  */
 class BackfillModal extends Modal {
-  constructor(app, plan, onConfirm) {
+  plan: BackfillPlan;
+  onConfirm: (selection: Period[]) => void;
+  rows: Map<Period, { checked: boolean }>;
+
+  constructor(app: App, plan: BackfillPlan, onConfirm: (selection: Period[]) => void) {
     super(app);
     this.plan = plan;
     this.onConfirm = onConfirm;
     this.rows = new Map();
   }
 
-  onOpen() {
+  onOpen(): void {
     const { contentEl, titleEl } = this;
     titleEl.setText('Backfill tracked hours');
 
@@ -980,27 +1026,25 @@ class BackfillModal extends Modal {
    * The rows whose toggle is on, in plan order. Rows that are not set up start off
    * and their toggles are disabled, so they can never appear here.
    */
-  selectedPeriods() {
+  selectedPeriods(): Period[] {
     return this.plan.rows
-      .filter((row) => this.rows.get(row.period).checked)
+      .filter((row) => this.rows.get(row.period)!.checked)
       .map((row) => row.period);
   }
 
-  rowText(row) {
+  rowText(row: BackfillRow): string {
     if (!row.usable) {
       const reason = withFullStop(row.reasonText || 'not set up');
       return `${row.label}: ${reason} Nothing will be written.`;
     }
 
-    const notes = (count) => `${count} note${count === 1 ? '' : 's'}`;
+    const notes = (count: number) => `${count} note${count === 1 ? '' : 's'}`;
     let text = `Creates ${notes(row.create)}, modifies ${notes(row.modify)}`;
     if (row.skip > 0) text += `, skips ${notes(row.skip)}`;
     return text;
   }
 
-  onClose() {
+  onClose(): void {
     this.contentEl.empty();
   }
 }
-
-module.exports.SuperProductiveTimeSettingTab = SuperProductiveTimeSettingTab;

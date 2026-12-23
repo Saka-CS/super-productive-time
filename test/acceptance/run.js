@@ -329,7 +329,7 @@ async function setup({
 
   globalThis.window = { require: harness.windowRequire };
 
-  const PluginClass = requirePlugin(pluginDir, harness.module);
+  const { default: PluginClass } = requirePlugin(pluginDir, harness.module);
   const plugin = new PluginClass(harness.app, manifest);
   await plugin.onload();
   await harness.runLayoutReady();

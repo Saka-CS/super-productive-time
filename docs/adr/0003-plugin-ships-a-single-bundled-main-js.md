@@ -73,7 +73,8 @@ The packaging test:
 - Manual and community-store installs both work: `main.js` is self-contained.
 - The distribution folder and the source are separate: `src/` is read by tests and the
   build, and no source files are copied into a vault. The tests import the modules directly,
-  so seams stay individually testable.
+  so seams stay individually testable. Only the adapter, which loads `obsidian`, is tested
+  through the built `main.js`.
 - Contributors must run `npm run build` after changing `src/`; `npm test` fails
   otherwise. It also fails on the output of `npm run dev`, which carries a source map.
 - esbuild follows the adapter's imports, so a new module is bundled as soon as something

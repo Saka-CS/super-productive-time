@@ -1,7 +1,7 @@
 /**
  * Super Productive Time — Obsidian-free engine.
  *
- * Everything that needs a judgement lives here. `main.js` is the only file
+ * Everything that needs a judgement lives here. `main.ts` is the only file
  * that imports `obsidian`, and it does nothing but translate Obsidian objects
  * into the environment `createEngine(env)` receives (`EngineEnv` in env.ts)
  * and turn returned outcomes into Notices.
