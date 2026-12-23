@@ -9,7 +9,7 @@
 // Obsidian's DOM helpers (`createDiv`, `createEl`, `empty`, `setText`), but it
 // never imports `obsidian` itself.
 
-const { weekStripKey } = require('./engine.js');
+const { weekStripKey } = require('./engine.ts');
 
 class WeekStripView {
   /**

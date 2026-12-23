@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.ts');
 const {
   WEEKLY_FOLDER,
   createEnv,

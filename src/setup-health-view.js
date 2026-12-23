@@ -10,7 +10,7 @@
 // `setIcon`, but it never imports `obsidian` itself. It never decides what an
 // action does: every button hands its action to `run`.
 
-const { PERIOD_SHORT_LABELS } = require('./engine.js');
+const { PERIOD_SHORT_LABELS } = require('./engine.ts');
 const { navRow, rememberFocus, restoreFocus } = require('./settings-frame-view.js');
 
 const KIND_ICONS = {

@@ -36,7 +36,7 @@ const {
   toggleWeekendDay,
   periodsOn,
   DAY_NAMES,
-} = require('./engine.js');
+} = require('./engine.ts');
 const {
   TRY_AGAIN,
   logFailure,

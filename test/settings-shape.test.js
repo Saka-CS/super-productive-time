@@ -13,7 +13,7 @@ const {
   createEngine,
   createDefaultSettings,
   mergeSettings,
-} = require('../src/engine.js');
+} = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig, weeklyOnlyConfig } = require('./helpers.js');
 
 const NOW = '2026-12-14T10:44:55+03:00';

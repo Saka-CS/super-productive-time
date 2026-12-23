@@ -12,7 +12,7 @@ process.env.TZ = 'Etc/GMT-3';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig, backup, task, entityState } = require('./helpers.js');
 
 /** A UTC instant in milliseconds. */

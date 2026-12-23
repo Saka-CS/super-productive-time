@@ -29,16 +29,6 @@ var __copyProps = (to, from, except, desc) => {
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // src/weekdays.ts
-var weekdays_exports = {};
-__export(weekdays_exports, {
-  DAY_NAMES: () => DAY_NAMES,
-  DEFAULT_WEEKEND_DAYS: () => DEFAULT_WEEKEND_DAYS,
-  DEFAULT_WEEK_START: () => DEFAULT_WEEK_START,
-  hasWeekendShare: () => hasWeekendShare,
-  isWeekday: () => isWeekday,
-  normalizeWeekStart: () => normalizeWeekStart,
-  normalizeWeekendDays: () => normalizeWeekendDays
-});
 function isWeekday(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 6;
 }
@@ -71,17 +61,6 @@ var init_weekdays = __esm({
 });
 
 // src/sections.ts
-var sections_exports = {};
-__export(sections_exports, {
-  APPLICABLE_SECTIONS: () => APPLICABLE_SECTIONS,
-  SECTIONS: () => SECTIONS,
-  SECTION_ADD_ONS: () => SECTION_ADD_ONS,
-  SECTION_KEYS: () => SECTION_KEYS,
-  SECTION_LABELS: () => SECTION_LABELS,
-  sectionBlocker: () => sectionBlocker,
-  sectionDefaults: () => sectionDefaults,
-  sectionsOfKind: () => sectionsOfKind
-});
 function sectionsOfKind(kind) {
   return SECTIONS.filter((section) => section.kind === kind).map((section) => section.key);
 }
@@ -146,17 +125,6 @@ var init_sections = __esm({
 });
 
 // src/settings.ts
-var settings_exports = {};
-__export(settings_exports, {
-  DEFAULT_FORMATS: () => DEFAULT_FORMATS,
-  PERIODS: () => PERIODS,
-  PERIOD_LABELS: () => PERIOD_LABELS,
-  PERIOD_SHORT_LABELS: () => PERIOD_SHORT_LABELS,
-  createDefaultSettings: () => createDefaultSettings,
-  mergeSettings: () => mergeSettings,
-  periodsOn: () => periodsOn,
-  sectionDefaults: () => sectionDefaults
-});
 function periodsOn(settings) {
   return PERIODS.filter((period) => settings.periods?.[period]?.enabled === true);
 }
@@ -548,23 +516,6 @@ var init_diagnosis = __esm({
 });
 
 // src/backups.ts
-var backups_exports = {};
-__export(backups_exports, {
-  BACKUP_FILE: () => BACKUP_FILE,
-  DAY_KEY: () => DAY_KEY,
-  INBOX_TITLE: () => INBOX_TITLE,
-  aggregate: () => aggregate,
-  aggregateActivity: () => aggregateActivity,
-  backupFiles: () => backupFiles,
-  collectTasks: () => collectTasks,
-  formatDayKey: () => formatDayKey,
-  formatMonthKey: () => formatMonthKey,
-  formatSnapshotTimestamp: () => formatSnapshotTimestamp,
-  isBackupFile: () => isBackupFile,
-  isPlainObject: () => isPlainObject,
-  positiveCount: () => positiveCount,
-  readNewestReadable: () => readNewestReadable
-});
 function formatInEn(date, pattern) {
   return date.clone().locale("en").format(pattern);
 }
@@ -747,10 +698,6 @@ var init_backups = __esm({
 });
 
 // src/calendar.ts
-var calendar_exports = {};
-__export(calendar_exports, {
-  readCalendarConfiguration: () => readCalendarConfiguration
-});
 function hasLocale(moment2, name) {
   return moment2().locale(name).locale() === name;
 }
@@ -808,22 +755,6 @@ var init_calendar = __esm({
 });
 
 // src/periods.ts
-var periods_exports = {};
-__export(periods_exports, {
-  UNIT_BY_PERIOD: () => UNIT_BY_PERIOD,
-  basenameOf: () => basenameOf,
-  effectiveFormat: () => effectiveFormat,
-  normalizeFolder: () => normalizeFolder,
-  normalizePath: () => normalizePath,
-  notePathOf: () => notePathOf,
-  parentOf: () => parentOf,
-  periodDaysAt: () => periodDaysAt,
-  periodNotePath: () => periodNotePath,
-  periodRow: () => periodRow,
-  periodStatus: () => periodStatus,
-  recognizeNote: () => recognizeNote,
-  usablePeriods: () => usablePeriods
-});
 function normalizePath(path) {
   return String(path || "").replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\.\//, "").replace(/^\//, "").replace(/\/$/, "");
 }
@@ -840,11 +771,6 @@ function basenameOf(path) {
   const normalized = normalizePath(path);
   const index = normalized.lastIndexOf("/");
   return index === -1 ? normalized : normalized.slice(index + 1);
-}
-function parentOf(path) {
-  const normalized = normalizePath(path);
-  const index = normalized.lastIndexOf("/");
-  return index === -1 ? "" : normalized.slice(0, index);
 }
 function isInsideFolder(path, folder) {
   return path.startsWith(`${folder}/`);
@@ -1018,15 +944,6 @@ var init_periods = __esm({
 });
 
 // src/discover.ts
-var discover_exports = {};
-__export(discover_exports, {
-  backupsStatus: () => backupsStatus,
-  candidateDirectories: () => candidateDirectories,
-  directoryCapability: () => directoryCapability,
-  discoverBackups: () => discoverBackups,
-  discoveryOf: () => discoveryOf,
-  joinPath: () => joinPath
-});
 function joinPath(platform, ...segments) {
   const separator = platform === "win32" ? "\\" : "/";
   const parts = segments.filter((segment) => typeof segment === "string" && segment.length > 0).map(
@@ -1274,19 +1191,6 @@ var init_discover = __esm({
 });
 
 // src/snapshot.ts
-var snapshot_exports = {};
-__export(snapshot_exports, {
-  activityDayCount: () => activityDayCount,
-  dayTotalMs: () => dayTotalMs,
-  formatAge: () => formatAge,
-  prepareSnapshot: () => prepareSnapshot,
-  readSnapshot: () => readSnapshot,
-  rebuildSnapshot: () => rebuildSnapshot,
-  resolveCapability: () => resolveCapability,
-  serialize: () => serialize,
-  snapshotInfo: () => snapshotInfo,
-  trackedDayCount: () => trackedDayCount
-});
 function serialize(snapshot) {
   return `${JSON.stringify(snapshot, null, 2)}
 `;
@@ -1458,20 +1362,6 @@ var init_snapshot = __esm({
 });
 
 // src/render.ts
-var render_exports = {};
-__export(render_exports, {
-  APPLICABLE_SECTIONS: () => APPLICABLE_SECTIONS,
-  MARKERS: () => MARKERS,
-  MS_PER_HOUR: () => MS_PER_HOUR,
-  SECTION_ADD_ONS: () => SECTION_ADD_ONS,
-  applicableSections: () => applicableSections,
-  escapeTitle: () => escapeTitle,
-  formatHours: () => formatHours,
-  hasRenderableActivity: () => hasRenderableActivity,
-  periodTotals: () => periodTotals,
-  renderBlock: () => renderBlock,
-  renderBlockBody: () => renderBlockBody
-});
 function escapeTitle(title) {
   return String(title).replace(/\r\n|\r|\n/g, " ").replace(/\|/g, "\\|");
 }
@@ -1499,7 +1389,7 @@ function periodTotals(days, periodDays) {
   const projectMs = /* @__PURE__ */ new Map();
   const trackedByDay = /* @__PURE__ */ new Map();
   let totalMs = 0;
-  let trackedDays = 0;
+  let trackedDays2 = 0;
   for (const day of periodDays) {
     const projects2 = days[day];
     if (!projects2 || typeof projects2 !== "object") continue;
@@ -1510,13 +1400,13 @@ function periodTotals(days, periodDays) {
     }
     const dayMs = dayTotalMs(projects2);
     if (dayMs > 0) {
-      trackedDays += 1;
+      trackedDays2 += 1;
       totalMs += dayMs;
       trackedByDay.set(day, dayMs);
     }
   }
   const projects = [...projectMs.entries()].map(([title, ms]) => ({ title, ms })).filter((entry) => entry.ms > 0).sort((a, b) => b.ms - a.ms || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
-  return { totalMs, trackedDays, projects, trackedByDay };
+  return { totalMs, trackedDays: trackedDays2, projects, trackedByDay };
 }
 function sectionParts(shown) {
   const parts = {};
@@ -1584,15 +1474,15 @@ function matchingWindows({
 }
 function windowStats(days, windowDays) {
   let trackedMs = 0;
-  let trackedDays = 0;
+  let trackedDays2 = 0;
   for (const day of windowDays) {
     const dayMs = dayTotalMs(days[day]);
     if (dayMs > 0) {
       trackedMs += dayMs;
-      trackedDays += 1;
+      trackedDays2 += 1;
     }
   }
-  return { trackedMs, trackedDays };
+  return { trackedMs, trackedDays: trackedDays2 };
 }
 function periodChange({
   period,
@@ -1941,11 +1831,6 @@ var init_render = __esm({
 });
 
 // src/hours-block.ts
-var hours_block_exports = {};
-__export(hours_block_exports, {
-  inspect: () => inspect,
-  write: () => write
-});
 function splitLines(content) {
   const lines = [];
   let cursor = 0;
@@ -2210,11 +2095,6 @@ var init_hours_block = __esm({
 });
 
 // src/decorate.ts
-var decorate_exports = {};
-__export(decorate_exports, {
-  NOTICE_PREFIX: () => NOTICE_PREFIX,
-  decorateNote: () => decorateNote
-});
 function markerNotice(parsed) {
   switch (parsed.reason) {
     case "ambiguous-markers":
@@ -2373,536 +2253,505 @@ var init_decorate = __esm({
   }
 });
 
-// src/backfill.js
-var require_backfill = __commonJS({
-  "src/backfill.js"(exports2, module2) {
-    "use strict";
-    var { PERIODS: PERIODS2 } = (init_settings(), __toCommonJS(settings_exports));
-    var periods = (init_periods(), __toCommonJS(periods_exports));
-    var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var snapshotModule = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var { DAY_KEY: DAY_KEY2, isPlainObject: isPlainObject2 } = (init_backups(), __toCommonJS(backups_exports));
-    var { renderBlock: renderBlock2, hasRenderableActivity: hasRenderableActivity2 } = (init_render(), __toCommonJS(render_exports));
-    var hoursBlock = (init_hours_block(), __toCommonJS(hours_block_exports));
-    var { NOTICE_PREFIX: NOTICE_PREFIX2 } = (init_decorate(), __toCommonJS(decorate_exports));
-    var { PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2 } = (init_settings(), __toCommonJS(settings_exports));
-    var {
-      describeReason: describeReason2,
-      causeHint: causeHint2,
-      TRY_AGAIN: TRY_AGAIN3,
-      logFailure: logFailure3,
-      noRenderableActivityToBackfillText: noRenderableActivityToBackfillText3,
-      nothingSelectedText: nothingSelectedText2,
-      noBackfillSnapshotText: noBackfillSnapshotText2,
-      BACKFILL_FAILED_RETRY: BACKFILL_FAILED_RETRY2,
-      BACKFILL_WARNING: BACKFILL_WARNING2
-    } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    function noteCount(count) {
-      return `${count} note${count === 1 ? "" : "s"}`;
+// src/backfill.ts
+function noteCount(count) {
+  return `${count} note${count === 1 ? "" : "s"}`;
+}
+function summaryFor(totals) {
+  return `Creates ${noteCount(totals.create)}, modifies ${noteCount(totals.modify)}`;
+}
+function emptyTotals() {
+  return { create: 0, modify: 0, skip: 0 };
+}
+function selectionSummary(plan, selected) {
+  const chosen = new Set(selected);
+  const totals = emptyTotals();
+  for (const row of plan && plan.rows || []) {
+    if (!row.usable || !chosen.has(row.period)) continue;
+    totals.create += row.create;
+    totals.modify += row.modify;
+  }
+  return summaryFor(totals);
+}
+function defaultSelection(plan) {
+  return plan.rows.filter((row) => row.usable).map((row) => row.period);
+}
+function trackedDays(snapshot) {
+  const days = snapshot && snapshot.days;
+  if (!isPlainObject(days)) return [];
+  const result = [];
+  for (const day of Object.keys(days)) {
+    if (!DAY_KEY.test(day)) continue;
+    const projects = days[day];
+    if (!projects || typeof projects !== "object") continue;
+    if (dayTotalMs(projects) > 0) result.push(day);
+  }
+  return result.sort();
+}
+function candidateDays(snapshot) {
+  const days = /* @__PURE__ */ new Set();
+  for (const source of [snapshot && snapshot.days, snapshot && snapshot.activity]) {
+    if (!isPlainObject(source)) continue;
+    for (const day of Object.keys(source)) {
+      if (DAY_KEY.test(day)) days.add(day);
     }
-    function summaryFor(totals) {
-      return `Creates ${noteCount(totals.create)}, modifies ${noteCount(totals.modify)}`;
+  }
+  return [...days].sort();
+}
+function eligibleDays(period, days, snapshot, settings) {
+  return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
+}
+function groupByKey(moment2, days, format) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const day of days) {
+    const date = moment2(day, "YYYY-MM-DD", true);
+    if (!date.isValid()) continue;
+    const key = date.format(format);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(day);
+  }
+  return groups;
+}
+async function computePlan(env, { write: write2, calendar = null }) {
+  const plan = {
+    rows: [],
+    totals: emptyTotals(),
+    summary: "",
+    snapshot: null,
+    trackedDays: 0,
+    notice: null,
+    warning: BACKFILL_WARNING
+  };
+  try {
+    const prepared = await prepareSnapshot(env, { write: write2 });
+    const read = prepared.read;
+    plan.snapshot = snapshotInfo(read);
+    const snapshot = read.snapshot;
+    plan.trackedDays = trackedDays(snapshot).length;
+    const settings = env.settings();
+    const candidates = candidateDays(snapshot);
+    const eligibleByPeriod = new Map(
+      PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)])
+    );
+    if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
+      plan.summary = selectionSummary(plan, defaultSelection(plan));
+      plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
+      return plan;
     }
-    function emptyTotals() {
-      return { create: 0, modify: 0, skip: 0 };
-    }
-    function selectionSummary2(plan, selected) {
-      const chosen = new Set(selected);
-      const totals = emptyTotals();
-      for (const row of plan && plan.rows || []) {
-        if (!row.usable || !chosen.has(row.period)) continue;
-        totals.create += row.create;
-        totals.modify += row.modify;
-      }
-      return summaryFor(totals);
-    }
-    function defaultSelection2(plan) {
-      return plan.rows.filter((row) => row.usable).map((row) => row.period);
-    }
-    function trackedDays(snapshot) {
-      const days = snapshot && snapshot.days;
-      if (!isPlainObject2(days)) return [];
-      const result = [];
-      for (const day of Object.keys(days)) {
-        if (!DAY_KEY2.test(day)) continue;
-        const projects = days[day];
-        if (!projects || typeof projects !== "object") continue;
-        if (snapshotModule.dayTotalMs(projects) > 0) result.push(day);
-      }
-      return result.sort();
-    }
-    function candidateDays(snapshot) {
-      const days = /* @__PURE__ */ new Set();
-      for (const source of [snapshot && snapshot.days, snapshot && snapshot.activity]) {
-        if (!isPlainObject2(source)) continue;
-        for (const day of Object.keys(source)) {
-          if (DAY_KEY2.test(day)) days.add(day);
-        }
-      }
-      return [...days].sort();
-    }
-    function eligibleDays(period, days, snapshot, settings) {
-      return days.filter((day) => hasRenderableActivity2(period, [day], snapshot, settings));
-    }
-    function groupByKey(moment2, days, format) {
-      const groups = /* @__PURE__ */ new Map();
-      for (const day of days) {
-        const date = moment2(day, "YYYY-MM-DD", true);
-        if (!date.isValid()) continue;
-        const key = date.format(format);
-        if (!key) continue;
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(day);
-      }
-      return groups;
-    }
-    async function computePlan(env, { write: write2, calendar = null }) {
-      const plan = {
-        rows: [],
-        totals: emptyTotals(),
-        summary: "",
-        snapshot: null,
-        trackedDays: 0,
-        notice: null,
-        warning: BACKFILL_WARNING2
+    const calendarConfig = calendar || readCalendarConfiguration(env);
+    const statusByPeriod = new Map(
+      periodStatus(env, calendarConfig).map((entry) => [entry.period, entry])
+    );
+    for (const period of PERIODS) {
+      const days = eligibleByPeriod.get(period);
+      if (days.length === 0) continue;
+      const status = statusByPeriod.get(period);
+      const options = calendarConfig.periods[period];
+      const usable = status.usable;
+      const row = {
+        period,
+        label: PERIOD_SHORT_LABELS[period],
+        usable,
+        reason: null,
+        reasonText: null,
+        create: 0,
+        modify: 0,
+        skip: 0,
+        notes: []
       };
-      try {
-        const prepared = await snapshotModule.prepareSnapshot(env, { write: write2 });
-        const read = prepared.read;
-        plan.snapshot = snapshotModule.snapshotInfo(read);
-        const snapshot = read.snapshot;
-        plan.trackedDays = trackedDays(snapshot).length;
-        const settings = env.settings();
-        const candidates = candidateDays(snapshot);
-        const eligibleByPeriod = new Map(
-          PERIODS2.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)])
-        );
-        if (PERIODS2.every((period) => eligibleByPeriod.get(period).length === 0)) {
-          plan.summary = selectionSummary2(plan, defaultSelection2(plan));
-          plan.notice = `${NOTICE_PREFIX2}${noRenderableActivityToBackfillText3()}`;
-          return plan;
-        }
-        const calendarConfig = calendar || readCalendarConfiguration2(env);
-        const statusByPeriod = new Map(
-          periods.periodStatus(env, calendarConfig).map((entry) => [entry.period, entry])
-        );
-        for (const period of PERIODS2) {
-          const days = eligibleByPeriod.get(period);
-          if (days.length === 0) continue;
-          const status = statusByPeriod.get(period);
-          const options = calendarConfig.periods[period];
-          const usable = status.usable;
-          const row = {
-            period,
-            label: PERIOD_SHORT_LABELS2[period],
-            usable,
-            reason: null,
-            reasonText: null,
-            create: 0,
-            modify: 0,
-            skip: 0,
-            notes: []
-          };
-          if (!usable) {
-            row.reason = status.reason;
-            row.reasonText = causeHint2(describeReason2(row.reason, { period }));
-            plan.rows.push(row);
-            continue;
-          }
-          const groups = groupByKey(calendarConfig.moment, days, options.format);
-          for (const key of groups.keys()) {
-            const path = periods.notePathOf(options.folder, key);
-            const note = { key, path, state: "create", reason: null };
-            const exists = await env.vault.exists(path);
-            if (!exists) {
-              row.create += 1;
-              row.notes.push(note);
-              continue;
-            }
-            let content = null;
-            try {
-              content = await env.vault.read(path);
-            } catch {
-              content = null;
-            }
-            if (typeof content !== "string") {
-              note.state = "skip";
-              note.reason = "unreadable";
-              row.skip += 1;
-              row.notes.push(note);
-              continue;
-            }
-            const markers = hoursBlock.inspect(content);
-            if (markers.state === "complete") {
-              note.state = "skip";
-              note.reason = "already-has-markers";
-              row.skip += 1;
-            } else if (markers.refused) {
-              note.state = "skip";
-              note.reason = markers.reason;
-              row.skip += 1;
-            } else {
-              note.state = "modify";
-              row.modify += 1;
-            }
-            row.notes.push(note);
-          }
-          plan.rows.push(row);
-        }
-        plan.totals = plan.rows.reduce(
-          (totals, row) => ({
-            create: totals.create + row.create,
-            modify: totals.modify + row.modify,
-            skip: totals.skip + row.skip
-          }),
-          emptyTotals()
-        );
-        plan.summary = selectionSummary2(plan, defaultSelection2(plan));
-        return plan;
-      } catch (error) {
-        logFailure3("preparing the backfill plan", error);
-        plan.rows = [];
-        plan.totals = emptyTotals();
-        plan.summary = selectionSummary2(plan, defaultSelection2(plan));
-        plan.notice = `${NOTICE_PREFIX2}the backfill plan could not be prepared. ${TRY_AGAIN3}`;
-        return plan;
+      if (!usable) {
+        row.reason = status.reason;
+        row.reasonText = causeHint(describeReason(row.reason, { period }));
+        plan.rows.push(row);
+        continue;
       }
-    }
-    function planBackfill(env) {
-      return computePlan(env, { write: false });
-    }
-    async function ensureParentFolders(env, path) {
-      const segments = periods.normalizePath(path).split("/");
-      segments.pop();
-      let accumulated = "";
-      for (const segment of segments) {
-        accumulated = accumulated ? `${accumulated}/${segment}` : segment;
-        if (!accumulated) continue;
-        await env.vault.createFolder(accumulated);
+      const groups = groupByKey(calendarConfig.moment, days, options.format);
+      for (const key of groups.keys()) {
+        const path = notePathOf(options.folder, key);
+        const note = { key, path, state: "create", reason: null };
+        const exists = await env.vault.exists(path);
+        if (!exists) {
+          row.create += 1;
+          row.notes.push(note);
+          continue;
+        }
+        let content = null;
+        try {
+          content = await env.vault.read(path);
+        } catch {
+          content = null;
+        }
+        if (typeof content !== "string") {
+          note.state = "skip";
+          note.reason = "unreadable";
+          row.skip += 1;
+          row.notes.push(note);
+          continue;
+        }
+        const markers = inspect(content);
+        if (markers.state === "complete") {
+          note.state = "skip";
+          note.reason = "already-has-markers";
+          row.skip += 1;
+        } else if (markers.refused) {
+          note.state = "skip";
+          note.reason = markers.reason;
+          row.skip += 1;
+        } else {
+          note.state = "modify";
+          row.modify += 1;
+        }
+        row.notes.push(note);
       }
+      plan.rows.push(row);
     }
-    function contentForCreate(recognition, snapshot, settings, context) {
-      return `${renderBlock2(recognition, snapshot, settings, { ...context, eol: "\n" })}
+    plan.totals = plan.rows.reduce(
+      (totals, row) => ({
+        create: totals.create + row.create,
+        modify: totals.modify + row.modify,
+        skip: totals.skip + row.skip
+      }),
+      emptyTotals()
+    );
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
+    return plan;
+  } catch (error) {
+    logFailure("preparing the backfill plan", error);
+    plan.rows = [];
+    plan.totals = emptyTotals();
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
+    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
+    return plan;
+  }
+}
+function planBackfill(env) {
+  return computePlan(env, { write: false });
+}
+async function ensureParentFolders(env, path) {
+  const segments = normalizePath(path).split("/");
+  segments.pop();
+  let accumulated = "";
+  for (const segment of segments) {
+    accumulated = accumulated ? `${accumulated}/${segment}` : segment;
+    if (!accumulated) continue;
+    await env.vault.createFolder(accumulated);
+  }
+}
+function contentForCreate(recognition, snapshot, settings, context) {
+  return `${renderBlock(recognition, snapshot, settings, { ...context, eol: "\n" })}
 `;
+}
+async function executeBackfill(env, selection) {
+  const result = {
+    created: 0,
+    modified: 0,
+    skipped: 0,
+    failed: 0,
+    periods: [],
+    errors: [],
+    snapshot: null,
+    notice: ""
+  };
+  const selected = new Set(
+    (Array.isArray(selection) ? selection : []).filter((period) => PERIODS.includes(period))
+  );
+  if (selected.size === 0) {
+    result.notice = `${NOTICE_PREFIX}${nothingSelectedText()}`;
+    return result;
+  }
+  try {
+    const calendar = readCalendarConfiguration(env);
+    const plan = await computePlan(env, { write: true, calendar });
+    result.snapshot = plan.snapshot;
+    const read = await readSnapshot(env);
+    if (!read.snapshot) {
+      result.notice = `${NOTICE_PREFIX}${noBackfillSnapshotText()}`;
+      return result;
     }
-    async function executeBackfill(env, selection) {
-      const result = {
+    const snapshot = read.snapshot;
+    const settings = env.settings();
+    const insertion = settings.insertion || "after-frontmatter";
+    const now = calendar.now();
+    for (const row of plan.rows) {
+      if (!row.usable || !selected.has(row.period)) continue;
+      const periodResult = {
+        period: row.period,
         created: 0,
         modified: 0,
         skipped: 0,
-        failed: 0,
-        periods: [],
-        errors: [],
-        snapshot: null,
-        notice: ""
+        failed: 0
       };
-      const selected = new Set(
-        (Array.isArray(selection) ? selection : []).filter((period) => PERIODS2.includes(period))
-      );
-      if (selected.size === 0) {
-        result.notice = `${NOTICE_PREFIX2}${nothingSelectedText2()}`;
-        return result;
-      }
-      try {
-        const calendar = readCalendarConfiguration2(env);
-        const plan = await computePlan(env, { write: true, calendar });
-        result.snapshot = plan.snapshot;
-        const read = await snapshotModule.readSnapshot(env);
-        if (!read.snapshot) {
-          result.notice = `${NOTICE_PREFIX2}${noBackfillSnapshotText2()}`;
-          return result;
+      for (const note of row.notes) {
+        if (note.state === "skip") {
+          periodResult.skipped += 1;
+          result.skipped += 1;
+          continue;
         }
-        const snapshot = read.snapshot;
-        const settings = env.settings();
-        const insertion = settings.insertion || "after-frontmatter";
-        const now = calendar.now();
-        for (const row of plan.rows) {
-          if (!row.usable || !selected.has(row.period)) continue;
-          const periodResult = {
-            period: row.period,
-            created: 0,
-            modified: 0,
-            skipped: 0,
-            failed: 0
-          };
-          for (const note of row.notes) {
-            if (note.state === "skip") {
+        try {
+          const recognition = recognizeNote(env, note.path, calendar);
+          if (!recognition.recognized) {
+            periodResult.failed += 1;
+            result.failed += 1;
+            result.errors.push({ path: note.path, reason: recognition.reason });
+            continue;
+          }
+          if (note.state === "create") {
+            const content = contentForCreate(recognition, snapshot, settings, {
+              calendar,
+              now
+            });
+            await ensureParentFolders(env, note.path);
+            if (await env.vault.exists(note.path)) {
               periodResult.skipped += 1;
               result.skipped += 1;
               continue;
             }
-            try {
-              const recognition = periods.recognizeNote(env, note.path, calendar);
-              if (!recognition.recognized) {
-                periodResult.failed += 1;
-                result.failed += 1;
-                result.errors.push({ path: note.path, reason: recognition.reason });
-                continue;
-              }
-              if (note.state === "create") {
-                const content = contentForCreate(recognition, snapshot, settings, {
-                  calendar,
-                  now
-                });
-                await ensureParentFolders(env, note.path);
-                if (await env.vault.exists(note.path)) {
-                  periodResult.skipped += 1;
-                  result.skipped += 1;
-                  continue;
-                }
-                await env.vault.write(note.path, content);
-                periodResult.created += 1;
-                result.created += 1;
-                continue;
-              }
-              const writeResult = await hoursBlock.write(env.vault, note.path, {
-                insertion,
-                existing: "keep",
-                render: (eol) => renderBlock2(recognition, snapshot, settings, {
-                  calendar,
-                  now: calendar.now(),
-                  eol
-                })
-              });
-              if (writeResult.status !== "written") {
-                periodResult.skipped += 1;
-                result.skipped += 1;
-                continue;
-              }
-              periodResult.modified += 1;
-              result.modified += 1;
-            } catch (error) {
-              logFailure3("writing a backfill note", error);
-              periodResult.failed += 1;
-              result.failed += 1;
-              result.errors.push({ path: note.path, reason: "write-failed" });
-            }
+            await env.vault.write(note.path, content);
+            periodResult.created += 1;
+            result.created += 1;
+            continue;
           }
-          result.periods.push(periodResult);
+          const writeResult = await write(env.vault, note.path, {
+            insertion,
+            existing: "keep",
+            render: (eol) => renderBlock(recognition, snapshot, settings, {
+              calendar,
+              now: calendar.now(),
+              eol
+            })
+          });
+          if (writeResult.status !== "written") {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+          periodResult.modified += 1;
+          result.modified += 1;
+        } catch (error) {
+          logFailure("writing a backfill note", error);
+          periodResult.failed += 1;
+          result.failed += 1;
+          result.errors.push({ path: note.path, reason: "write-failed" });
         }
-      } catch (error) {
-        logFailure3("running the backfill", error);
-        result.notice = `${NOTICE_PREFIX2}the backfill could not be completed; nothing else was written. ` + TRY_AGAIN3;
-        return result;
       }
-      const counts = `created ${noteCount(result.created)}, modified ${noteCount(
-        result.modified
-      )}, skipped ${noteCount(result.skipped)}`;
-      const failedClause = result.failed > 0 ? `; ${noteCount(result.failed)} could not be written` : "";
-      const age = result.snapshot ? `snapshot ${snapshotModule.formatAge(result.snapshot.ageMs)}` : "no hours snapshot available";
-      const retry = result.failed > 0 ? BACKFILL_FAILED_RETRY2 : "";
-      result.notice = `${NOTICE_PREFIX2}backfill ${counts} (${age})${failedClause}.${retry}`;
-      return result;
+      result.periods.push(periodResult);
     }
-    module2.exports = {
-      planBackfill,
-      executeBackfill,
-      selectionSummary: selectionSummary2,
-      defaultSelection: defaultSelection2
-    };
+  } catch (error) {
+    logFailure("running the backfill", error);
+    result.notice = `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written. ` + TRY_AGAIN;
+    return result;
+  }
+  const counts = `created ${noteCount(result.created)}, modified ${noteCount(
+    result.modified
+  )}, skipped ${noteCount(result.skipped)}`;
+  const failedClause = result.failed > 0 ? `; ${noteCount(result.failed)} could not be written` : "";
+  const age = result.snapshot ? `snapshot ${formatAge(result.snapshot.ageMs)}` : "no hours snapshot available";
+  const retry = result.failed > 0 ? BACKFILL_FAILED_RETRY : "";
+  result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
+  return result;
+}
+var init_backfill = __esm({
+  "src/backfill.ts"() {
+    "use strict";
+    init_settings();
+    init_periods();
+    init_calendar();
+    init_snapshot();
+    init_backups();
+    init_render();
+    init_hours_block();
+    init_decorate();
+    init_settings();
+    init_diagnosis();
   }
 });
 
-// src/refresh.js
-var require_refresh = __commonJS({
-  "src/refresh.js"(exports2, module2) {
-    "use strict";
-    var {
-      usablePeriods: usablePeriods2,
-      recognizeNote: recognizeNote2,
-      normalizePath: normalizePath3,
-      periodNotePath: periodNotePath2,
-      basenameOf: basenameOf2
-    } = (init_periods(), __toCommonJS(periods_exports));
-    var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var { prepareSnapshot: prepareSnapshot2, formatAge: formatAge2, snapshotInfo: snapshotInfo2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var { decorateNote: decorateNote2, NOTICE_PREFIX: NOTICE_PREFIX2 } = (init_decorate(), __toCommonJS(decorate_exports));
-    var {
-      noPeriodsReady: noPeriodsReady2,
-      withConsequence: withConsequence2,
-      noRenderableActivitySkippedClause: noRenderableActivitySkippedClause2,
-      logFailure: logFailure3
-    } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    function plural(count, singular, many) {
-      return count === 1 ? singular : many;
+// src/refresh.ts
+function plural(count, singular, many) {
+  return count === 1 ? singular : many;
+}
+function noPeriodOutcome() {
+  return {
+    action: "refresh",
+    status: "skipped",
+    refreshed: 0,
+    written: 0,
+    skipped: 0,
+    failed: 0,
+    changed: false,
+    snapshot: null,
+    reason: "no-usable-period",
+    notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), "nothing was written")}`,
+    results: []
+  };
+}
+async function todayPaths(env, calendar, usable) {
+  const today = calendar.now();
+  const paths = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const entry of usable) {
+    const path = periodNotePath(entry.folder, entry.format, today);
+    if (seen.has(path)) continue;
+    seen.add(path);
+    let exists = false;
+    try {
+      exists = await env.vault.exists(path);
+    } catch {
+      exists = false;
     }
-    function noPeriodOutcome() {
-      return {
-        action: "refresh",
-        status: "skipped",
-        refreshed: 0,
-        written: 0,
-        skipped: 0,
-        failed: 0,
-        changed: false,
-        snapshot: null,
-        reason: "no-usable-period",
-        notice: `${NOTICE_PREFIX2}${withConsequence2(noPeriodsReady2(), "nothing was written")}`,
-        results: []
-      };
+    if (exists) paths.push(path);
+  }
+  return paths;
+}
+async function allPeriodPaths(env, calendar, usable) {
+  const folders = [...new Set(usable.map((entry) => entry.folder))];
+  const found = /* @__PURE__ */ new Set();
+  for (const folder of folders) {
+    let listed = [];
+    try {
+      listed = await env.vault.list(folder);
+    } catch {
+      listed = [];
     }
-    async function todayPaths(env, calendar, usable) {
-      const today = calendar.now();
-      const paths = [];
-      const seen = /* @__PURE__ */ new Set();
-      for (const entry of usable) {
-        const path = periodNotePath2(entry.folder, entry.format, today);
-        if (seen.has(path)) continue;
-        seen.add(path);
-        let exists = false;
-        try {
-          exists = await env.vault.exists(path);
-        } catch {
-          exists = false;
-        }
-        if (exists) paths.push(path);
-      }
-      return paths;
+    for (const path of listed) {
+      if (/\.md$/i.test(path)) found.add(normalizePath(path));
     }
-    async function allPeriodPaths(env, calendar, usable) {
-      const folders = [...new Set(usable.map((entry) => entry.folder))];
-      const found = /* @__PURE__ */ new Set();
-      for (const folder of folders) {
-        let listed = [];
-        try {
-          listed = await env.vault.list(folder);
-        } catch {
-          listed = [];
-        }
-        for (const path of listed) {
-          if (/\.md$/i.test(path)) found.add(normalizePath3(path));
-        }
-      }
-      const paths = [];
-      for (const path of [...found].sort()) {
-        try {
-          if (recognizeNote2(env, path, calendar).recognized) paths.push(path);
-        } catch {
-        }
-      }
-      return paths;
+  }
+  const paths = [];
+  for (const path of [...found].sort()) {
+    try {
+      if (recognizeNote(env, path, calendar).recognized) paths.push(path);
+    } catch {
     }
-    function summary({ scope, read, total, results, written, skipped, failed }) {
-      const refreshed = total - skipped - failed;
-      const age = read.snapshot ? `snapshot ${formatAge2(read.ageMs)}` : "no hours snapshot available";
-      let notice = `${NOTICE_PREFIX2}refreshed ${refreshed} ${plural(
-        refreshed,
-        "periodic note",
-        "periodic notes"
-      )}${scope} (${age})`;
-      if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause2(skipped)}`;
-      if (failed > 0) {
-        const labels = results.filter((result) => result.failed).map((result) => basenameOf2(result.path).replace(/\.md$/i, ""));
-        notice += `; ${failed} ${plural(failed, "note", "notes")} could not be refreshed`;
-        if (labels.length > 0) notice += `: ${labels.join(", ")}`;
-        notice += ". Refresh those notes individually for details.";
-      } else {
-        notice += ".";
-      }
-      const status = failed > 0 ? "error" : written > 0 ? "written" : refreshed > 0 ? "unchanged" : "skipped";
-      const reason = failed > 0 ? "some-notes-failed" : total > 0 ? null : "nothing-to-refresh";
-      return {
-        status,
-        refreshed,
-        written,
-        skipped,
-        failed,
-        changed: written > 0,
-        reason,
-        notice,
-        results
-      };
-    }
-    async function refreshPaths(env, calendar, paths, scope) {
-      const prepared = await prepareSnapshot2(env);
-      const results = [];
-      let written = 0;
-      let skipped = 0;
-      let failed = 0;
-      for (const path of paths) {
-        try {
-          const outcome2 = await decorateNote2(env, path, "refresh", { prepared, calendar });
-          const nothingToShow = outcome2.reason === "no-renderable-data";
-          const success = outcome2.status === "written" || outcome2.status === "unchanged" || nothingToShow;
-          if (outcome2.status === "written") written += 1;
-          if (nothingToShow) skipped += 1;
-          if (!success) failed += 1;
-          results.push({
-            path,
-            status: outcome2.status,
-            reason: outcome2.reason,
-            changed: outcome2.changed === true,
-            failed: !success,
-            notice: outcome2.notice
-          });
-        } catch (error) {
-          logFailure3("refreshing a periodic note", error);
-          failed += 1;
-          results.push({
-            path,
-            status: "error",
-            reason: "unexpected-error",
-            changed: false,
-            failed: true,
-            notice: null
-          });
-        }
-      }
-      const outcome = summary({
-        scope,
-        read: prepared.read,
-        total: paths.length,
-        results,
-        written,
-        skipped,
-        failed
+  }
+  return paths;
+}
+function summary({
+  scope,
+  read,
+  total,
+  results,
+  written,
+  skipped,
+  failed
+}) {
+  const refreshed = total - skipped - failed;
+  const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : "no hours snapshot available";
+  let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
+    refreshed,
+    "periodic note",
+    "periodic notes"
+  )}${scope} (${age})`;
+  if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause(skipped)}`;
+  if (failed > 0) {
+    const labels = results.filter((result) => result.failed).map((result) => basenameOf(result.path).replace(/\.md$/i, ""));
+    notice += `; ${failed} ${plural(failed, "note", "notes")} could not be refreshed`;
+    if (labels.length > 0) notice += `: ${labels.join(", ")}`;
+    notice += ". Refresh those notes individually for details.";
+  } else {
+    notice += ".";
+  }
+  const status = failed > 0 ? "error" : written > 0 ? "written" : refreshed > 0 ? "unchanged" : "skipped";
+  const reason = failed > 0 ? "some-notes-failed" : total > 0 ? null : "nothing-to-refresh";
+  return {
+    status,
+    refreshed,
+    written,
+    skipped,
+    failed,
+    changed: written > 0,
+    reason,
+    notice,
+    results
+  };
+}
+async function refreshPaths(env, calendar, paths, scope) {
+  const prepared = await prepareSnapshot(env);
+  const results = [];
+  let written = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const path of paths) {
+    try {
+      const outcome2 = await decorateNote(env, path, "refresh", { prepared, calendar });
+      const nothingToShow = outcome2.reason === "no-renderable-data";
+      const success = outcome2.status === "written" || outcome2.status === "unchanged" || nothingToShow;
+      if (outcome2.status === "written") written += 1;
+      if (nothingToShow) skipped += 1;
+      if (!success) failed += 1;
+      results.push({
+        path,
+        status: outcome2.status,
+        reason: outcome2.reason,
+        changed: outcome2.changed === true,
+        failed: !success,
+        notice: outcome2.notice
       });
-      return {
-        action: "refresh",
-        ...outcome,
-        snapshot: snapshotInfo2(prepared.read)
-      };
+    } catch (error) {
+      logFailure("refreshing a periodic note", error);
+      failed += 1;
+      results.push({
+        path,
+        status: "error",
+        reason: "unexpected-error",
+        changed: false,
+        failed: true,
+        notice: null
+      });
     }
-    async function refreshToday(env) {
-      const calendar = readCalendarConfiguration2(env);
-      const usable = usablePeriods2(calendar);
-      if (usable.length === 0) return noPeriodOutcome();
-      let paths;
-      try {
-        paths = await todayPaths(env, calendar, usable);
-      } catch {
-        paths = [];
-      }
-      return refreshPaths(env, calendar, paths, " for today");
-    }
-    async function refreshAll(env) {
-      const calendar = readCalendarConfiguration2(env);
-      const usable = usablePeriods2(calendar);
-      if (usable.length === 0) return noPeriodOutcome();
-      let paths;
-      try {
-        paths = await allPeriodPaths(env, calendar, usable);
-      } catch {
-        paths = [];
-      }
-      return refreshPaths(env, calendar, paths, "");
-    }
-    module2.exports = {
-      refreshToday,
-      refreshAll
-    };
+  }
+  const outcome = summary({
+    scope,
+    read: prepared.read,
+    total: paths.length,
+    results,
+    written,
+    skipped,
+    failed
+  });
+  return {
+    action: "refresh",
+    ...outcome,
+    snapshot: snapshotInfo(prepared.read)
+  };
+}
+async function refreshToday(env) {
+  const calendar = readCalendarConfiguration(env);
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
+  let paths;
+  try {
+    paths = await todayPaths(env, calendar, usable);
+  } catch {
+    paths = [];
+  }
+  return refreshPaths(env, calendar, paths, " for today");
+}
+async function refreshAll(env) {
+  const calendar = readCalendarConfiguration(env);
+  const usable = usablePeriods(calendar);
+  if (usable.length === 0) return noPeriodOutcome();
+  let paths;
+  try {
+    paths = await allPeriodPaths(env, calendar, usable);
+  } catch {
+    paths = [];
+  }
+  return refreshPaths(env, calendar, paths, "");
+}
+var init_refresh = __esm({
+  "src/refresh.ts"() {
+    "use strict";
+    init_periods();
+    init_calendar();
+    init_snapshot();
+    init_decorate();
+    init_diagnosis();
   }
 });
 
 // src/weekend.ts
-var weekend_exports = {};
-__export(weekend_exports, {
-  toggleWeekendDay: () => toggleWeekendDay,
-  weekOrder: () => weekOrder,
-  weekStripKey: () => weekStripKey,
-  weekendInWords: () => weekendInWords,
-  weekendStrip: () => weekendStrip
-});
 function listInWords(names) {
   if (names.length <= 1) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -2972,10 +2821,6 @@ var init_weekend = __esm({
 });
 
 // src/setup-health.ts
-var setup_health_exports = {};
-__export(setup_health_exports, {
-  setupHealth: () => setupHealth
-});
 function action(id) {
   return { id, label: ACTION_LABELS[id] };
 }
@@ -3239,13 +3084,6 @@ var init_example = __esm({
 });
 
 // src/preview.ts
-var preview_exports = {};
-__export(preview_exports, {
-  PREVIEW_VIEWS: () => PREVIEW_VIEWS,
-  notePreview: () => notePreview,
-  notePreviews: () => notePreviews,
-  sectionSamples: () => sectionSamples
-});
 function viewLabel(period, view) {
   return view === "example" ? "Example" : OWN_VIEW_LABELS[period][view];
 }
@@ -3361,12 +3199,6 @@ var init_preview = __esm({
 });
 
 // src/import.ts
-var import_exports = {};
-__export(import_exports, {
-  applyImport: () => applyImport,
-  importPlan: () => importPlan,
-  importSources: () => importSources
-});
 function textOf(value) {
   if (value === void 0 || value === null) return "";
   return typeof value === "string" ? value : void 0;
@@ -3530,117 +3362,122 @@ var init_import = __esm({
   }
 });
 
-// src/engine.js
-var require_engine = __commonJS({
-  "src/engine.js"(exports2, module2) {
-    "use strict";
-    var periods = (init_periods(), __toCommonJS(periods_exports));
-    var settingsModule = (init_settings(), __toCommonJS(settings_exports));
-    var snapshotModule = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var renderModule = (init_render(), __toCommonJS(render_exports));
-    var sectionsModule = (init_sections(), __toCommonJS(sections_exports));
-    var discoverModule = (init_discover(), __toCommonJS(discover_exports));
-    var backfillModule = require_backfill();
-    var { decorateNote: decorateNote2 } = (init_decorate(), __toCommonJS(decorate_exports));
-    var refreshModule = require_refresh();
-    var weekendModule = (init_weekend(), __toCommonJS(weekend_exports));
-    var { setupHealth: setupHealth2 } = (init_setup_health(), __toCommonJS(setup_health_exports));
-    var previewModule = (init_preview(), __toCommonJS(preview_exports));
-    var importModule = (init_import(), __toCommonJS(import_exports));
-    var { DAY_NAMES: DAY_NAMES3 } = (init_weekdays(), __toCommonJS(weekdays_exports));
-    function createEngine2(env) {
-      return {
-        recognizeNote(path) {
-          return periods.recognizeNote(env, path);
-        },
-        periodStatus() {
-          return periods.periodStatus(env);
-        },
-        applicableSections(period) {
-          return renderModule.applicableSections(period);
-        },
-        rebuildSnapshot() {
-          return snapshotModule.rebuildSnapshot(env);
-        },
-        readSnapshot() {
-          return snapshotModule.readSnapshot(env);
-        },
-        onNoteCreated(path) {
-          return decorateNote2(env, path, "create");
-        },
-        refreshNote(path) {
-          return decorateNote2(env, path, "refresh");
-        },
-        refreshToday() {
-          return refreshModule.refreshToday(env);
-        },
-        refreshAll() {
-          return refreshModule.refreshAll(env);
-        },
-        discoverBackups() {
-          return discoverModule.discoverBackups(env);
-        },
-        backupsStatus() {
-          return discoverModule.backupsStatus(env);
-        },
-        planBackfill() {
-          return backfillModule.planBackfill(env);
-        },
-        executeBackfill(selection) {
-          return backfillModule.executeBackfill(env, selection);
-        },
-        weekendStrip() {
-          return weekendModule.weekendStrip(env);
-        },
-        setupHealth() {
-          return setupHealth2(env);
-        },
-        notePreview(period, view, options) {
-          return previewModule.notePreview(env, period, view, options);
-        },
-        notePreviews(period, options) {
-          return previewModule.notePreviews(env, period, options);
-        },
-        sectionSamples(periods2) {
-          return previewModule.sectionSamples(env, periods2);
-        },
-        periodRow(period) {
-          return periods.periodRow(env, period);
-        },
-        sectionBlocker(period, section) {
-          return sectionsModule.sectionBlocker(env.settings(), period, section);
-        },
-        importSources() {
-          return importModule.importSources(env);
-        },
-        importPlan(id) {
-          return importModule.importPlan(env, id);
-        },
-        applyImport(plan) {
-          importModule.applyImport(env, plan);
-        }
-      };
+// src/engine.ts
+var engine_exports = {};
+__export(engine_exports, {
+  APPLICABLE_SECTIONS: () => APPLICABLE_SECTIONS,
+  DAY_NAMES: () => DAY_NAMES,
+  DEFAULT_FORMATS: () => DEFAULT_FORMATS,
+  PERIODS: () => PERIODS,
+  PERIOD_LABELS: () => PERIOD_LABELS,
+  PERIOD_SHORT_LABELS: () => PERIOD_SHORT_LABELS,
+  PREVIEW_VIEWS: () => PREVIEW_VIEWS,
+  SECTION_ADD_ONS: () => SECTION_ADD_ONS,
+  SECTION_KEYS: () => SECTION_KEYS,
+  SECTION_LABELS: () => SECTION_LABELS,
+  createDefaultSettings: () => createDefaultSettings,
+  createEngine: () => createEngine,
+  defaultSelection: () => defaultSelection,
+  mergeSettings: () => mergeSettings,
+  periodsOn: () => periodsOn,
+  selectionSummary: () => selectionSummary,
+  toggleWeekendDay: () => toggleWeekendDay,
+  weekStripKey: () => weekStripKey
+});
+function createEngine(env) {
+  return {
+    recognizeNote(path) {
+      return recognizeNote(env, path);
+    },
+    periodStatus() {
+      return periodStatus(env);
+    },
+    applicableSections(period) {
+      return applicableSections(period);
+    },
+    rebuildSnapshot() {
+      return rebuildSnapshot(env);
+    },
+    readSnapshot() {
+      return readSnapshot(env);
+    },
+    onNoteCreated(path) {
+      return decorateNote(env, path, "create");
+    },
+    refreshNote(path) {
+      return decorateNote(env, path, "refresh");
+    },
+    refreshToday() {
+      return refreshToday(env);
+    },
+    refreshAll() {
+      return refreshAll(env);
+    },
+    discoverBackups() {
+      return discoverBackups(env);
+    },
+    backupsStatus() {
+      return backupsStatus(env);
+    },
+    planBackfill() {
+      return planBackfill(env);
+    },
+    executeBackfill(selection) {
+      return executeBackfill(env, selection);
+    },
+    weekendStrip() {
+      return weekendStrip(env);
+    },
+    setupHealth() {
+      return setupHealth(env);
+    },
+    notePreview(period, view, options) {
+      return notePreview(env, period, view, options);
+    },
+    notePreviews(period, options) {
+      return notePreviews(env, period, options);
+    },
+    sectionSamples(periods) {
+      return sectionSamples(env, periods);
+    },
+    periodRow(period) {
+      return periodRow(env, period);
+    },
+    sectionBlocker(period, section) {
+      return sectionBlocker(env.settings(), period, section);
+    },
+    importSources() {
+      return importSources(env);
+    },
+    importPlan(id) {
+      return importPlan(env, id);
+    },
+    applyImport(plan) {
+      applyImport(env, plan);
     }
-    module2.exports = {
-      createEngine: createEngine2,
-      selectionSummary: backfillModule.selectionSummary,
-      defaultSelection: backfillModule.defaultSelection,
-      PERIODS: settingsModule.PERIODS,
-      PERIOD_LABELS: settingsModule.PERIOD_LABELS,
-      PERIOD_SHORT_LABELS: settingsModule.PERIOD_SHORT_LABELS,
-      PREVIEW_VIEWS: previewModule.PREVIEW_VIEWS,
-      periodsOn: settingsModule.periodsOn,
-      DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
-      APPLICABLE_SECTIONS: sectionsModule.APPLICABLE_SECTIONS,
-      SECTION_ADD_ONS: sectionsModule.SECTION_ADD_ONS,
-      SECTION_KEYS: sectionsModule.SECTION_KEYS,
-      SECTION_LABELS: sectionsModule.SECTION_LABELS,
-      createDefaultSettings: settingsModule.createDefaultSettings,
-      mergeSettings: settingsModule.mergeSettings,
-      toggleWeekendDay: weekendModule.toggleWeekendDay,
-      weekStripKey: weekendModule.weekStripKey,
-      DAY_NAMES: DAY_NAMES3
-    };
+  };
+}
+var init_engine = __esm({
+  "src/engine.ts"() {
+    "use strict";
+    init_periods();
+    init_snapshot();
+    init_render();
+    init_sections();
+    init_discover();
+    init_backfill();
+    init_decorate();
+    init_refresh();
+    init_weekend();
+    init_setup_health();
+    init_preview();
+    init_import();
+    init_backfill();
+    init_settings();
+    init_preview();
+    init_sections();
+    init_weekend();
+    init_weekdays();
   }
 });
 
@@ -3663,7 +3500,7 @@ var init_platform = __esm({
 var require_week_strip_view = __commonJS({
   "src/week-strip-view.js"(exports2, module2) {
     "use strict";
-    var { weekStripKey: weekStripKey2 } = require_engine();
+    var { weekStripKey: weekStripKey2 } = (init_engine(), __toCommonJS(engine_exports));
     var WeekStripView2 = class {
       /**
        * @param {object} setting  the Obsidian `Setting` the strip lives in
@@ -3886,7 +3723,7 @@ var require_settings_frame_view = __commonJS({
 var require_setup_health_view = __commonJS({
   "src/setup-health-view.js"(exports2, module2) {
     "use strict";
-    var { PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2 } = require_engine();
+    var { PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2 } = (init_engine(), __toCommonJS(engine_exports));
     var { navRow, rememberFocus: rememberFocus2, restoreFocus: restoreFocus2 } = require_settings_frame_view();
     var KIND_ICONS = {
       ok: "circle-check",
@@ -4002,7 +3839,7 @@ var require_notes_page_view = __commonJS({
       SECTION_KEYS: SECTION_KEYS2,
       SECTION_LABELS: SECTION_LABELS2,
       periodsOn: periodsOn3
-    } = require_engine();
+    } = (init_engine(), __toCommonJS(engine_exports));
     var { card: card2 } = require_settings_frame_view();
     var GLOW_HOLD_MS = 1600;
     var GLOW_FADE_MS = 2e3;
@@ -4220,7 +4057,7 @@ var require_notes_page_view = __commonJS({
 var require_note_preview_view = __commonJS({
   "src/note-preview-view.js"(exports2, module2) {
     "use strict";
-    var { PERIODS: PERIODS2, PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2, PREVIEW_VIEWS: PREVIEW_VIEWS2, SECTION_LABELS: SECTION_LABELS2, periodsOn: periodsOn3 } = require_engine();
+    var { PERIODS: PERIODS2, PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2, PREVIEW_VIEWS: PREVIEW_VIEWS2, SECTION_LABELS: SECTION_LABELS2, periodsOn: periodsOn3 } = (init_engine(), __toCommonJS(engine_exports));
     var { card: card2, navBlock } = require_settings_frame_view();
     var { glow } = require_notes_page_view();
     var EASING = "cubic-bezier(.2,.8,.2,1)";
@@ -4585,14 +4422,14 @@ var {
   renderResults
 } = require("obsidian");
 var {
-  createEngine,
+  createEngine: createEngine2,
   mergeSettings: mergeSettings2,
-  selectionSummary,
-  defaultSelection,
+  selectionSummary: selectionSummary2,
+  defaultSelection: defaultSelection2,
   toggleWeekendDay: toggleWeekendDay2,
   periodsOn: periodsOn2,
   DAY_NAMES: DAY_NAMES2
-} = require_engine();
+} = (init_engine(), __toCommonJS(engine_exports));
 var {
   TRY_AGAIN: TRY_AGAIN2,
   logFailure: logFailure2,
@@ -4644,7 +4481,7 @@ var FolderSuggest = class extends AbstractInputSuggest {
 module.exports = class SuperProductiveTimePlugin extends Plugin {
   async onload() {
     await this.loadSettings();
-    this.engine = createEngine(this.createEnvironment());
+    this.engine = createEngine2(this.createEnvironment());
     this.addSettingTab(new SuperProductiveTimeSettingTab(this.app, this));
     this.addCommand({
       id: REFRESH_COMMAND_ID,
@@ -5307,9 +5144,9 @@ var BackfillModal = class extends Modal {
     const { contentEl, titleEl } = this;
     titleEl.setText("Backfill tracked hours");
     if (this.plan.warning) contentEl.createEl("p", { text: this.plan.warning });
-    const summary = contentEl.createEl("p", { text: this.plan.summary });
-    const refreshSummary = () => summary.setText(selectionSummary(this.plan, this.selectedPeriods()));
-    const selectedByDefault = new Set(defaultSelection(this.plan));
+    const summary2 = contentEl.createEl("p", { text: this.plan.summary });
+    const refreshSummary = () => summary2.setText(selectionSummary2(this.plan, this.selectedPeriods()));
+    const selectedByDefault = new Set(defaultSelection2(this.plan));
     for (const row of this.plan.rows) {
       const state = { checked: selectedByDefault.has(row.period) };
       this.rows.set(row.period, state);

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Super Productive Time — Obsidian-free engine.
  *
@@ -12,17 +10,9 @@
  * Public operations
  * ===========================================================================
  *
- * All operations resolve; none throws. Outcomes are plain objects:
- *
- * @typedef {Object} Outcome
- * @property {'create'|'refresh'} action
- * @property {'written'|'unchanged'|'skipped'|'no-data'|'error'} status
- * @property {string|null} period  daily|weekly|monthly|quarterly|yearly
- * @property {string|null} key          e.g. "2026-W51"
- * @property {boolean} changed          whether the vault file was written
- * @property {{generatedAt: string, sourceBackup: string, ageMs: number}|null} snapshot
- * @property {string|null} reason       machine-readable explanation
- * @property {string|null} notice       user-facing text for a Notice
+ * All operations resolve; none throws. Outcomes are plain objects, typed in
+ * the module that owns each: `NoteOutcome` (decorate.ts), `RefreshOutcome`
+ * (refresh.ts), `BackfillPlan` and `BackfillResult` (backfill.ts).
  *
  * The adapter shows `notice` when it is not null and translates nothing else.
  *
@@ -34,21 +24,17 @@
  *                        A refusal may carry an internal `diagnostics` object
  *                        with the inferred period and, for a wrong
  *                        title, the expected format. It changes no outcome.
- * `periodStatus()`       every period as {period, usable, reason, reasonText}.
- *                        `reasonText` is the shared catalog cause followed by
- *                        its fix; usable rows have a null reason.
+ * `periodStatus()`       every period's status. `reasonText` is the shared
+ *                        catalog cause followed by its fix; usable rows have a
+ *                        null reason.
  * `applicableSections(period)`
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
  * `setupHealth()`        read-only setup health for the settings tab's
- *                        General page (src/setup-health.ts): {kind ('ok' |
- *                        'warn' | 'error'), headline, snapshot, backups,
- *                        periods, problems, canRebuild, canDetect}. Each
- *                        problem is {kind, text, action} with an action id
- *                        the view maps to rebuild, detect or navigation;
- *                        rebuild and detect only where a filesystem exists.
- *                        `snapshot` is {path, available, reason, ageMs, built,
- *                        trackedDays, activityDays, kind}: `activityDays`
+ *                        General page (src/setup-health.ts). A problem's
+ *                        action id is what the view maps to rebuild, detect
+ *                        or navigation; rebuild and detect only where a
+ *                        filesystem exists. The snapshot's `activityDays`
  *                        counts distinct days with tracked hours, focus
  *                        sessions or tasks done, and falls back to
  *                        `trackedDays` for a snapshot without activity data.
@@ -73,9 +59,8 @@
  * `importSources()`      the import sources offered now, as {id, label}
  *                        (src/import.ts): those whose saved settings can be
  *                        read and hold something to import.
- * `importPlan(id)`       reads that source afresh: {title, changes ({label,
- *                        from, to}), notes, message, values}. `message` is set
- *                        when there is nothing to change. Never writes.
+ * `importPlan(id)`       reads that source afresh. `message` is set when
+ *                        there is nothing to change. Never writes.
  * `applyImport(plan)`    copies what the plan showed into the settings object;
  *                        the caller saves.
  * `discoverBackups()`    scans Super Productivity's known backup locations
@@ -83,12 +68,8 @@
  *                        macOS Application Support), validating a candidate by
  *                        it holding a readable backup and picking the one
  *                        whose newest readable backup is newest. Ignores a
- *                        manual setting: this is the Detect action. Resolves to
- *                        {ok, directory, candidates, source, reason, reasonText}
- *                        where each candidate is
- *                        {path, source, valid, count, newest, mtimeMs, reason,
- *                         reasonText}, `newest` and `mtimeMs` being those of
- *                        its newest readable backup. Never throws.
+ *                        manual setting: this is the Detect action. Never
+ *                        throws.
  * `backupsStatus()`      the effective backups source: a manually configured
  *                        directory (`source: 'setting'`) wins over detection,
  *                        and an empty setting means auto-detect. Same shape as
@@ -111,14 +92,6 @@
  *                   period folders. Nothing is created; notes that fail
  *                   recognition are left byte for byte alone.
  *
- * Bulk outcomes extend Outcome with
- *   `refreshed`  notes processed (written or already up to date)
- *   `written`    notes whose bytes changed
- *   `skipped`    notes left alone because their period has no renderable
- *                activity (no tracked hours and no section turned on to show)
- *   `failed`     notes that could not be refreshed
- *   `results`    one `{path,status,reason,changed,failed,notice}` per note
- *
  * Both rebuild the snapshot once on desktop before rendering, never throw, and
  * explain a period that is not set up without writing anything.
  *
@@ -126,20 +99,16 @@
  * Backfill operations
  * ---------------------------------------------------------------------------
  *
- * `planBackfill()`      read-only plan for the backfill command. On desktop it
+ * `planBackfill()`       read-only plan for the backfill command. On desktop it
  *                        refreshes the snapshot first, like a render; it never
- *                        writes a periodic note or creates a folder. Resolves to
- *                        {rows, totals, summary, snapshot, trackedDays, notice,
- *                         warning}. `warning` is the sentence shown before
- *                         confirming, advising a vault backup. Each row is
- *                        {period, label, usable, reason, reasonText,
- *                         create, modify, skip, notes} and is present only
- *                         when that period has an eligible day: tracked hours, or a positive focus or
- *                         tasks-done count whose section is enabled for that
- *                         period. Notes exist only for keys with an eligible
- *                         day; `trackedDays` still counts tracked-hour days
- *                         only. Periods that are not set up carry zero counts
- *                        and a human-readable reason and cannot be selected.
+ *                        writes a periodic note or creates a folder. A row is
+ *                        present only when that period has an eligible day:
+ *                        tracked hours, or a positive focus or tasks-done
+ *                        count whose section is enabled for that period. Notes
+ *                        exist only for keys with an eligible day;
+ *                        `trackedDays` still counts tracked-hour days only.
+ *                        Periods that are not set up carry zero counts and a
+ *                        human-readable reason and cannot be selected.
  *                        `summary` is "Creates N notes, modifies M notes"
  *                        for the default selection (every usable row);
  *                        it equals `selectionSummary(plan, periods)` for
@@ -158,140 +127,146 @@
  *                        only the hours block (and their parent folders) and
  *                        never reads a template; inserts into existing notes
  *                        without markers, and skips notes that already have a
- *                        complete block. Resolves to
- *                        {created, modified, skipped, failed, periods, errors,
- *                         snapshot, notice}; per-note failures never abort the
- *                         rest and never throw.
+ *                        complete block. Per-note failures never abort
+ *                        the rest and never throw.
  */
 
-const periods = require('./periods.ts');
-const settingsModule = require('./settings.ts');
-const snapshotModule = require('./snapshot.ts');
-const renderModule = require('./render.ts');
-const sectionsModule = require('./sections.ts');
-const discoverModule = require('./discover.ts');
-const backfillModule = require('./backfill.js');
-const { decorateNote } = require('./decorate.ts');
-const refreshModule = require('./refresh.js');
-const weekendModule = require('./weekend.ts');
-const { setupHealth } = require('./setup-health.ts');
-const previewModule = require('./preview.ts');
-const importModule = require('./import.ts');
-const { DAY_NAMES } = require('./weekdays.ts');
+import * as periods from './periods.ts';
+import type { PeriodRow, PeriodStatus, Recognition } from './periods.ts';
+import type { Period } from './settings.ts';
+import * as snapshotModule from './snapshot.ts';
+import type { SnapshotBuild, SnapshotRead } from './snapshot.ts';
+import * as renderModule from './render.ts';
+import * as sectionsModule from './sections.ts';
+import type { SectionKey } from './sections.ts';
+import * as discoverModule from './discover.ts';
+import type { BackupsStatus } from './discover.ts';
+import * as backfillModule from './backfill.ts';
+import type { BackfillPlan, BackfillResult } from './backfill.ts';
+import { decorateNote } from './decorate.ts';
+import type { NoteOutcome } from './decorate.ts';
+import * as refreshModule from './refresh.ts';
+import type { RefreshOutcome } from './refresh.ts';
+import * as weekendModule from './weekend.ts';
+import type { WeekStrip } from './weekend.ts';
+import { setupHealth } from './setup-health.ts';
+import type { SetupHealth } from './setup-health.ts';
+import * as previewModule from './preview.ts';
+import type { NotePreview, PreviewOptions, PreviewView, SectionSample } from './preview.ts';
+import * as importModule from './import.ts';
+import type { ImportPlan } from './import.ts';
+import type { EngineEnv } from './env.ts';
 
-function createEngine(env) {
+/** The operations above, bound to one environment. */
+export type Engine = ReturnType<typeof createEngine>;
+
+export function createEngine(env: EngineEnv) {
   return {
-    recognizeNote(path) {
+    recognizeNote(path: string): Recognition {
       return periods.recognizeNote(env, path);
     },
 
-    periodStatus() {
+    periodStatus(): PeriodStatus[] {
       return periods.periodStatus(env);
     },
 
-    applicableSections(period) {
+    applicableSections(period: Period): SectionKey[] {
       return renderModule.applicableSections(period);
     },
 
-    rebuildSnapshot() {
+    rebuildSnapshot(): Promise<SnapshotBuild> {
       return snapshotModule.rebuildSnapshot(env);
     },
 
-    readSnapshot() {
+    readSnapshot(): Promise<SnapshotRead> {
       return snapshotModule.readSnapshot(env);
     },
 
-    onNoteCreated(path) {
+    onNoteCreated(path: string): Promise<NoteOutcome> {
       return decorateNote(env, path, 'create');
     },
 
-    refreshNote(path) {
+    refreshNote(path: string): Promise<NoteOutcome> {
       return decorateNote(env, path, 'refresh');
     },
 
-    refreshToday() {
+    refreshToday(): Promise<RefreshOutcome> {
       return refreshModule.refreshToday(env);
     },
 
-    refreshAll() {
+    refreshAll(): Promise<RefreshOutcome> {
       return refreshModule.refreshAll(env);
     },
 
-    discoverBackups() {
+    discoverBackups(): Promise<BackupsStatus> {
       return discoverModule.discoverBackups(env);
     },
 
-    backupsStatus() {
+    backupsStatus(): Promise<BackupsStatus> {
       return discoverModule.backupsStatus(env);
     },
 
-    planBackfill() {
+    planBackfill(): Promise<BackfillPlan> {
       return backfillModule.planBackfill(env);
     },
 
-    executeBackfill(selection) {
+    executeBackfill(selection: readonly Period[]): Promise<BackfillResult> {
       return backfillModule.executeBackfill(env, selection);
     },
 
-    weekendStrip() {
+    weekendStrip(): WeekStrip {
       return weekendModule.weekendStrip(env);
     },
 
-    setupHealth() {
+    setupHealth(): Promise<SetupHealth> {
       return setupHealth(env);
     },
 
-    notePreview(period, view, options) {
+    notePreview(period: Period, view: PreviewView, options?: PreviewOptions): Promise<NotePreview> {
       return previewModule.notePreview(env, period, view, options);
     },
 
-    notePreviews(period, options) {
+    notePreviews(period: Period, options?: PreviewOptions): Promise<Record<PreviewView, NotePreview>> {
       return previewModule.notePreviews(env, period, options);
     },
 
-    sectionSamples(periods) {
+    sectionSamples(periods?: readonly Period[]): Partial<Record<SectionKey, SectionSample>> {
       return previewModule.sectionSamples(env, periods);
     },
 
-    periodRow(period) {
+    periodRow(period: Period): PeriodRow {
       return periods.periodRow(env, period);
     },
 
-    sectionBlocker(period, section) {
+    sectionBlocker(period: Period, section: SectionKey): string | null {
       return sectionsModule.sectionBlocker(env.settings(), period, section);
     },
 
-    importSources() {
+    importSources(): Promise<{ id: string; label: string }[]> {
       return importModule.importSources(env);
     },
 
-    importPlan(id) {
+    importPlan(id: string): Promise<ImportPlan> {
       return importModule.importPlan(env, id);
     },
 
-    applyImport(plan) {
+    applyImport(plan: ImportPlan): void {
       importModule.applyImport(env, plan);
     },
   };
 }
 
-module.exports = {
-  createEngine,
-  selectionSummary: backfillModule.selectionSummary,
-  defaultSelection: backfillModule.defaultSelection,
-  PERIODS: settingsModule.PERIODS,
-  PERIOD_LABELS: settingsModule.PERIOD_LABELS,
-  PERIOD_SHORT_LABELS: settingsModule.PERIOD_SHORT_LABELS,
-  PREVIEW_VIEWS: previewModule.PREVIEW_VIEWS,
-  periodsOn: settingsModule.periodsOn,
-  DEFAULT_FORMATS: settingsModule.DEFAULT_FORMATS,
-  APPLICABLE_SECTIONS: sectionsModule.APPLICABLE_SECTIONS,
-  SECTION_ADD_ONS: sectionsModule.SECTION_ADD_ONS,
-  SECTION_KEYS: sectionsModule.SECTION_KEYS,
-  SECTION_LABELS: sectionsModule.SECTION_LABELS,
-  createDefaultSettings: settingsModule.createDefaultSettings,
-  mergeSettings: settingsModule.mergeSettings,
-  toggleWeekendDay: weekendModule.toggleWeekendDay,
-  weekStripKey: weekendModule.weekStripKey,
-  DAY_NAMES,
-};
+export { selectionSummary, defaultSelection } from './backfill.ts';
+export {
+  PERIODS,
+  PERIOD_LABELS,
+  PERIOD_SHORT_LABELS,
+  periodsOn,
+  DEFAULT_FORMATS,
+  createDefaultSettings,
+  mergeSettings,
+} from './settings.ts';
+export { PREVIEW_VIEWS } from './preview.ts';
+export { APPLICABLE_SECTIONS, SECTION_ADD_ONS, SECTION_KEYS, SECTION_LABELS } from './sections.ts';
+export { toggleWeekendDay, weekStripKey } from './weekend.ts';
+export { DAY_NAMES } from './weekdays.ts';

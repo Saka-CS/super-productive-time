@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { selectionSummary, defaultSelection } = require('../src/engine.js');
+const { selectionSummary, defaultSelection } = require('../src/engine.ts');
 
 function row(period, create, modify, { usable = true, skip = 0 } = {}) {
   return { period, usable, create, modify, skip };

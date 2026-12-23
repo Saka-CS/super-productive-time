@@ -188,7 +188,7 @@ test('the scan sees every way a module can be requested, and skips erased type i
 test('every engine module loads in Node and none reaches for Obsidian or the filesystem', () => {
   // Dynamically list the directory so a new engine file cannot quietly bring
   // in `obsidian`, Node's filesystem modules or `window.require`.
-  assert.ok(ENGINE_MODULES.includes('engine.js'));
+  assert.ok(ENGINE_MODULES.includes('engine.ts'));
   assert.ok(ENGINE_MODULES.includes('render.ts'));
   assert.ok(ENGINE_MODULES.includes('decorate.ts'));
   assert.ok(ENGINE_MODULES.includes('snapshot.ts'));
@@ -300,7 +300,7 @@ test('a multi-file adapter is rejected by the same loader, proving the test disc
 
   assert.throws(
     () => loadAsObsidian(adapter, stub),
-    /Cannot find module '\.\/engine\.js'/,
+    /Cannot find module '\.\/engine\.ts'/,
     'this is the exact failure Obsidian reported for the unbundled plugin',
   );
 });

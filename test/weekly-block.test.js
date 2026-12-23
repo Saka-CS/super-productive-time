@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.ts');
 const { createEnv, weeklyOnlyConfig } = require('./helpers.js');
 
 const WEEKLY_NOTE = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';

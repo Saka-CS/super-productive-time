@@ -2,8 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { registerHooks } = require('node:module');
+const { pathToFileURL } = require('node:url');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.ts');
 const {
   createEnv,
   fivePeriodConfig,
@@ -231,20 +233,41 @@ test('disabled backfill rows use the shared cause and hint for every reason', as
 
 /**
  * Runs `scenario` with an engine whose planning gets `override`'s exports in
- * place of the period module's own. An ES module's exports cannot be assigned,
- * so its cache entry is replaced and the modules that call it load afresh.
+ * place of the period module's own. An ES module's exports cannot be assigned
+ * and its imports are fixed once it loads, so a fresh copy of the engine and of
+ * the backfill module is loaded with its period import redirected.
  */
 async function withPeriodModule(override, scenario) {
-  const target = require.resolve('../src/periods.ts');
-  const callers = ['../src/engine.js', '../src/backfill.js'].map((name) => require.resolve(name));
-  const real = require(target);
-  const cached = [target, ...callers].map((name) => [name, require.cache[name]]);
-  for (const name of callers) delete require.cache[name];
-  require.cache[target] = { ...require.cache[target], exports: { ...real, ...override(real) } };
+  const real = require('../src/periods.ts');
+  const realUrl = pathToFileURL(require.resolve('../src/periods.ts')).href;
+  const engineUrl = pathToFileURL(require.resolve('../src/engine.ts')).href;
+  const copy = '?with-period-module';
+  const substituteUrl = `${realUrl}?substitute`;
+  const key = '__substitutePeriodModule';
+  const names = Object.keys(override(real)).join(', ');
+
+  globalThis[key] = override(real);
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const resolved = nextResolve(specifier, context);
+      if (!(context.parentURL || '').endsWith(copy)) return resolved;
+      if (specifier === './periods.ts') return { ...resolved, url: substituteUrl, format: 'module' };
+      if (specifier === './backfill.ts') return { ...resolved, url: `${resolved.url}${copy}` };
+      return resolved;
+    },
+    load(url, context, nextLoad) {
+      if (url !== substituteUrl) return nextLoad(url, context);
+      const source =
+        `export * from ${JSON.stringify(realUrl)};\n` +
+        `export const { ${names} } = globalThis.${key};\n`;
+      return { format: 'module', source, shortCircuit: true };
+    },
+  });
   try {
-    await scenario(require('../src/engine.js'));
+    await scenario(await import(`${engineUrl}${copy}`));
   } finally {
-    for (const [name, entry] of cached) require.cache[name] = entry;
+    hooks.deregister();
+    delete globalThis[key];
   }
 }
 

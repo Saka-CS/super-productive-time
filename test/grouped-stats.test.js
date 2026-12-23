@@ -9,7 +9,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
 const NOTES = {

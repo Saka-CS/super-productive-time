@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.ts');
 const { createDefaultSettings } = require('../src/settings.ts');
 const { createEnv } = require('./helpers.js');
 

@@ -12,7 +12,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig, backup, task } = require('./helpers.js');
 
 const ROOT = '99 - Meta/01 - Periodic Notes';

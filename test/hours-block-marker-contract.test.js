@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const {
   createEngine,
   createDefaultSettings,
-} = require('../src/engine.js');
+} = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
 const ROOT = '99 - Meta/01 - Periodic Notes';

@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine } = require('../src/engine.js');
+const { createEngine } = require('../src/engine.ts');
 const { createEnv, backup, task } = require('./helpers.js');
 
 function parseSnapshot(snapshotText) {
