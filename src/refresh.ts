@@ -1,34 +1,80 @@
-'use strict';
-
 // Bulk refresh: repairing many existing periodic notes in one operation.
 //
 // Neither operation creates a note. Each one builds the snapshot at most once,
 // then hands that same snapshot to the ordinary single-note refresh, so marker
 // handling, rendering and insertion keep living in one place.
 
-const {
+import {
   usablePeriods,
   recognizeNote,
   normalizePath,
   periodNotePath,
   basenameOf,
-} = require('./periods.ts');
-const { readCalendarConfiguration } = require('./calendar.ts');
-const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.ts');
-const { decorateNote, NOTICE_PREFIX } = require('./decorate.ts');
-const {
+} from './periods.ts';
+import type { PeriodEntry } from './periods.ts';
+import { readCalendarConfiguration } from './calendar.ts';
+import type { CalendarConfiguration } from './calendar.ts';
+import { prepareSnapshot, formatAge, snapshotInfo } from './snapshot.ts';
+import type { SnapshotInfo, SnapshotRead } from './snapshot.ts';
+import { decorateNote, NOTICE_PREFIX } from './decorate.ts';
+import type { NoteOutcome } from './decorate.ts';
+import {
   noPeriodsReady,
   withConsequence,
   noRenderableActivitySkippedClause,
   logFailure,
-} = require('./diagnosis.ts');
+} from './diagnosis.ts';
+import type { EngineEnv } from './env.ts';
 
-function plural(count, singular, many) {
+/** What a bulk refresh did to one note. */
+export interface RefreshedNote extends Pick<NoteOutcome, 'status' | 'reason' | 'changed' | 'notice'> {
+  path: string;
+  failed: boolean;
+}
+
+/** What a bulk refresh did. */
+export interface RefreshOutcome {
+  action: 'refresh';
+  status: 'written' | 'unchanged' | 'skipped' | 'error';
+  /** notes processed (written or already up to date) */
+  refreshed: number;
+  /** notes whose bytes changed */
+  written: number;
+  /**
+   * notes left alone because their period has no renderable activity (no
+   * tracked hours and no section turned on to show)
+   */
+  skipped: number;
+  /** notes that could not be refreshed */
+  failed: number;
+  /** whether any vault file was written */
+  changed: boolean;
+  snapshot: SnapshotInfo | null;
+  reason: 'no-usable-period' | 'some-notes-failed' | 'nothing-to-refresh' | null;
+  /** what to tell the person */
+  notice: string;
+  /** one entry per note */
+  results: RefreshedNote[];
+}
+
+/** What `summary` turns into an outcome. */
+interface RefreshTally {
+  /** which notes the refresh covered, in words, after a space; empty for all */
+  scope: string;
+  read: SnapshotRead;
+  total: number;
+  results: RefreshedNote[];
+  written: number;
+  skipped: number;
+  failed: number;
+}
+
+function plural(count: number, singular: string, many: string): string {
   return count === 1 ? singular : many;
 }
 
 /** The outcome when no period is usable: nothing can be refreshed. */
-function noPeriodOutcome() {
+function noPeriodOutcome(): RefreshOutcome {
   return {
     action: 'refresh',
     status: 'skipped',
@@ -46,10 +92,14 @@ function noPeriodOutcome() {
 
 
 /** Existing notes of the usable periods containing today. Missing ones are not reported. */
-async function todayPaths(env, calendar, usable) {
+async function todayPaths(
+  env: EngineEnv,
+  calendar: CalendarConfiguration,
+  usable: PeriodEntry[],
+): Promise<string[]> {
   const today = calendar.now();
-  const paths = [];
-  const seen = new Set();
+  const paths: string[] = [];
+  const seen = new Set<string>();
 
   for (const entry of usable) {
     const path = periodNotePath(entry.folder, entry.format, today);
@@ -69,12 +119,16 @@ async function todayPaths(env, calendar, usable) {
 }
 
 /** Every recognized periodic note under the configured period folders. */
-async function allPeriodPaths(env, calendar, usable) {
+async function allPeriodPaths(
+  env: EngineEnv,
+  calendar: CalendarConfiguration,
+  usable: PeriodEntry[],
+): Promise<string[]> {
   const folders = [...new Set(usable.map((entry) => entry.folder))];
-  const found = new Set();
+  const found = new Set<string>();
 
   for (const folder of folders) {
-    let listed = [];
+    let listed: string[] = [];
     try {
       listed = await env.vault.list(folder);
     } catch {
@@ -85,7 +139,7 @@ async function allPeriodPaths(env, calendar, usable) {
     }
   }
 
-  const paths = [];
+  const paths: string[] = [];
   for (const path of [...found].sort()) {
     try {
       if (recognizeNote(env, path, calendar).recognized) paths.push(path);
@@ -96,7 +150,15 @@ async function allPeriodPaths(env, calendar, usable) {
   return paths;
 }
 
-function summary({ scope, read, total, results, written, skipped, failed }) {
+function summary({
+  scope,
+  read,
+  total,
+  results,
+  written,
+  skipped,
+  failed,
+}: RefreshTally): Omit<RefreshOutcome, 'action' | 'snapshot'> {
   const refreshed = total - skipped - failed;
   const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : 'no hours snapshot available';
   let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
@@ -141,9 +203,14 @@ function summary({ scope, read, total, results, written, skipped, failed }) {
   };
 }
 
-async function refreshPaths(env, calendar, paths, scope) {
+async function refreshPaths(
+  env: EngineEnv,
+  calendar: CalendarConfiguration,
+  paths: string[],
+  scope: string,
+): Promise<RefreshOutcome> {
   const prepared = await prepareSnapshot(env);
-  const results = [];
+  const results: RefreshedNote[] = [];
   let written = 0;
   let skipped = 0;
   let failed = 0;
@@ -200,12 +267,12 @@ async function refreshPaths(env, calendar, paths, scope) {
 }
 
 /** Refreshes the existing notes of the five periods that contain today. */
-async function refreshToday(env) {
+export async function refreshToday(env: EngineEnv): Promise<RefreshOutcome> {
   const calendar = readCalendarConfiguration(env);
   const usable = usablePeriods(calendar);
   if (usable.length === 0) return noPeriodOutcome();
 
-  let paths;
+  let paths: string[];
   try {
     paths = await todayPaths(env, calendar, usable);
   } catch {
@@ -216,12 +283,12 @@ async function refreshToday(env) {
 }
 
 /** Refreshes every recognized periodic note that already exists. */
-async function refreshAll(env) {
+export async function refreshAll(env: EngineEnv): Promise<RefreshOutcome> {
   const calendar = readCalendarConfiguration(env);
   const usable = usablePeriods(calendar);
   if (usable.length === 0) return noPeriodOutcome();
 
-  let paths;
+  let paths: string[];
   try {
     paths = await allPeriodPaths(env, calendar, usable);
   } catch {
@@ -230,8 +297,3 @@ async function refreshAll(env) {
 
   return refreshPaths(env, calendar, paths, '');
 }
-
-module.exports = {
-  refreshToday,
-  refreshAll,
-};

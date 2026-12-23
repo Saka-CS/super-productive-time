@@ -20,7 +20,7 @@ const {
   SECTION_KEYS,
   SECTION_LABELS,
   periodsOn,
-} = require('./engine.js');
+} = require('./engine.ts');
 const { card } = require('./settings-frame-view.js');
 
 /** How long a change's glow holds at full strength, then how long it fades (#72). */

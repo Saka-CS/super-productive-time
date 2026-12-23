@@ -17,7 +17,7 @@ const {
   createDefaultSettings,
   toggleWeekendDay,
   weekStripKey,
-} = require('../src/engine.js');
+} = require('../src/engine.ts');
 const { createEnv } = require('./helpers.js');
 
 function stripFor({ weekStart = 1, weekendDays, language = 'en' } = {}) {

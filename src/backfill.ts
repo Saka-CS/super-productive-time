@@ -1,5 +1,3 @@
-'use strict';
-
 // Backfill: writing history into periodic notes behind a warning.
 //
 // Planning is derived entirely from the live snapshot and the operation's
@@ -9,16 +7,22 @@
 // rewriting a note that already has a complete hours block. A note backfill
 // creates holds only the hours block: no template is ever read or applied.
 
-const { PERIODS } = require('./settings.ts');
-const periods = require('./periods.ts');
-const { readCalendarConfiguration } = require('./calendar.ts');
-const snapshotModule = require('./snapshot.ts');
-const { DAY_KEY, isPlainObject } = require('./backups.ts');
-const { renderBlock, hasRenderableActivity } = require('./render.ts');
-const hoursBlock = require('./hours-block.ts');
-const { NOTICE_PREFIX } = require('./decorate.ts');
-const { PERIOD_SHORT_LABELS } = require('./settings.ts');
-const {
+import { PERIODS } from './settings.ts';
+import type { Period, PluginSettings } from './settings.ts';
+import * as periods from './periods.ts';
+import type { PeriodReason, UnrecognizedNote } from './periods.ts';
+import { readCalendarConfiguration } from './calendar.ts';
+import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
+import * as snapshotModule from './snapshot.ts';
+import type { SnapshotInfo, StoredSnapshot } from './snapshot.ts';
+import { DAY_KEY, isPlainObject } from './backups.ts';
+import { renderBlock, hasRenderableActivity } from './render.ts';
+import type { RenderContext, RenderedPeriod } from './render.ts';
+import * as hoursBlock from './hours-block.ts';
+import type { MarkerReason } from './hours-block.ts';
+import { NOTICE_PREFIX } from './decorate.ts';
+import { PERIOD_SHORT_LABELS } from './settings.ts';
+import {
   describeReason,
   causeHint,
   TRY_AGAIN,
@@ -28,18 +32,81 @@ const {
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
   BACKFILL_WARNING,
-} = require('./diagnosis.ts');
+} from './diagnosis.ts';
+import type { EngineEnv } from './env.ts';
+
+/** How many notes a plan creates, modifies and skips. */
+export interface BackfillTotals {
+  create: number;
+  modify: number;
+  skip: number;
+}
+
+/** What a backfill would do to one period key's note. */
+export interface PlannedNote {
+  key: string;
+  path: string;
+  state: 'create' | 'modify' | 'skip';
+  /** why the note is skipped; null otherwise */
+  reason: 'unreadable' | 'already-has-markers' | MarkerReason | null;
+}
+
+/** One period of a plan. A period that is not set up has zero counts and can never be selected. */
+export interface BackfillRow extends BackfillTotals {
+  period: Period;
+  label: string;
+  usable: boolean;
+  /** null when the period is usable */
+  reason: PeriodReason | null;
+  reasonText: string | null;
+  /** the per-key detail used by execution */
+  notes: PlannedNote[];
+}
+
+/** What the backfill modal shows. */
+export interface BackfillPlan {
+  /** one row per period that has renderable activity */
+  rows: BackfillRow[];
+  totals: BackfillTotals;
+  /** the summary line for the default selection */
+  summary: string;
+  snapshot: SnapshotInfo | null;
+  /** days with tracked hours only */
+  trackedDays: number;
+  /** why there is nothing to plan, or null */
+  notice: string | null;
+  /** shown before anything is written, advising a vault backup */
+  warning: string;
+}
+
+/** How many notes a backfill wrote, skipped and could not write. */
+export interface BackfillCounts {
+  created: number;
+  modified: number;
+  skipped: number;
+  failed: number;
+}
+
+/** What a backfill did. */
+export interface BackfillResult extends BackfillCounts {
+  /** one entry per selected period */
+  periods: (BackfillCounts & { period: Period })[];
+  /** one entry per note that could not be written */
+  errors: { path: string; reason: UnrecognizedNote['reason'] | 'write-failed' }[];
+  snapshot: SnapshotInfo | null;
+  notice: string;
+}
 
 /** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
-function noteCount(count) {
+function noteCount(count: number): string {
   return `${count} note${count === 1 ? '' : 's'}`;
 }
 
-function summaryFor(totals) {
+function summaryFor(totals: BackfillTotals): string {
   return `Creates ${noteCount(totals.create)}, modifies ${noteCount(totals.modify)}`;
 }
 
-function emptyTotals() {
+function emptyTotals(): BackfillTotals {
   return { create: 0, modify: 0, skip: 0 };
 }
 
@@ -50,7 +117,7 @@ function emptyTotals() {
  * `plan.summary` is this for the default selection, so the modal's opening
  * text and its live text come from the same function.
  */
-function selectionSummary(plan, selected) {
+export function selectionSummary(plan: BackfillPlan | null, selected: Iterable<Period>): string {
   const chosen = new Set(selected);
   const totals = emptyTotals();
   for (const row of (plan && plan.rows) || []) {
@@ -62,16 +129,16 @@ function selectionSummary(plan, selected) {
 }
 
 /** The rows the modal selects when it opens: every usable row. */
-function defaultSelection(plan) {
+export function defaultSelection(plan: BackfillPlan): Period[] {
   return plan.rows.filter((row) => row.usable).map((row) => row.period);
 }
 
 /** The snapshot's tracked days, chronological. Zero days never count. */
-function trackedDays(snapshot) {
+function trackedDays(snapshot: StoredSnapshot | null): string[] {
   const days = snapshot && snapshot.days;
   if (!isPlainObject(days)) return [];
 
-  const result = [];
+  const result: string[] = [];
   for (const day of Object.keys(days)) {
     if (!DAY_KEY.test(day)) continue;
     const projects = days[day];
@@ -82,8 +149,8 @@ function trackedDays(snapshot) {
 }
 
 /** Every day key the snapshot mentions, in its hours or its activity. */
-function candidateDays(snapshot) {
-  const days = new Set();
+function candidateDays(snapshot: StoredSnapshot | null): string[] {
+  const days = new Set<string>();
   for (const source of [snapshot && snapshot.days, snapshot && snapshot.activity]) {
     if (!isPlainObject(source)) continue;
     for (const day of Object.keys(source)) {
@@ -98,7 +165,12 @@ function candidateDays(snapshot) {
  * render makes, asked one day at a time. Tracked-hour days always qualify;
  * focus-only or tasks-only days qualify only when that period shows them.
  */
-function eligibleDays(period, days, snapshot, settings) {
+function eligibleDays(
+  period: Period,
+  days: string[],
+  snapshot: StoredSnapshot | null,
+  settings: PluginSettings,
+): string[] {
   return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
 }
 
@@ -107,15 +179,19 @@ function eligibleDays(period, days, snapshot, settings) {
  * filename. Formatting through the same moment instance means the key can
  * never disagree with the note's name.
  */
-function groupByKey(moment, days, format) {
-  const groups = new Map();
+function groupByKey(
+  moment: PrivateDates['moment'],
+  days: string[],
+  format: string,
+): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
   for (const day of days) {
     const date = moment(day, 'YYYY-MM-DD', true);
     if (!date.isValid()) continue;
     const key = date.format(format);
     if (!key) continue;
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(day);
+    groups.get(key)!.push(day);
   }
   return groups;
 }
@@ -126,8 +202,11 @@ function groupByKey(moment, days, format) {
  * Planning never writes a periodic note, creates a folder or touches the
  * snapshot: cancelling leaves the vault byte-identical.
  */
-async function computePlan(env, { write, calendar = null }) {
-  const plan = {
+async function computePlan(
+  env: EngineEnv,
+  { write, calendar = null }: { write: boolean; calendar?: CalendarConfiguration | null },
+): Promise<BackfillPlan> {
+  const plan: BackfillPlan = {
     rows: [],
     totals: emptyTotals(),
     summary: '',
@@ -152,7 +231,7 @@ async function computePlan(env, { write, calendar = null }) {
     const eligibleByPeriod = new Map(
       PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)]),
     );
-    if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
+    if (PERIODS.every((period) => eligibleByPeriod.get(period)!.length === 0)) {
       plan.summary = selectionSummary(plan, defaultSelection(plan));
       plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
@@ -165,14 +244,14 @@ async function computePlan(env, { write, calendar = null }) {
     );
 
     for (const period of PERIODS) {
-      const days = eligibleByPeriod.get(period);
+      const days = eligibleByPeriod.get(period)!;
       if (days.length === 0) continue;
 
-      const status = statusByPeriod.get(period);
+      const status = statusByPeriod.get(period)!;
       const options = calendarConfig.periods[period];
       const usable = status.usable;
 
-      const row = {
+      const row: BackfillRow = {
         period,
         label: PERIOD_SHORT_LABELS[period],
         usable,
@@ -197,7 +276,7 @@ async function computePlan(env, { write, calendar = null }) {
       const groups = groupByKey(calendarConfig.moment, days, options.format);
       for (const key of groups.keys()) {
         const path = periods.notePathOf(options.folder, key);
-        const note = { key, path, state: 'create', reason: null };
+        const note: PlannedNote = { key, path, state: 'create', reason: null };
 
         const exists = await env.vault.exists(path);
         if (!exists) {
@@ -206,7 +285,7 @@ async function computePlan(env, { write, calendar = null }) {
           continue;
         }
 
-        let content = null;
+        let content: string | null = null;
         try {
           content = await env.vault.read(path);
         } catch {
@@ -265,25 +344,18 @@ async function computePlan(env, { write, calendar = null }) {
 /**
  * The read-only plan for the backfill modal.
  *
- * One row per period that has renderable activity. Rows carry
- * `{period, label, usable, reason, reasonText, create, modify, skip,
- * notes}`; `notes` is the per-key detail used
- * by execution. Periods that are not set up appear with zero counts and a
+ * One row per period that has renderable activity. Periods that are not set up appear with zero counts and a
  * human-readable reason; they can never be selected.
  *
  * `warning` is the sentence the modal shows before anything is written,
  * advising a vault backup.
- *
- * @returns {Promise<{rows: object[], totals: object, summary: string,
- *   snapshot: object|null, trackedDays: number, notice: string|null,
- *   warning: string}>}
  */
-function planBackfill(env) {
+export function planBackfill(env: EngineEnv): Promise<BackfillPlan> {
   return computePlan(env, { write: false });
 }
 
 /** Creates every missing ancestor folder, root first. Idempotent. */
-async function ensureParentFolders(env, path) {
+async function ensureParentFolders(env: EngineEnv, path: string): Promise<void> {
   const segments = periods.normalizePath(path).split('/');
   segments.pop();
   let accumulated = '';
@@ -295,20 +367,25 @@ async function ensureParentFolders(env, path) {
 }
 
 /** A created note: the hours block alone, with LF line endings. */
-function contentForCreate(recognition, snapshot, settings, context) {
+function contentForCreate(
+  recognition: RenderedPeriod,
+  snapshot: StoredSnapshot,
+  settings: PluginSettings,
+  context: RenderContext,
+): string {
   return `${renderBlock(recognition, snapshot, settings, { ...context, eol: '\n' })}\n`;
 }
 
 /**
  * Writes the selected rows.
  *
- * @param {string[]} selection the period names to write
- * @returns {Promise<{created: number, modified: number, skipped: number,
- *   failed: number, periods: object[], errors: object[], snapshot: object|null,
- *   notice: string}>}
+ * @param selection the period names to write
  */
-async function executeBackfill(env, selection) {
-  const result = {
+export async function executeBackfill(
+  env: EngineEnv,
+  selection: readonly Period[],
+): Promise<BackfillResult> {
+  const result: BackfillResult = {
     created: 0,
     modified: 0,
     skipped: 0,
@@ -319,7 +396,7 @@ async function executeBackfill(env, selection) {
     notice: '',
   };
 
-  const selected = new Set(
+  const selected = new Set<Period>(
     (Array.isArray(selection) ? selection : []).filter((period) => PERIODS.includes(period)),
   );
 
@@ -348,7 +425,7 @@ async function executeBackfill(env, selection) {
     for (const row of plan.rows) {
       if (!row.usable || !selected.has(row.period)) continue;
 
-      const periodResult = {
+      const periodResult: BackfillResult['periods'][number] = {
         period: row.period,
         created: 0,
         modified: 0,
@@ -441,10 +518,3 @@ async function executeBackfill(env, selection) {
   result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
   return result;
 }
-
-module.exports = {
-  planBackfill,
-  executeBackfill,
-  selectionSummary,
-  defaultSelection,
-};

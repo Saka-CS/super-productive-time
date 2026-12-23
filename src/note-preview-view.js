@@ -26,7 +26,7 @@
 // to Example, which shows every section, and a warning under the data switch
 // says why until the next change or view pick.
 
-const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = require('./engine.js');
+const { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } = require('./engine.ts');
 const { card, navBlock } = require('./settings-frame-view.js');
 const { glow } = require('./notes-page-view.js');
 

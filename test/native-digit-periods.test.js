@@ -16,7 +16,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const moment = require('moment');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.ts');
 const {
   createEnv,
   fivePeriodConfig,

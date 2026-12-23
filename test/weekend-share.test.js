@@ -10,7 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.js');
+const { createEngine, createDefaultSettings } = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
 const NOW = '2026-12-14T10:00:00+03:00';
