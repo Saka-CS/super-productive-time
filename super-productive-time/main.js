@@ -109,9 +109,9 @@ function sectionDefaults() {
 function sectionBlocker(settings, period, section) {
   const row = SECTIONS.find((candidate) => candidate.key === section);
   if (!row) return null;
-  const sections = settings.periods?.[period]?.sections;
-  if (row.addsTo && sections?.[row.addsTo] !== true) return `Turn on ${SECTION_LABELS[row.addsTo]} first`;
-  if (row.needsShare && settings.showShare === false) return "Turn on Show share column first";
+  const sections = settings.periods[period].sections;
+  if (row.addsTo && !sections[row.addsTo]) return `Turn on ${SECTION_LABELS[row.addsTo]} first`;
+  if (row.needsShare && !settings.showShare) return "Turn on Show share column first";
   return null;
 }
 
@@ -132,7 +132,7 @@ var PERIOD_SHORT_LABELS = {
   yearly: "Yearly"
 };
 function periodsOn(settings) {
-  return PERIODS.filter((period) => settings.periods?.[period]?.enabled === true);
+  return PERIODS.filter((period) => settings.periods[period].enabled);
 }
 var DEFAULT_FORMATS = {
   daily: "YYYY-MM-DD",
@@ -197,6 +197,18 @@ function isObject(value) {
 function isInteger(value) {
   return Number.isInteger(value);
 }
+function textOr(value, fallback) {
+  return typeof value === "string" ? value : fallback;
+}
+function switchOr(value, fallback) {
+  return typeof value === "boolean" ? value : fallback;
+}
+function mergeSections(defaults, stored) {
+  const saved = { ...defaults, ...Object(stored) };
+  const sections = sectionDefaults();
+  for (const key of SECTION_KEYS) sections[key] = switchOr(saved[key], sections[key]);
+  return { ...saved, ...sections };
+}
 function mergeSettings(stored = {}) {
   const defaults = createDefaultSettings();
   if (!isObject(stored)) return defaults;
@@ -209,13 +221,15 @@ function mergeSettings(stored = {}) {
   for (const period of PERIODS) {
     const storedPeriod = isObject(stored.periods) ? stored.periods[period] : void 0;
     if (isObject(storedPeriod)) {
+      const saved = { ...defaults.periods[period], ...storedPeriod };
       periods[period] = {
-        ...defaults.periods[period],
-        ...storedPeriod,
-        sections: {
-          ...defaults.periods[period].sections,
-          ...Object(storedPeriod.sections)
-        }
+        ...saved,
+        // Off and empty, not the defaults: a damaged switch never turns a period
+        // on, and an empty format is reported rather than guessed.
+        enabled: saved.enabled === true,
+        folder: textOr(saved.folder, ""),
+        format: textOr(saved.format, ""),
+        sections: mergeSections(defaults.periods[period].sections, storedPeriod.sections)
       };
     }
   }
@@ -230,6 +244,10 @@ function mergeSettings(stored = {}) {
   if (!isInteger(merged.headingLevel) || merged.headingLevel < 1 || merged.headingLevel > 6) {
     merged.headingLevel = 2;
   }
+  merged.backupsDir = textOr(merged.backupsDir, defaults.backupsDir);
+  merged.heading = textOr(merged.heading, defaults.heading);
+  merged.showShare = switchOr(merged.showShare, defaults.showShare);
+  merged.showZeroRows = switchOr(merged.showZeroRows, defaults.showZeroRows);
   return merged;
 }
 
@@ -670,23 +688,15 @@ function privateDates(env, weekStart) {
   const dates = (input, format, strict) => format === void 0 ? lib(input).locale(locale) : lib(input, format, locale, strict);
   return { moment: dates, now: () => env.now().clone().locale(locale) };
 }
-function periodOf(raw) {
-  const value = isPlainObject(raw) ? raw : {};
-  return {
-    enabled: value.enabled === true,
-    folder: typeof value.folder === "string" ? value.folder : "",
-    format: typeof value.format === "string" ? value.format : ""
-  };
-}
 function readCalendarConfiguration(env) {
-  const raw = env.settings();
-  const settings = isPlainObject(raw) ? raw : {};
-  const stored = isPlainObject(settings.periods) ? settings.periods : {};
+  const settings = env.settings();
   const periods = {};
-  for (const name of PERIODS) periods[name] = periodOf(stored[name]);
-  const weekStart = normalizeWeekStart(settings.weekStart);
-  const weekendDays = normalizeWeekendDays(settings.weekendDays);
-  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
+  for (const name of PERIODS) {
+    const { enabled, folder, format } = settings.periods[name];
+    periods[name] = { enabled, folder, format };
+  }
+  const { weekStart } = settings;
+  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
 }
 
 // src/periods.ts
@@ -1058,12 +1068,7 @@ async function discoverBackups(env) {
   };
 }
 function manualBackupsDir(env) {
-  try {
-    const settings = typeof env.settings === "function" ? env.settings() : null;
-    return String(settings && settings.backupsDir || "").trim();
-  } catch {
-    return "";
-  }
+  return env.settings().backupsDir.trim();
 }
 async function backupsStatus(env) {
   const manual = manualBackupsDir(env);
@@ -1283,9 +1288,6 @@ function escapeTitle(title) {
 function formatHours(durationMs, decimals) {
   return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
 }
-function decimalsOf(settings) {
-  return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2 ? settings.decimals : 2;
-}
 function periodActivity(activity, periodDays) {
   if (!isPlainObject(activity)) return null;
   let focusSessions = 0;
@@ -1343,14 +1345,8 @@ function sectionParts(shown) {
 function applicableSections(period) {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
-var STRICT_OPT_IN = Object.entries(sectionDefaults()).filter(([, on]) => on === false).map(([name]) => name);
 function sectionEnabled(period, sections, name) {
-  if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
-  const value = sections[name];
-  if (STRICT_OPT_IN.includes(name)) {
-    return value === true;
-  }
-  return value !== false;
+  return APPLICABLE_SECTIONS[period].includes(name) && sections[name];
 }
 function elapsedDays(periodDays, now) {
   const today = formatDayKey(now);
@@ -1565,7 +1561,7 @@ function hoursTable(labelHeading, rows, settings, {
   extra = [],
   eol = "\n"
 } = {}) {
-  const showShare = totalMs !== null && settings.showShare !== false;
+  const showShare = totalMs !== null && settings.showShare;
   const extraColumns = showShare ? extra : [];
   const headings = [
     labelHeading,
@@ -1577,7 +1573,7 @@ function hoursTable(labelHeading, rows, settings, {
     `| ${headings.join(" | ")} |`,
     `| ${headings.map((_, index) => index === 0 ? ":---" : "---:").join(" | ")} |`,
     ...rows.map((row) => {
-      const cells = [escapeTitle(row.label), formatHours(row.ms, decimalsOf(settings))];
+      const cells = [escapeTitle(row.label), formatHours(row.ms, settings.decimals)];
       if (showShare) cells.push(`${sharePercent(row.ms, totalMs)}%`);
       for (const column of extraColumns) cells.push(column.cell(row));
       return `| ${cells.join(" | ")} |`;
@@ -1604,14 +1600,12 @@ function renderBody({
   eol = "\n"
 }) {
   const shown = [];
-  const periodSettings = (settings.periods || {})[period] || {};
-  const sections = periodSettings.sections || {};
-  const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
-  const heading = String(settings.heading || "").trim();
-  const showZeroRows = settings.showZeroRows === true;
+  const { sections } = settings.periods[period];
+  const heading = settings.heading.trim();
+  const showZeroRows = settings.showZeroRows;
   const chunks = [];
-  if (heading) chunks.push(`${"#".repeat(level)} ${heading}`);
-  const decimals = decimalsOf(settings);
+  if (heading) chunks.push(`${"#".repeat(settings.headingLevel)} ${heading}`);
+  const decimals = settings.decimals;
   const primary = [];
   if (sectionEnabled(period, sections, "total")) {
     primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
@@ -1653,7 +1647,7 @@ function renderBody({
   if (stats.length > 0) chunks.push(stats.join(eol));
   if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
   if (sectionEnabled(period, sections, "projectTable") && totals.projects.length > 0) {
-    const projectShareChange = sectionEnabled(period, sections, "shareChange") && settings.showShare !== false ? shareChange : null;
+    const projectShareChange = sectionEnabled(period, sections, "shareChange") && settings.showShare ? shareChange : null;
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
     shown.push("projectTable");
     if (projectShareChange) shown.push("shareChange");
@@ -1686,7 +1680,7 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
   if (totals.totalMs > 0) return true;
   const activity = periodActivity(snapshot && snapshot.activity, periodDays);
   if (!activity) return false;
-  const sections = (((settings || {}).periods || {})[period] || {}).sections || {};
+  const sections = settings.periods[period].sections;
   return sectionEnabled(period, sections, "focusSessions") && activity.focusSessions > 0 || sectionEnabled(period, sections, "tasksDone") && activity.tasksDone > 0;
 }
 function renderBlock(recognition, snapshot, settings, context) {
@@ -2090,7 +2084,7 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
       return outcome;
     }
     const result = await write(env.vault, path, {
-      insertion: settings.insertion || "after-frontmatter",
+      insertion: settings.insertion,
       existing: action2 === "create" ? "keep" : "replace",
       render: (eol) => renderBlock(recognition, read.snapshot, settings, {
         calendar: calendarConfig,
@@ -2351,7 +2345,7 @@ async function executeBackfill(env, selection) {
     }
     const snapshot = read.snapshot;
     const settings = env.settings();
-    const insertion = settings.insertion || "after-frontmatter";
+    const insertion = settings.insertion;
     const now = calendar.now();
     for (const row of plan.rows) {
       if (!row.usable || !selected.has(row.period)) continue;
@@ -2926,13 +2920,12 @@ function viewLabel(period, view) {
   return view === "example" ? "Example" : OWN_VIEW_LABELS[period][view];
 }
 function withSections(settings, period, sections) {
-  const periods = { ...settings.periods || {} };
-  periods[period] = { ...periods[period] || {}, sections };
+  const periods = { ...settings.periods, [period]: { ...settings.periods[period], sections } };
   return { ...settings, periods };
 }
 function withStillOn(settings, period, section) {
   if (!section) return settings;
-  const sections = { ...((settings.periods || {})[period] || {}).sections || {}, [section]: true };
+  const sections = { ...settings.periods[period].sections, [section]: true };
   return withSections(settings, period, sections);
 }
 function renderExample(calendar, settings, period) {
@@ -3128,13 +3121,12 @@ function changesOf(values, settings) {
       add(`${name} filename format`, current.format || "no format", next.format);
     }
   }
-  const weekStart = normalizeWeekStart(settings.weekStart);
+  const weekStart = settings.weekStart;
   const newWeekStart = values.weekStart ?? weekStart;
   add("First day of the week", DAY_NAMES[weekStart], DAY_NAMES[newWeekStart]);
   if (values.weekendDays) {
     const order = weekOrder(newWeekStart);
-    const current = normalizeWeekendDays(settings.weekendDays);
-    add("Weekend", weekendInWords(order, current), weekendInWords(order, values.weekendDays));
+    add("Weekend", weekendInWords(order, settings.weekendDays), weekendInWords(order, values.weekendDays));
   }
   return changes;
 }
@@ -3642,7 +3634,7 @@ function drawPeriodRows(body, options) {
         });
       }
       setting.addToggle((toggle) => {
-        toggle.setValue(config.enabled === true).onChange(async (value) => {
+        toggle.setValue(config.enabled).onChange(async (value) => {
           await persist(() => {
             config.enabled = value;
           });
@@ -3722,7 +3714,7 @@ function drawSectionsGrid(body, { SettingGroup: SettingGroup2, engine, settings,
           "data-spt-section": section
         }
       });
-      box.checked = settings.periods[period].sections[section] === true;
+      box.checked = settings.periods[period].sections[section];
       box.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" || event.defaultPrevented || event.repeat) return;
         event.preventDefault();
@@ -4010,7 +4002,7 @@ var NotePreviewView = class {
   /** Whether `period` has no section turned on at all. */
   nothingOn(period) {
     const sections = this.settings.periods[period].sections;
-    return !this.engine.applicableSections(period).some((section) => sections[section] === true);
+    return !this.engine.applicableSections(period).some((section) => sections[section]);
   }
   /**
    * A segmented switch in `bar`: one button per `[key, label]`, the picked
@@ -4638,7 +4630,7 @@ var SuperProductiveTimeSettingTab = class extends import_obsidian.PluginSettingT
       })
     ).add(
       (setting) => setting.setName("Show share column").setDesc("Show each project as a percentage of the period total.").addToggle(
-        (toggle) => toggle.setValue(settings.showShare !== false).onChange(
+        (toggle) => toggle.setValue(settings.showShare).onChange(
           (value) => this.persist(() => {
             settings.showShare = value;
           })
@@ -4646,7 +4638,7 @@ var SuperProductiveTimeSettingTab = class extends import_obsidian.PluginSettingT
       )
     ).add(
       (setting) => setting.setName("Show zero-value rows").setDesc("Include weeks and months that have no tracked hours.").addToggle(
-        (toggle) => toggle.setValue(settings.showZeroRows === true).onChange(
+        (toggle) => toggle.setValue(settings.showZeroRows).onChange(
           (value) => this.persist(() => {
             settings.showZeroRows = value;
           })

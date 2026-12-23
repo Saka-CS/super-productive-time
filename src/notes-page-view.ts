@@ -175,8 +175,7 @@ function drawPeriodRows(body: HTMLElement, options: NotesPageOptions): NotesPage
           folderEl = text.inputEl || null;
           text
             .setPlaceholder('Folder')
-            // As saved, unchecked: the text box shows any value as text (#95).
-            .setValue(config.folder as string)
+            .setValue(config.folder)
             .onChange((value) => {
               const saved = persist(() => {
                 config.folder = value.trim();
@@ -194,8 +193,7 @@ function drawPeriodRows(body: HTMLElement, options: NotesPageOptions): NotesPage
         setting.addText((text) => {
           text
             .setPlaceholder(DEFAULT_FORMATS[period])
-            // As saved, unchecked, like the folder.
-            .setValue(config.format as string)
+            .setValue(config.format)
             .onChange((value) => {
               const saved = persist(() => {
                 config.format = value;
@@ -212,7 +210,7 @@ function drawPeriodRows(body: HTMLElement, options: NotesPageOptions): NotesPage
       }
 
       setting.addToggle((toggle) => {
-        toggle.setValue(config.enabled === true).onChange(async (value) => {
+        toggle.setValue(config.enabled).onChange(async (value) => {
           await persist(() => {
             config.enabled = value;
           });
@@ -322,7 +320,7 @@ function drawSectionsGrid(
           'data-spt-section': section,
         },
       });
-      box.checked = settings.periods[period].sections[section] === true;
+      box.checked = settings.periods[period].sections[section];
       // Enter ticks or clears the box, as Space does (#74).
       box.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' || event.defaultPrevented || event.repeat) return;

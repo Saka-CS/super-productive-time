@@ -9,13 +9,11 @@
 // settings tab takes effect on the next one.
 
 import type moment from 'moment';
-import { isPlainObject } from './backups.ts';
 import type { EngineEnv, MomentLibrary } from './env.ts';
 import { PERIODS } from './settings.ts';
 import type { Period } from './settings.ts';
-import { normalizeWeekStart, normalizeWeekendDays } from './weekdays.ts';
 
-/** One period's switch, folder and filename format, checked; `PeriodSettings` holds them as saved. */
+/** One period's switch, folder and filename format. */
 interface PeriodConfiguration {
   enabled: boolean;
   folder: string;
@@ -103,28 +101,17 @@ function privateDates(env: EngineEnv, weekStart: number): PrivateDates {
   return { moment: dates, now: () => env.now().clone().locale(locale) };
 }
 
-/** One period's switch, folder and format; anything malformed reads as unset. */
-function periodOf(raw: unknown): PeriodConfiguration {
-  const value = isPlainObject(raw) ? raw : {};
-  return {
-    enabled: value.enabled === true,
-    folder: typeof value.folder === 'string' ? value.folder : '',
-    format: typeof value.format === 'string' ? value.format : '',
-  };
-}
-
 /**
  * Builds the calendar configuration for one operation from the plugin's
- * settings. The settings are checked here as if untyped, because a saved
- * value reaches them unchecked.
+ * settings, copied so an edit during the operation does not reach it.
  */
 export function readCalendarConfiguration(env: EngineEnv): CalendarConfiguration {
-  const raw: unknown = env.settings();
-  const settings = isPlainObject(raw) ? raw : {};
-  const stored = isPlainObject(settings.periods) ? settings.periods : {};
+  const settings = env.settings();
   const periods = {} as Record<Period, PeriodConfiguration>;
-  for (const name of PERIODS) periods[name] = periodOf(stored[name]);
-  const weekStart = normalizeWeekStart(settings.weekStart);
-  const weekendDays = normalizeWeekendDays(settings.weekendDays);
-  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
+  for (const name of PERIODS) {
+    const { enabled, folder, format } = settings.periods[name];
+    periods[name] = { enabled, folder, format };
+  }
+  const { weekStart } = settings;
+  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
 }

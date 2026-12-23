@@ -133,7 +133,7 @@ test('average opts in strictly: a stored value other than true never enables it'
   for (const value of ['true', 1, 'yes', null]) {
     const settings = createDefaultSettings();
     settings.periods.weekly.sections.average = value;
-    const { content } = await render(NOTES.weekly, { now: '2026-12-14T10:00:00+03:00', settings });
+    const { content } = await render(NOTES.weekly, { now: '2026-12-14T10:00:00+03:00', settings: mergeSettings(settings) });
     assert.doesNotMatch(content, /Average:/, String(value));
   }
 });

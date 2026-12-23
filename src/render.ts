@@ -11,9 +11,9 @@ import { formatDayKey, formatMonthKey, isPlainObject, positiveCount } from './ba
 import type { ActivityCounts } from './backups.ts';
 import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
 import type { RecognizedNote } from './periods.ts';
-import { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } from './sections.ts';
+import { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionsOfKind } from './sections.ts';
 import type { SectionKey, SectionKind } from './sections.ts';
-import type { Period, PluginSettings } from './settings.ts';
+import type { Period, PeriodSettings, PluginSettings } from './settings.ts';
 import { hasWeekendShare } from './weekdays.ts';
 
 export { APPLICABLE_SECTIONS, SECTION_ADD_ONS };
@@ -139,12 +139,6 @@ export function formatHours(durationMs: number, decimals: number): string {
   return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
 }
 
-function decimalsOf(settings: PluginSettings): number {
-  return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2
-    ? settings.decimals
-    : 2;
-}
-
 /**
  * Focus sessions, tasks done and tasks created summed over the period's days,
  * or null when the snapshot predates activity data: unavailable, not zero.
@@ -232,23 +226,12 @@ export function applicableSections(period: Period): SectionKey[] {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
-// The sections that default off are strict opt-in.
-const STRICT_OPT_IN: readonly string[] = Object.entries(sectionDefaults())
-  .filter(([, on]) => on === false)
-  .map(([name]) => name);
-
 function sectionEnabled(
   period: Period,
-  sections: Partial<Record<SectionKey, unknown>>,
+  sections: PeriodSettings['sections'],
   name: SectionKey,
 ): boolean {
-  if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
-  const value = sections[name];
-  // Strict opt-in: a missing or older stored preference never switches these on.
-  if (STRICT_OPT_IN.includes(name)) {
-    return value === true;
-  }
-  return value !== false;
+  return APPLICABLE_SECTIONS[period].includes(name) && sections[name];
 }
 
 /**
@@ -619,7 +602,7 @@ function hoursTable(
     eol = '\n',
   }: { totalMs?: number | null; extra?: readonly ExtraColumn[]; eol?: string } = {},
 ): string {
-  const showShare = totalMs !== null && settings.showShare !== false;
+  const showShare = totalMs !== null && settings.showShare;
   const extraColumns = showShare ? extra : [];
   const headings = [
     labelHeading,
@@ -631,7 +614,7 @@ function hoursTable(
     `| ${headings.join(' | ')} |`,
     `| ${headings.map((_, index) => (index === 0 ? ':---' : '---:')).join(' | ')} |`,
     ...rows.map((row) => {
-      const cells = [escapeTitle(row.label), formatHours(row.ms, decimalsOf(settings))];
+      const cells = [escapeTitle(row.label), formatHours(row.ms, settings.decimals)];
       if (showShare) cells.push(`${sharePercent(row.ms, totalMs)}%`);
       for (const column of extraColumns) cells.push(column.cell(row));
       return `| ${cells.join(' | ')} |`;
@@ -685,16 +668,14 @@ function renderBody({
   eol?: string;
 }): Omit<RenderedBody, 'parts'> {
   const shown: SectionKey[] = [];
-  const periodSettings = ((settings.periods || {})[period] || {});
-  const sections = periodSettings.sections || {};
-  const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
-  const heading = String(settings.heading || '').trim();
-  const showZeroRows = settings.showZeroRows === true;
+  const { sections } = settings.periods[period];
+  const heading = settings.heading.trim();
+  const showZeroRows = settings.showZeroRows;
 
   const chunks: string[] = [];
-  if (heading) chunks.push(`${'#'.repeat(level)} ${heading}`);
+  if (heading) chunks.push(`${'#'.repeat(settings.headingLevel)} ${heading}`);
 
-  const decimals = decimalsOf(settings);
+  const decimals = settings.decimals;
   const primary: string[] = [];
   if (sectionEnabled(period, sections, 'total')) {
     primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
@@ -752,7 +733,7 @@ function renderBody({
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
     // Without the share column there is no share to compare (hoursTable).
     const projectShareChange =
-      sectionEnabled(period, sections, 'shareChange') && settings.showShare !== false ? shareChange : null;
+      sectionEnabled(period, sections, 'shareChange') && settings.showShare ? shareChange : null;
     chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
     shown.push('projectTable');
     if (projectShareChange) shown.push('shareChange');
@@ -804,7 +785,7 @@ export function hasRenderableActivity(
   if (totals.totalMs > 0) return true;
   const activity = periodActivity(snapshot && snapshot.activity, periodDays);
   if (!activity) return false;
-  const sections = (((settings || {}).periods || {})[period] || {}).sections || {};
+  const sections = settings.periods[period].sections;
   return (
     (sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) ||
     (sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0)

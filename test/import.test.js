@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.ts');
+const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.ts');
 const { createEnv } = require('./helpers.js');
 
 /** An engine over a fresh install's settings, with `dailyNotes` as the Daily notes source's saved text. */
@@ -93,6 +93,19 @@ test('a source that already matches says so', async () => {
 
   assert.deepEqual(plan.changes, []);
   assert.equal(plan.message, 'Your settings already match Daily notes.');
+});
+
+test('a period saved with a damaged switch is off, and an import offers to turn it on', async () => {
+  const daily = { enabled: 'yes', folder: 'Daily', format: 'YYYY-MM-DD' };
+  const settings = mergeSettings({ periods: { daily } });
+  const { engine } = withDailyNotes({ folder: 'Daily', format: 'YYYY-MM-DD' }, settings);
+
+  const plan = await engine.importPlan('daily-notes');
+  assert.deepEqual(plan.changes, [{ label: 'Daily', from: 'Off', to: 'On' }]);
+  assert.equal(plan.message, null);
+
+  engine.applyImport(plan);
+  assert.equal(settings.periods.daily.enabled, true);
 });
 
 test('nothing saved, a broken file or nothing to import is not offered', async () => {

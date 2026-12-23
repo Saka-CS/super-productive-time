@@ -77,15 +77,14 @@ function viewLabel(period: Period, view: PreviewView): string {
 
 /** The settings with `period`'s sections replaced by `sections` (others untouched). */
 function withSections(settings: PluginSettings, period: Period, sections: PeriodSettings['sections']): PluginSettings {
-  const periods = { ...(settings.periods || {}) };
-  periods[period] = { ...(periods[period] || {}), sections };
+  const periods = { ...settings.periods, [period]: { ...settings.periods[period], sections } };
   return { ...settings, periods };
 }
 
 /** The settings with `section` of `period` on, when a section is named; `settings` itself otherwise. */
 function withStillOn(settings: PluginSettings, period: Period, section: SectionKey | null): PluginSettings {
   if (!section) return settings;
-  const sections = { ...(((settings.periods || {})[period] || {}).sections || {}), [section]: true };
+  const sections = { ...settings.periods[period].sections, [section]: true };
   return withSections(settings, period, sections);
 }
 

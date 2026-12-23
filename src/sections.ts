@@ -12,7 +12,7 @@
 // `addsTo`: an add-on only ever adds to another shown section (Tasks created
 // annotates Tasks done, ADR-0008; Share change is a project-table column).
 // `needsShare`: shown only beside the share column (Show share column).
-// `on`: the base default; a section defaulting off is strict opt-in.
+// `on`: the base default; also what a damaged saved switch becomes.
 
 import type { Period, PluginSettings } from './settings.ts';
 
@@ -93,7 +93,7 @@ export function sectionsOfKind(kind: SectionKind): SectionKey[] {
   return SECTIONS.filter((section) => section.kind === kind).map((section) => section.key);
 }
 
-/** Every section's base default; the ones defaulting off are strict opt-in. */
+/** Every section's base default, which a damaged saved switch also gets. */
 export function sectionDefaults(): Record<SectionKey, boolean> {
   return Object.fromEntries(SECTIONS.map((section) => [section.key, section.on])) as Record<SectionKey, boolean>;
 }
@@ -111,8 +111,8 @@ export function sectionBlocker(
 ): string | null {
   const row = SECTIONS.find((candidate) => candidate.key === section);
   if (!row) return null;
-  const sections = settings.periods?.[period]?.sections;
-  if (row.addsTo && sections?.[row.addsTo] !== true) return `Turn on ${SECTION_LABELS[row.addsTo]} first`;
-  if (row.needsShare && settings.showShare === false) return 'Turn on Show share column first';
+  const sections = settings.periods[period].sections;
+  if (row.addsTo && !sections[row.addsTo]) return `Turn on ${SECTION_LABELS[row.addsTo]} first`;
+  if (row.needsShare && !settings.showShare) return 'Turn on Show share column first';
   return null;
 }

@@ -446,3 +446,49 @@ test('a malformed weekend falls back to Saturday and Sunday', () => {
   }
   assert.deepEqual(mergeSettings({ weekendDays: [6, 5, 6] }).weekendDays, [5, 6]);
 });
+
+test('a damaged period switch is off, and a damaged folder or format is empty', () => {
+  for (const enabled of ['yes', 'true', 1, null, {}]) {
+    assert.equal(mergeSettings({ periods: { daily: { enabled } } }).periods.daily.enabled, false, String(enabled));
+  }
+  for (const value of [5, true, null, ['Daily'], {}]) {
+    const { daily } = mergeSettings({ periods: { daily: { enabled: true, folder: value, format: value } } }).periods;
+    assert.deepEqual([daily.enabled, daily.folder, daily.format], [true, '', ''], JSON.stringify(value));
+  }
+});
+
+test('a period that is damaged as a whole has its defaults', () => {
+  const defaults = createDefaultSettings();
+  for (const value of ['yes', 5, null, []]) {
+    assert.deepEqual(mergeSettings({ periods: { daily: value } }), defaults, JSON.stringify(value));
+    assert.deepEqual(mergeSettings({ periods: value }), defaults, JSON.stringify(value));
+  }
+});
+
+test('a missing period value keeps its default', () => {
+  const { daily } = mergeSettings({ periods: { daily: { folder: 'Daily' } } }).periods;
+  assert.deepEqual([daily.enabled, daily.folder, daily.format], [true, 'Daily', 'YYYY-MM-DD']);
+});
+
+test('a damaged section switch is on for the sections that are on by default, off for the rest', () => {
+  const on = ['total', 'tasksDone', 'tasksCreated', 'projectTable'];
+  const names = Object.keys(createDefaultSettings().periods.monthly.sections);
+  for (const value of ['yes', 'false', 1, 0, null, {}]) {
+    const saved = Object.fromEntries(names.map((name) => [name, value]));
+    const { sections } = mergeSettings({ periods: { monthly: { sections: saved } } }).periods.monthly;
+    assert.deepEqual(Object.keys(sections).filter((name) => sections[name] === true), on, JSON.stringify(value));
+    assert.deepEqual(Object.values(sections).filter((state) => typeof state !== 'boolean'), []);
+  }
+});
+
+test('damaged display and backup settings fall back to their defaults', () => {
+  for (const value of ['yes', 'false', 0, 1, null, {}]) {
+    const merged = mergeSettings({ showShare: value, showZeroRows: value });
+    assert.deepEqual([merged.showShare, merged.showZeroRows], [true, false], JSON.stringify(value));
+  }
+  for (const value of [2026, true, null, ['x'], {}]) {
+    const merged = mergeSettings({ heading: value, backupsDir: value });
+    assert.deepEqual([merged.heading, merged.backupsDir], ['Tracked hours', ''], JSON.stringify(value));
+  }
+  assert.equal(mergeSettings({ heading: '' }).heading, '', 'an empty heading is a choice');
+});

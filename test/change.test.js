@@ -332,7 +332,7 @@ test('change opts in strictly: a stored value other than true never enables it',
   for (const value of ['true', 1, 'yes', null]) {
     const settings = createDefaultSettings();
     settings.periods.weekly.sections.change = value;
-    const { content } = await render(note.weekly('2026-W51'), { now: '2026-12-20T09:00:00+03:00', settings, days });
+    const { content } = await render(note.weekly('2026-W51'), { now: '2026-12-20T09:00:00+03:00', settings: mergeSettings(settings), days });
     assert.doesNotMatch(content, /vs last week/, String(value));
   }
 });

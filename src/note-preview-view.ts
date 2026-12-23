@@ -396,7 +396,7 @@ export class NotePreviewView {
   /** Whether `period` has no section turned on at all. */
   nothingOn(period: Period): boolean {
     const sections = this.settings.periods[period].sections;
-    return !this.engine.applicableSections(period).some((section) => sections[section] === true);
+    return !this.engine.applicableSections(period).some((section) => sections[section]);
   }
 
   /**
