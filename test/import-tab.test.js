@@ -1,12 +1,12 @@
 'use strict';
 
-// Import (#48) on the settings tab: the import row and the dialog, on the
-// Obsidian stub. No vault is opened.
+// The settings tab's Notes page on the Obsidian stub: the import row and dialog
+// (#48), and damaged saved settings (#95). No vault is opened.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.ts');
+const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.ts');
 const { El, createObsidian, requirePlugin } = require('./acceptance/obsidian-stub.js');
 const { createEnv, builtPluginCopy } = require('./helpers.js');
 
@@ -14,11 +14,13 @@ const { createEnv, builtPluginCopy } = require('./helpers.js');
 // source's `obsidian` import. A stale build fails in plugin-package.test.js.
 const PLUGIN_DIR = builtPluginCopy();
 
-/** The settings tab on its Notes page, over the sources in `importSources`. */
-async function notesTab(importSources = { 'daily-notes': '{"folder":"Journal"}' }) {
+/** The settings tab on its Notes page, over `settings` and the sources in `importSources`. */
+async function notesTab(
+  importSources = { 'daily-notes': '{"folder":"Journal"}' },
+  settings = createDefaultSettings(),
+) {
   const obsidian = createObsidian({ vaultRoot: '/nonexistent', fakeHome: '/nonexistent', fs: {} });
   const { SuperProductiveTimeSettingTab } = requirePlugin(PLUGIN_DIR, obsidian.module);
-  const settings = createDefaultSettings();
   const { env } = createEnv({ settings, weekStart: null, importSources, now: '2026-12-20T10:00:00+03:00' });
   const engine = createEngine(env);
   const tab = new SuperProductiveTimeSettingTab(obsidian.app, { engine, settings, saveSettings: async () => {} });
@@ -36,6 +38,13 @@ function periodCard(tab) {
 }
 
 const importRow = (tab) => periodCard(tab).find((setting) => setting.name === 'Import settings from');
+
+/** The periods whose row has the box marked with `attribute`, in order. */
+const boxesOf = (tab, attribute) =>
+  periodCard(tab)
+    .flatMap((setting) => setting.components)
+    .map((component) => component.inputEl && component.inputEl.getAttribute(attribute))
+    .filter(Boolean);
 
 /** Holds the engine's answer to `importPlan` until `release` is called. */
 function holdPlan(engine) {
@@ -108,4 +117,24 @@ test('a source that turns out to hold nothing loses its button', async () => {
 
   assert.equal(importRow(tab), undefined);
   assert.equal(modals.length, 1);
+});
+
+test('a period saved with a damaged switch shows no folder or format box', async () => {
+  const daily = { enabled: 'yes', folder: 'Daily', format: 'YYYY-MM-DD' };
+  const { tab } = await notesTab({}, mergeSettings({ periods: { daily } }));
+
+  assert.deepEqual(boxesOf(tab, 'data-spt-folder'), ['weekly']);
+  assert.deepEqual(boxesOf(tab, 'data-spt-format'), ['weekly']);
+});
+
+test('a damaged section switch is ticked in the grid when the hours block shows it', async () => {
+  const sections = { total: 'yes', trackedDays: 'yes' };
+  const { tab } = await notesTab({}, mergeSettings({ periods: { weekly: { sections } } }));
+
+  const ticked = (section) =>
+    tab.containerEl.findAll(
+      (el) => el.getAttribute('data-spt-period') === 'weekly' && el.getAttribute('data-spt-section') === section,
+    )[0].checked;
+  assert.equal(ticked('total'), true);
+  assert.equal(ticked('trackedDays'), false);
 });

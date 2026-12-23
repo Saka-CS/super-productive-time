@@ -234,14 +234,12 @@ function changesOf(values: ImportValues, settings: PluginSettings): ImportChange
     if (!next) continue;
     const current = settings.periods[period];
     const name = PERIOD_SHORT_LABELS[period];
-    // Any truthy saved value counts as on here, though only `true` does elsewhere (#95).
     add(name, current.enabled ? 'On' : 'Off', 'On');
     if (next.folder !== undefined) {
       add(`${name} folder`, normalizeFolder(current.folder) || 'no folder', next.folder);
     }
     if (next.format !== undefined) {
-      // As saved, unchecked: a value that is not text is listed as it is (#95).
-      add(`${name} filename format`, (current.format as string) || 'no format', next.format);
+      add(`${name} filename format`, current.format || 'no format', next.format);
     }
   }
   const weekStart = normalizeWeekStart(settings.weekStart);

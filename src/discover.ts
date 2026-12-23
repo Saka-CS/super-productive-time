@@ -347,7 +347,7 @@ export async function discoverBackups(env: EngineEnv): Promise<BackupsStatus> {
 function manualBackupsDir(env: EngineEnv): string {
   try {
     const settings = typeof env.settings === 'function' ? env.settings() : null;
-    return String((settings && settings.backupsDir) || '').trim();
+    return (settings ? settings.backupsDir : '').trim();
   } catch {
     return '';
   }

@@ -315,7 +315,7 @@ test('focus sessions opts in strictly, and settings that never mention it keep i
   for (const value of ['true', 1, 'yes', null]) {
     const settings = createDefaultSettings();
     settings.periods.weekly.sections.focusSessions = value;
-    const { content } = await render(NOTES.weekly, { settings });
+    const { content } = await render(NOTES.weekly, { settings: mergeSettings(settings) });
     assert.doesNotMatch(content, /Focus/, String(value));
   }
 

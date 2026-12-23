@@ -11,7 +11,7 @@ process.env.TZ = 'Etc/GMT-3';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.ts');
+const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig, periodicNotePath } = require('./helpers.js');
 
 const HOUR = 3600000;
@@ -104,7 +104,7 @@ test('the weekday table opts in strictly: a stored value other than true never e
   for (const value of ['true', 1, 'yes', null]) {
     const settings = createDefaultSettings();
     settings.periods.monthly.sections.weekdayTable = value;
-    const { content } = await render(NOTES.monthly, { settings });
+    const { content } = await render(NOTES.monthly, { settings: mergeSettings(settings) });
     assert.doesNotMatch(content, /\| Weekday \|/, String(value));
   }
 });

@@ -629,8 +629,7 @@ export class SuperProductiveTimeSettingTab extends PluginSettingTab {
           this.backupsDirText = text;
           text
             .setPlaceholder('/path/to/backups')
-            // As saved, unchecked: the text box shows any value as text.
-            .setValue(this.plugin.settings.backupsDir as string)
+            .setValue(this.plugin.settings.backupsDir)
             .onChange((value) =>
               this.persist(() => {
                 this.plugin.settings.backupsDir = value.trim();
@@ -749,8 +748,7 @@ export class SuperProductiveTimeSettingTab extends PluginSettingTab {
           .addText((text) =>
             text
               .setPlaceholder('Tracked hours')
-              // As saved, unchecked: the text box shows any value as text.
-              .setValue(settings.heading as string)
+              .setValue(settings.heading)
               .onChange((value) =>
                 this.persist(() => {
                   settings.heading = value;
@@ -808,7 +806,7 @@ export class SuperProductiveTimeSettingTab extends PluginSettingTab {
           .setName('Show share column')
           .setDesc('Show each project as a percentage of the period total.')
           .addToggle((toggle) =>
-            toggle.setValue(settings.showShare !== false).onChange((value) =>
+            toggle.setValue(settings.showShare).onChange((value) =>
               this.persist(() => {
                 settings.showShare = value;
               }),
@@ -820,7 +818,7 @@ export class SuperProductiveTimeSettingTab extends PluginSettingTab {
           .setName('Show zero-value rows')
           .setDesc('Include weeks and months that have no tracked hours.')
           .addToggle((toggle) =>
-            toggle.setValue(settings.showZeroRows === true).onChange((value) =>
+            toggle.setValue(settings.showZeroRows).onChange((value) =>
               this.persist(() => {
                 settings.showZeroRows = value;
               }),

@@ -12,7 +12,7 @@ process.env.TZ = 'Etc/GMT-3';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEngine, createDefaultSettings } = require('../src/engine.ts');
+const { createEngine, createDefaultSettings, mergeSettings } = require('../src/engine.ts');
 const { createEnv, fivePeriodConfig, backup, task, entityState } = require('./helpers.js');
 
 /** A UTC instant in milliseconds. */
@@ -239,12 +239,12 @@ test('tasks created is on by default, and turning it off leaves the plain Tasks 
   assert.match(off.content, /^\*\*Tasks done: 3\*\*$/m);
 });
 
-test('a missing or invalid saved value for tasks done or tasks created counts as on', async () => {
+test('a damaged saved value for tasks done or tasks created counts as on', async () => {
   for (const name of ['tasksDone', 'tasksCreated']) {
-    for (const value of ['true', 1, null, undefined]) {
+    for (const value of ['true', 1, null]) {
       const settings = createDefaultSettings();
       settings.periods.weekly.sections[name] = value;
-      const { content } = await render(NOTES.weekly, { settings });
+      const { content } = await render(NOTES.weekly, { settings: mergeSettings(settings) });
       assert.match(content, /^\*\*Tasks done: 3 \(6 created\)\*\*$/m, `${name}: ${value}`);
     }
   }

@@ -11,7 +11,7 @@ import {
   normalizeWeekStart,
   normalizeWeekendDays,
 } from './weekdays.ts';
-import { sectionDefaults } from './sections.ts';
+import { SECTION_KEYS, sectionDefaults } from './sections.ts';
 import type { SectionKey } from './sections.ts';
 
 export { sectionDefaults };
@@ -24,30 +24,26 @@ export type Period = (typeof PERIODS)[number];
 /** Where a new hours block goes in a note that has none. */
 export type Insertion = 'after-frontmatter' | 'end';
 
-/**
- * One period's switch, folder, filename format and section switches. Each value
- * is unknown because `mergeSettings` passes it on as it was saved: a reader
- * checks it, or says why it need not.
- */
+/** One period's switch, folder, filename format and section switches. */
 export interface PeriodSettings {
-  enabled: unknown;
-  folder: unknown;
-  format: unknown;
-  sections: Record<SectionKey, unknown>;
+  enabled: boolean;
+  folder: string;
+  format: string;
+  sections: Record<SectionKey, boolean>;
 }
 
 /**
- * The plugin's settings, as `createDefaultSettings` explains them. A field typed
- * unknown is one `mergeSettings` passes on as it was saved: a reader checks it,
- * or says why it need not.
+ * The plugin's settings, as `createDefaultSettings` explains them. Every value
+ * has its type here because `mergeSettings` repairs damaged saved values on
+ * load, so no reader needs to check them.
  */
 export interface PluginSettings {
-  backupsDir: unknown;
-  heading: unknown;
+  backupsDir: string;
+  heading: string;
   headingLevel: number;
   decimals: number;
-  showShare: unknown;
-  showZeroRows: unknown;
+  showShare: boolean;
+  showZeroRows: boolean;
   insertion: Insertion;
   weekStart: number;
   weekendDays: number[];
@@ -74,7 +70,7 @@ export const PERIOD_SHORT_LABELS: Record<Period, string> = {
 
 /** The periods that are on, in period order. */
 export function periodsOn(settings: PluginSettings): Period[] {
-  return PERIODS.filter((period) => settings.periods?.[period]?.enabled === true);
+  return PERIODS.filter((period) => settings.periods[period].enabled);
 }
 
 /** The filename format a fresh install fills in for each period. */
@@ -157,7 +153,32 @@ function isInteger(value: unknown): value is number {
   return Number.isInteger(value);
 }
 
-/** Deep-merges a persisted data.json over the defaults. */
+/** `value` when it is text, `fallback` otherwise. */
+function textOr(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+/** `value` when it is a switch's `true` or `false`, `fallback` otherwise. */
+function switchOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+/**
+ * One period's section switches: a missing one has the period's default, a
+ * damaged one the section's base default.
+ */
+function mergeSections(defaults: PeriodSettings['sections'], stored: unknown): PeriodSettings['sections'] {
+  const saved: Record<string, unknown> = { ...defaults, ...Object(stored) };
+  const sections = sectionDefaults();
+  for (const key of SECTION_KEYS) sections[key] = switchOr(saved[key], sections[key]);
+  return sections;
+}
+
+/**
+ * Deep-merges a persisted data.json over the defaults. This is the only place
+ * saved settings are checked: a missing value gets its default and a damaged
+ * one is repaired, so every setting has its type afterwards.
+ */
 export function mergeSettings(stored: unknown = {}): PluginSettings {
   const defaults = createDefaultSettings();
   if (!isObject(stored)) return defaults;
@@ -172,13 +193,15 @@ export function mergeSettings(stored: unknown = {}): PluginSettings {
   for (const period of PERIODS) {
     const storedPeriod = isObject(stored.periods) ? stored.periods[period] : undefined;
     if (isObject(storedPeriod)) {
+      const saved: Record<string, unknown> = { ...defaults.periods[period], ...storedPeriod };
       periods[period] = {
-        ...defaults.periods[period],
-        ...storedPeriod,
-        sections: {
-          ...defaults.periods[period].sections,
-          ...(Object(storedPeriod.sections) as Record<string, unknown>),
-        },
+        ...saved,
+        // Off and empty, not the defaults: a damaged value never turns a period
+        // on, and an empty format is reported rather than guessed.
+        enabled: saved.enabled === true,
+        folder: textOr(saved.folder, ''),
+        format: textOr(saved.format, ''),
+        sections: mergeSections(defaults.periods[period].sections, storedPeriod.sections),
       };
     }
   }
@@ -195,7 +218,11 @@ export function mergeSettings(stored: unknown = {}): PluginSettings {
     merged.headingLevel = 2;
   }
 
-  // The other fields are kept as saved, whatever their type. `PluginSettings`
-  // types them unknown, so this asserts only the fields checked above.
+  merged.backupsDir = textOr(merged.backupsDir, defaults.backupsDir);
+  merged.heading = textOr(merged.heading, defaults.heading);
+  merged.showShare = switchOr(merged.showShare, defaults.showShare);
+  merged.showZeroRows = switchOr(merged.showZeroRows, defaults.showZeroRows);
+
+  // Every field has been checked above, which the compiler cannot see.
   return merged as PluginSettings;
 }
