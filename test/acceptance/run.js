@@ -1773,6 +1773,8 @@ async function scenarioJ(runRoot) {
       `The backups folder ${directory} could not be used (none of its JSON files is a readable ` +
         'Super Productivity backup), so no snapshot can be built.',
     );
+    const badge = pageTab(tab, 'general').findAll((el) => el.hasClass('spt-page-tab-badge'))[0];
+    assert.equal(badge.text, String(healthProblems(tab).length), "General's tab counts it");
   });
 
   await check('Detect fills the Backups field and clears the problem', async () => {
@@ -1949,6 +1951,29 @@ async function scenarioK(runRoot) {
       `Super Productive Time: found Super Productivity backups in ${ctx.backupsDir}.`,
     ]);
     assert.equal(ctx.plugin.settings.backupsDir, ctx.backupsDir);
+  });
+
+  await check('with only unreadable backups, startup, Rebuild and Detect each say so', async () => {
+    const saved = ctx.plugin.settings.backupsDir;
+    const names = ctx.gfs.readdirSync(ctx.backupsDir);
+    for (const name of names) ctx.gfs.writeFileSync(path.join(ctx.backupsDir, name), '{ damaged');
+    ctx.plugin.settings.backupsDir = '';
+    const noReadable =
+      'Super Productive Time: no readable Super Productivity backup was found. Choose your backup ' +
+      'folder in Super Productive Time settings or use Detect.';
+    ctx.clearNotices();
+    await ctx.plugin.rebuildSnapshotOnLoad();
+    await tab.rebuildFromSettings();
+    await tab.detectBackups();
+    assert.deepEqual(ctx.notes(), [
+      noReadable,
+      noReadable,
+      'Super Productive Time: no Super Productivity backups were found (the known locations hold ' +
+        'only unreadable files). Check the backup folder or enter its path in Super Productive ' +
+        'Time settings.',
+    ]);
+    assert.equal(ctx.plugin.settings.backupsDir, '', 'Detect saves nothing');
+    ctx.plugin.settings.backupsDir = saved;
   });
 
   await check('Detect failure keeps the cause and points at the backup folder setting', async () => {

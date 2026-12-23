@@ -59,7 +59,8 @@ const BACKUP = '{"task":{"ids":[],"entities":{}},"project":{"ids":[],"entities":
 
 /**
  * A desktop with Super Productivity's backups where detection looks, unless
- * `backupsFound` is false; `dirs` replaces what the disk holds. `calendar` and `snapshot` default to a working setup.
+ * `backupsFound` is false; `dirs` replaces what the disk holds. `calendar` and
+ * `snapshot` default to a working setup.
  */
 function desktop({
   backupsFound = true,

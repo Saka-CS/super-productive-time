@@ -258,18 +258,26 @@ test('detection finding only unreadable files says so, and a rebuild keeps its o
   assert.equal(snapshotText(), existingSnapshot());
 });
 
-test('with only unreadable backups and no snapshot, a note says so instead of claiming no tracked hours', async () => {
-  const { env, readFile } = envWith(
-    profile({ dirs: { [XDG]: { 'damaged.json': '{ this is not json' } } }),
-    { calendar: weeklyOnlyConfig(), files: { [WEEKLY_NOTE]: '' } },
-  );
+test('with no readable backup and no snapshot, a note says so instead of claiming no tracked hours', async () => {
+  const cases = [
+    ['', { [XDG]: { 'damaged.json': '{ this is not json' } }],
+    [CUSTOM, { [CUSTOM]: { 'damaged.json': '{ this is not json' } }],
+    [CUSTOM, { [CUSTOM]: {} }],
+  ];
+  for (const [backupsDir, dirs] of cases) {
+    const { env, readFile } = envWith(profile({ dirs }), {
+      calendar: weeklyOnlyConfig(),
+      settings: { ...createDefaultSettings(), backupsDir },
+      files: { [WEEKLY_NOTE]: '' },
+    });
 
-  const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
+    const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
 
-  assert.equal(outcome.status, 'no-data');
-  assert.equal(outcome.reason, 'no-readable-backup');
-  assert.match(outcome.notice, /no hours snapshot is available; the note was left unchanged/);
-  assert.equal(readFile(WEEKLY_NOTE), '');
+    assert.equal(outcome.status, 'no-data');
+    assert.equal(outcome.reason, 'no-readable-backup');
+    assert.match(outcome.notice, /no hours snapshot is available; the note was left unchanged/);
+    assert.equal(readFile(WEEKLY_NOTE), '');
+  }
 });
 
 test('a manually set backups directory overrides detection for the next build and render', async () => {

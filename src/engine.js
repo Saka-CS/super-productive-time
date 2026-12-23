@@ -194,8 +194,8 @@
  *                        `discoverBackups()`. Setup health uses this to show
  *                        the directory, its source and any failure.
  *
- * Snapshot building honours the same rule: a manual directory is read as-is,
- * an empty setting is detected, and a failed detection leaves any existing
+ * Snapshot building honours the same rule: a manual directory is never swapped
+ * for a detected one, an empty setting is detected, and a failed detection leaves any existing
  * snapshot untouched so rendering can still complete from it.
  *
  * ---------------------------------------------------------------------------

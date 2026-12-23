@@ -16,7 +16,7 @@ const {
   formatSnapshotTimestamp,
   readNewestReadable,
 } = require('./backups.js');
-const { discoveryOf, backupsStatus } = require('./discover.js');
+const { discoveryOf, directoryCapability, backupsStatus } = require('./discover.js');
 const { logFailure } = require('./diagnosis.js');
 
 function serialize(snapshot) {
@@ -58,21 +58,7 @@ async function resolveCapability(env) {
     if (!source.ok) {
       return { capability: null, reason: source.reason || 'no-backups-found' };
     }
-    return {
-      capability: {
-        async list() {
-          return discovery.listDir(source.directory);
-        },
-        async read(name) {
-          return discovery.readFile(source.directory, name);
-        },
-        stat:
-          typeof discovery.stat === 'function'
-            ? (name) => discovery.stat(source.directory, name)
-            : undefined,
-      },
-      reason: null,
-    };
+    return { capability: directoryCapability(discovery, source.directory), reason: null };
   }
 
   const legacy = typeof env.backups === 'function' ? env.backups() : null;

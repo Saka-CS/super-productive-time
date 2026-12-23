@@ -134,10 +134,21 @@ function candidateFailure(path, source, reason, count = 0) {
   };
 }
 
+/** One directory of the local profile as a backups capability: list, read and stat. */
+function directoryCapability(profile, directory) {
+  return {
+    list: async () => profile.listDir(directory),
+    read: async (name) => profile.readFile(directory, name),
+    stat:
+      typeof profile.stat === 'function' ? async (name) => profile.stat(directory, name) : undefined,
+  };
+}
+
 /**
  * Validates one candidate by it holding a readable backup, the same check a
  * rebuild makes, not by the directory or its JSON files existing. `newest` and
- * `mtimeMs` are the newest readable backup's. An unreadable candidate is a recorded failure, not a thrown error.
+ * `mtimeMs` are the newest readable backup's. An unreadable candidate is a
+ * recorded failure, not a thrown error.
  */
 async function scanCandidate(profile, candidate) {
   let names;
@@ -154,10 +165,8 @@ async function scanCandidate(profile, candidate) {
   }
 
   const newest = await readNewestReadable({
+    ...directoryCapability(profile, candidate.path),
     list: async () => names,
-    read: (name) => profile.readFile(candidate.path, name),
-    stat:
-      typeof profile.stat === 'function' ? (name) => profile.stat(candidate.path, name) : undefined,
   });
   if (!newest) {
     return candidateFailure(candidate.path, candidate.source, 'no-readable-backup', count);
@@ -270,7 +279,8 @@ function manualBackupsDir(env) {
  * The directory a build/render should read, honouring a manual setting before
  * detection. A manual directory is used even when detection would find
  * something else, but it is still validated here so setup health can
- * explain an unreadable or empty choice instead of silently replacing it.
+ * explain a choice that is unreadable, empty or without a readable backup
+ * instead of silently replacing it.
  */
 async function backupsStatus(env) {
   const manual = manualBackupsDir(env);
@@ -325,5 +335,6 @@ module.exports = {
   discoverBackups,
   backupsStatus,
   discoveryOf,
+  directoryCapability,
   joinPath,
 };

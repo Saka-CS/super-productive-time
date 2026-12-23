@@ -4,7 +4,7 @@
 // model the settings tab's General page draws. It combines the status, the
 // backups status and the period status into one headline, the snapshot and
 // backups facts, each period's state and every problem with the action that
-// fixes it. Reading it never builds a snapshot, detects backups or writes.
+// fixes it. Reading it never builds a snapshot, saves a detected folder or writes.
 //
 // Actions are ids the view maps to engine calls or navigation:
 //   {id: 'rebuild'}                    rebuild the hours snapshot now

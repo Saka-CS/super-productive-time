@@ -1,9 +1,9 @@
-# Acceptance record — 2026-12-22
+# Acceptance record — 2026-12-23
 
 Run of the plugin the way a person installs and uses it, against a throwaway vault.
 
 - **Command:** `npm run acceptance` (script: `node test/acceptance/run.js`)
-- **Result:** PASS — 183/183 checks (run with Tasks done and Tasks created on by default: each period's switch,
+- **Result:** PASS — 185/185 checks (run with Tasks done and Tasks created on by default: each period's switch,
   folder and filename format, the first day of the week and the weekend set in this plugin's own
   settings tab, reached through its General and Notes pages, with no other community plugin
   installed; scenario U plants other tools' saved settings files to import from)
@@ -263,8 +263,8 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   **Detect** fills the Backups field, **Turn one on** opens Notes on the Daily switch. A saved
   setting refreshes setup health; setting a folder in the tab updates it and the next refresh writes
   the block, with no reload. Missing and unreadable snapshots, invalid and unreadable backups
-  directories, a directory without a readable backup and no backups found each get their own line; an unavailable setup health uses the
-  standard retry sentence; setup health never exposes a raw reason code. On mobile the backups line
+  directories, a directory without a readable backup and no backups found each get their own line; an
+  unavailable setup health uses the standard retry sentence; setup health never exposes a raw reason code. On mobile the backups line
   says the snapshot arrives through plugin-folder sync and neither Rebuild nor Detect is shown.
   The headline, kinds, problems and action ids are unit-tested through `createEngine`
   (`test/setup-health.test.js`).

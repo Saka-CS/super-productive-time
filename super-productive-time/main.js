@@ -1759,10 +1759,21 @@ function candidateFailure(path, source, reason, count = 0) {
   };
 }
 
+/** One directory of the local profile as a backups capability: list, read and stat. */
+function directoryCapability(profile, directory) {
+  return {
+    list: async () => profile.listDir(directory),
+    read: async (name) => profile.readFile(directory, name),
+    stat:
+      typeof profile.stat === 'function' ? async (name) => profile.stat(directory, name) : undefined,
+  };
+}
+
 /**
  * Validates one candidate by it holding a readable backup, the same check a
  * rebuild makes, not by the directory or its JSON files existing. `newest` and
- * `mtimeMs` are the newest readable backup's. An unreadable candidate is a recorded failure, not a thrown error.
+ * `mtimeMs` are the newest readable backup's. An unreadable candidate is a
+ * recorded failure, not a thrown error.
  */
 async function scanCandidate(profile, candidate) {
   let names;
@@ -1779,10 +1790,8 @@ async function scanCandidate(profile, candidate) {
   }
 
   const newest = await readNewestReadable({
+    ...directoryCapability(profile, candidate.path),
     list: async () => names,
-    read: (name) => profile.readFile(candidate.path, name),
-    stat:
-      typeof profile.stat === 'function' ? (name) => profile.stat(candidate.path, name) : undefined,
   });
   if (!newest) {
     return candidateFailure(candidate.path, candidate.source, 'no-readable-backup', count);
@@ -1895,7 +1904,8 @@ function manualBackupsDir(env) {
  * The directory a build/render should read, honouring a manual setting before
  * detection. A manual directory is used even when detection would find
  * something else, but it is still validated here so setup health can
- * explain an unreadable or empty choice instead of silently replacing it.
+ * explain a choice that is unreadable, empty or without a readable backup
+ * instead of silently replacing it.
  */
 async function backupsStatus(env) {
   const manual = manualBackupsDir(env);
@@ -1950,6 +1960,7 @@ module.exports = {
   discoverBackups,
   backupsStatus,
   discoveryOf,
+  directoryCapability,
   joinPath,
 };
 });
@@ -2151,8 +2162,8 @@ __define("engine.js", function (module, exports, __require) {
  *                        `discoverBackups()`. Setup health uses this to show
  *                        the directory, its source and any failure.
  *
- * Snapshot building honours the same rule: a manual directory is read as-is,
- * an empty setting is detected, and a failed detection leaves any existing
+ * Snapshot building honours the same rule: a manual directory is never swapped
+ * for a detected one, an empty setting is detected, and a failed detection leaves any existing
  * snapshot untouched so rendering can still complete from it.
  *
  * ---------------------------------------------------------------------------
@@ -6023,7 +6034,7 @@ __define("setup-health.js", function (module, exports, __require) {
 // model the settings tab's General page draws. It combines the status, the
 // backups status and the period status into one headline, the snapshot and
 // backups facts, each period's state and every problem with the action that
-// fixes it. Reading it never builds a snapshot, detects backups or writes.
+// fixes it. Reading it never builds a snapshot, saves a detected folder or writes.
 //
 // Actions are ids the view maps to engine calls or navigation:
 //   {id: 'rebuild'}                    rebuild the hours snapshot now
@@ -6288,7 +6299,7 @@ const {
   formatSnapshotTimestamp,
   readNewestReadable,
 } = __require('./backups.js');
-const { discoveryOf, backupsStatus } = __require('./discover.js');
+const { discoveryOf, directoryCapability, backupsStatus } = __require('./discover.js');
 const { logFailure } = __require('./diagnosis.js');
 
 function serialize(snapshot) {
@@ -6330,21 +6341,7 @@ async function resolveCapability(env) {
     if (!source.ok) {
       return { capability: null, reason: source.reason || 'no-backups-found' };
     }
-    return {
-      capability: {
-        async list() {
-          return discovery.listDir(source.directory);
-        },
-        async read(name) {
-          return discovery.readFile(source.directory, name);
-        },
-        stat:
-          typeof discovery.stat === 'function'
-            ? (name) => discovery.stat(source.directory, name)
-            : undefined,
-      },
-      reason: null,
-    };
+    return { capability: directoryCapability(discovery, source.directory), reason: null };
   }
 
   const legacy = typeof env.backups === 'function' ? env.backups() : null;
