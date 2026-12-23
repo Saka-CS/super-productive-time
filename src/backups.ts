@@ -187,8 +187,16 @@ export function collectTasks(backup: BackupRecord): BackupRecord[] {
 }
 
 /**
+ * An object of these entries, in key order. `fromEntries` keeps a `__proto__`
+ * key, which plain assignment would drop.
+ */
+function sortedObject<T>(entries: Iterable<[string, T]>): Record<string, T> {
+  return Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
  * Aggregates a parsed backup into `{ "YYYY-MM-DD": { "<project title>": ms } }`.
- * Only leaves count; only positive values are kept.
+ * Only leaves count; only day keys and positive values are kept.
  */
 export function aggregate(backup: BackupRecord): HoursByDay {
   const projects =
@@ -196,7 +204,8 @@ export function aggregate(backup: BackupRecord): HoursByDay {
       ? backup.project.entities
       : {};
 
-  const days: HoursByDay = {};
+  // Maps, because a plain object already has a `constructor` and a `__proto__`.
+  const days = new Map<string, Map<string, number>>();
   for (const task of collectTasks(backup)) {
     if (Array.isArray(task.subTaskIds) && task.subTaskIds.length > 0) continue;
 
@@ -205,26 +214,17 @@ export function aggregate(backup: BackupRecord): HoursByDay {
     if (!isObject(perDay)) continue;
 
     for (const [day, value] of Object.entries(perDay)) {
+      if (!DAY_KEY.test(day)) continue;
       const ms = Number(value);
       if (!Number.isFinite(ms) || ms <= 0) continue;
-      const projectHours = days[day] || (days[day] = {});
-      // A title every object inherits, such as `constructor`, loses its hours (#90).
-      projectHours[title] = (projectHours[title] || 0) + ms;
+      const projectHours = days.get(day) || new Map<string, number>();
+      projectHours.set(title, (projectHours.get(title) || 0) + ms);
+      days.set(day, projectHours);
     }
   }
 
   // Deterministic output: chronological days, alphabetical project titles.
-  const sorted: HoursByDay = {};
-  for (const day of Object.keys(days).sort()) {
-    const projectHours = days[day]!;
-    const kept: Record<string, number> = {};
-    for (const title of Object.keys(projectHours).sort()) {
-      const ms = projectHours[title]!;
-      if (ms > 0) kept[title] = ms;
-    }
-    if (Object.keys(kept).length > 0) sorted[day] = kept;
-  }
-  return sorted;
+  return sortedObject([...days].map(([day, projectHours]) => [day, sortedObject(projectHours)]));
 }
 
 /** Focus sessions per metric day: the length of each day's array. */

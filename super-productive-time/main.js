@@ -577,32 +577,27 @@ function collectTasks(backup) {
   }
   return [...byId.values()];
 }
+function sortedObject(entries) {
+  return Object.fromEntries([...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
 function aggregate(backup) {
   const projects = isObject2(backup.project) && isObject2(backup.project.entities) ? backup.project.entities : {};
-  const days = {};
+  const days = /* @__PURE__ */ new Map();
   for (const task of collectTasks(backup)) {
     if (Array.isArray(task.subTaskIds) && task.subTaskIds.length > 0) continue;
     const title = projectTitle(projects, task.projectId);
     const perDay = task.timeSpentOnDay;
     if (!isObject2(perDay)) continue;
     for (const [day, value] of Object.entries(perDay)) {
+      if (!DAY_KEY.test(day)) continue;
       const ms = Number(value);
       if (!Number.isFinite(ms) || ms <= 0) continue;
-      const projectHours = days[day] || (days[day] = {});
-      projectHours[title] = (projectHours[title] || 0) + ms;
+      const projectHours = days.get(day) || /* @__PURE__ */ new Map();
+      projectHours.set(title, (projectHours.get(title) || 0) + ms);
+      days.set(day, projectHours);
     }
   }
-  const sorted = {};
-  for (const day of Object.keys(days).sort()) {
-    const projectHours = days[day];
-    const kept = {};
-    for (const title of Object.keys(projectHours).sort()) {
-      const ms = projectHours[title];
-      if (ms > 0) kept[title] = ms;
-    }
-    if (Object.keys(kept).length > 0) sorted[day] = kept;
-  }
-  return sorted;
+  return sortedObject([...days].map(([day, projectHours]) => [day, sortedObject(projectHours)]));
 }
 function focusSessionsByDay(backup) {
   const counts = {};
