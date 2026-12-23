@@ -15,8 +15,8 @@ import { PERIODS } from './settings.ts';
 import type { Period } from './settings.ts';
 import { normalizeWeekStart, normalizeWeekendDays } from './weekdays.ts';
 
-/** One period's switch, folder and filename format. */
-export interface PeriodConfiguration {
+/** One period's switch, folder and filename format, checked; `PeriodSettings` holds them as saved. */
+interface PeriodConfiguration {
   enabled: boolean;
   folder: string;
   format: string;

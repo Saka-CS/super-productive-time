@@ -27,7 +27,7 @@ import {
 import type { EngineEnv } from './env.ts';
 
 /** What a bulk refresh did to one note. */
-export interface RefreshedNote extends Pick<NoteOutcome, 'status' | 'reason' | 'changed' | 'notice'> {
+interface RefreshedNote extends Pick<NoteOutcome, 'status' | 'reason' | 'changed' | 'notice'> {
   path: string;
   failed: boolean;
 }

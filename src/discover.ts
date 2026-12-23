@@ -22,7 +22,7 @@ import {
 import type { BackupsCapability, DiscoveryCapability, EngineEnv } from './env.ts';
 
 /** A directory that may hold backups, and what put it on the list. */
-export interface CandidateDirectory {
+interface CandidateDirectory {
   path: string;
   source:
     | 'windows-roaming'
@@ -36,10 +36,10 @@ export interface CandidateDirectory {
 }
 
 /** Why a candidate cannot be used. */
-export type CandidateReason = 'not-found' | 'unreadable' | 'no-backups' | 'no-readable-backup';
+type CandidateReason = 'not-found' | 'unreadable' | 'no-backups' | 'no-readable-backup';
 
 /** A candidate that holds a readable backup. */
-export interface ReadableCandidate extends CandidateDirectory {
+interface ReadableCandidate extends CandidateDirectory {
   valid: true;
   /** how many backup files it holds, readable or not */
   count: number;
@@ -51,7 +51,7 @@ export interface ReadableCandidate extends CandidateDirectory {
 }
 
 /** A candidate that cannot be used. */
-export interface FailedCandidate extends CandidateDirectory {
+interface FailedCandidate extends CandidateDirectory {
   valid: false;
   count: number;
   newest: null;
@@ -60,7 +60,7 @@ export interface FailedCandidate extends CandidateDirectory {
   reasonText: string;
 }
 
-export type ScannedCandidate = ReadableCandidate | FailedCandidate;
+type ScannedCandidate = ReadableCandidate | FailedCandidate;
 
 /** Why there is no usable backups directory. */
 export type BackupsReason =

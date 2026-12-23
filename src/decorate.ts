@@ -27,7 +27,7 @@ import type { Period } from './settings.ts';
 export type NoteAction = 'create' | 'refresh';
 
 /** Why a note was not written. */
-export type NoteOutcomeReason =
+type NoteOutcomeReason =
   | MarkerReason
   | UnrecognizedNote['reason']
   | BuildFailureReason
@@ -55,7 +55,7 @@ export interface NoteOutcome {
 }
 
 /** What a bulk operation already built once. */
-export interface SharedWork {
+interface SharedWork {
   /**
    * The snapshot, built and read once so every note renders from one snapshot
    * instead of one backup per note.

@@ -2,7 +2,7 @@
  * Super Productive Time — Obsidian-free engine.
  *
  * Everything that needs a judgement lives here. `main.ts` is the only file
- * that imports `obsidian`, and it does nothing but translate Obsidian objects
+ * that loads `obsidian`, and it does nothing but translate Obsidian objects
  * into the environment `createEngine(env)` receives (`EngineEnv` in env.ts)
  * and turn returned outcomes into Notices.
  *
@@ -154,7 +154,7 @@ import type { SetupHealth } from './setup-health.ts';
 import * as previewModule from './preview.ts';
 import type { NotePreview, PreviewOptions, PreviewView, SectionSample } from './preview.ts';
 import * as importModule from './import.ts';
-import type { ImportPlan } from './import.ts';
+import type { ImportPlan, ImportSourceEntry } from './import.ts';
 import type { EngineEnv } from './env.ts';
 
 /** The operations above, bound to one environment. */
@@ -242,7 +242,7 @@ export function createEngine(env: EngineEnv) {
       return sectionsModule.sectionBlocker(env.settings(), period, section);
     },
 
-    importSources(): Promise<{ id: string; label: string }[]> {
+    importSources(): Promise<ImportSourceEntry[]> {
       return importModule.importSources(env);
     },
 

@@ -94,7 +94,7 @@ export const UNIT_BY_PERIOD: Record<Period, PeriodUnit> = {
   yearly: 'year',
 };
 
-export function normalizePath(path: string): string {
+export function normalizePath(path: unknown): string {
   return String(path || '')
     .replace(/\\/g, '/')
     .replace(/\/+/g, '/')
@@ -103,7 +103,7 @@ export function normalizePath(path: string): string {
     .replace(/\/$/, '');
 }
 
-export function normalizeFolder(folder: string): string {
+export function normalizeFolder(folder: unknown): string {
   return normalizePath(folder).replace(/^\/+|\/+$/g, '');
 }
 

@@ -36,14 +36,14 @@ import {
 import type { EngineEnv } from './env.ts';
 
 /** How many notes a plan creates, modifies and skips. */
-export interface BackfillTotals {
+interface BackfillTotals {
   create: number;
   modify: number;
   skip: number;
 }
 
 /** What a backfill would do to one period key's note. */
-export interface PlannedNote {
+interface PlannedNote {
   key: string;
   path: string;
   state: 'create' | 'modify' | 'skip';
@@ -80,7 +80,7 @@ export interface BackfillPlan {
 }
 
 /** How many notes a backfill wrote, skipped and could not write. */
-export interface BackfillCounts {
+interface BackfillCounts {
   created: number;
   modified: number;
   skipped: number;

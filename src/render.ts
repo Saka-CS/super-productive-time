@@ -12,7 +12,7 @@ import type { ActivityCounts } from './backups.ts';
 import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
 import type { RecognizedNote } from './periods.ts';
 import { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } from './sections.ts';
-import type { SectionKey } from './sections.ts';
+import type { SectionKey, SectionKind } from './sections.ts';
 import type { Period, PluginSettings } from './settings.ts';
 import { hasWeekendShare } from './weekdays.ts';
 
@@ -34,13 +34,18 @@ export interface RenderContext {
   eol?: string;
 }
 
-/** Where a shown section sits in the rendered block. */
-export interface SectionPart {
-  kind: 'stat' | 'table' | 'column';
+interface PartOf<Kind extends SectionKind> {
+  kind: Kind;
   index: number;
-  /** the column of the index-th table; only for `column` */
-  column?: number;
 }
+
+interface ColumnPart extends PartOf<'column'> {
+  /** the column of the index-th table */
+  column: number;
+}
+
+/** Where a shown section sits in the rendered block. */
+type SectionPart = PartOf<'stat'> | PartOf<'table'> | ColumnPart;
 
 /** Each shown section's place in the block. */
 export type SectionParts = Partial<Record<SectionKey, SectionPart>>;

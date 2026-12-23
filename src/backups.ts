@@ -26,7 +26,7 @@ export interface ActivityCounts {
 export type ActivityByDay = Record<string, ActivityCounts>;
 
 /** A parsed backup, or one record in it: an object whose fields are still unchecked. */
-export type BackupRecord = Record<string, unknown>;
+type BackupRecord = Record<string, unknown>;
 
 /** A backup file and its time, or null when the capability reports none. */
 interface BackupFile {

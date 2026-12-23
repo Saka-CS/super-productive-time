@@ -20,7 +20,7 @@ export interface HealthRequest {
   period?: Period;
 }
 
-export interface SetupHealthOptions {
+interface SetupHealthOptions {
   run: (action: HealthRequest) => void;
   setIcon: SetIcon;
 }

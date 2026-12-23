@@ -61,7 +61,7 @@ export type SnapshotRead =
 export type BuildFailureReason = BackupsReason | 'snapshot-write-failed' | 'snapshot-build-failed';
 
 /** A build that produced no snapshot. */
-export interface FailedBuild {
+interface FailedBuild {
   ok: false;
   reason: BuildFailureReason;
   snapshot: null;
@@ -82,7 +82,7 @@ export interface PreparedSnapshot {
 }
 
 /** How a build runs. */
-export interface BuildOptions {
+interface BuildOptions {
   /** `false` builds in memory only */
   write?: boolean;
 }

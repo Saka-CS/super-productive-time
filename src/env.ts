@@ -50,7 +50,7 @@ export interface SnapshotFile {
 }
 
 /** What a file's stat reports; a time that is not a positive number counts as none. */
-export interface FileStats {
+interface FileStats {
   mtimeMs: number;
 }
 

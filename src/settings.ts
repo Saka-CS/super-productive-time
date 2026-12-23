@@ -24,22 +24,30 @@ export type Period = (typeof PERIODS)[number];
 /** Where a new hours block goes in a note that has none. */
 export type Insertion = 'after-frontmatter' | 'end';
 
-/** One period's switch, folder, filename format and section switches. */
+/**
+ * One period's switch, folder, filename format and section switches. Each value
+ * is unknown because `mergeSettings` passes it on as it was saved: a reader
+ * checks it, or says why it need not.
+ */
 export interface PeriodSettings {
-  enabled: boolean;
-  folder: string;
-  format: string;
-  sections: Record<SectionKey, boolean>;
+  enabled: unknown;
+  folder: unknown;
+  format: unknown;
+  sections: Record<SectionKey, unknown>;
 }
 
-/** The plugin's settings, as `createDefaultSettings` explains them. */
+/**
+ * The plugin's settings, as `createDefaultSettings` explains them. A field typed
+ * unknown is one `mergeSettings` passes on as it was saved: a reader checks it,
+ * or says why it need not.
+ */
 export interface PluginSettings {
-  backupsDir: string;
-  heading: string;
+  backupsDir: unknown;
+  heading: unknown;
   headingLevel: number;
   decimals: number;
-  showShare: boolean;
-  showZeroRows: boolean;
+  showShare: unknown;
+  showZeroRows: unknown;
   insertion: Insertion;
   weekStart: number;
   weekendDays: number[];
@@ -154,7 +162,7 @@ export function mergeSettings(stored: unknown = {}): PluginSettings {
   const defaults = createDefaultSettings();
   if (!isObject(stored)) return defaults;
 
-  const periods: Record<Period, unknown> = { ...defaults.periods };
+  const periods: Record<Period, PeriodSettings> = { ...defaults.periods };
   const merged: Record<keyof PluginSettings, unknown> = {
     ...defaults,
     ...stored,
@@ -187,7 +195,7 @@ export function mergeSettings(stored: unknown = {}): PluginSettings {
     merged.headingLevel = 2;
   }
 
-  // The other fields are kept as saved, whatever their type: each reader copes
-  // with a malformed one itself.
+  // The other fields are kept as saved, whatever their type. `PluginSettings`
+  // types them unknown, so this asserts only the fields checked above.
   return merged as PluginSettings;
 }

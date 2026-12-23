@@ -40,7 +40,7 @@ export interface HealthProblem {
   action: HealthAction | null;
 }
 
-export interface SnapshotHealth {
+interface SnapshotHealth {
   /** where the snapshot file lives, as shown to the person */
   path: string;
   available: boolean;
@@ -53,7 +53,7 @@ export interface SnapshotHealth {
   kind: HealthKind;
 }
 
-export interface BackupsHealth {
+interface BackupsHealth {
   kind: HealthKind;
   available: boolean;
   directory: string | null;

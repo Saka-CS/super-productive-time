@@ -15,28 +15,29 @@
 // module therefore falls back to understandable prose for unknown keys.
 
 /** The short label a period is named by in a sentence. */
+import type { NoteAction } from './decorate.ts';
 import { PERIOD_SHORT_LABELS as PERIOD_LABELS } from './settings.ts';
 import type { Period } from './settings.ts';
 
 /** A cause and what a person can do about it; null when the cause says it all. */
-export interface CauseHint {
+interface CauseHint {
   cause: string;
   hint: string | null;
 }
 
 /** A cause that always comes with a hint. */
-export interface CauseWithHint extends CauseHint {
+interface CauseWithHint extends CauseHint {
   hint: string;
 }
 
 /** The part of a detection or backups result that names what went wrong. */
-export interface BackupFailure {
+interface BackupFailure {
   reason?: string | null;
   reasonText?: string | null;
 }
 
 /** The part of a note's recognition that explains a refusal. */
-export interface RecognitionRefusal {
+interface RecognitionRefusal {
   reason: string | null;
   diagnostics?: {
     period?: Period;
@@ -333,7 +334,7 @@ const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
  * or tasks-done section with a positive count. The cause names the consequence
  * itself and carries no hint, matching the spec's single-sentence warning.
  */
-const NO_RENDERABLE_ACTIVITY = (key: string, action: 'create' | 'refresh'): CauseHint => ({
+const NO_RENDERABLE_ACTIVITY = (key: string, action: NoteAction): CauseHint => ({
   cause: `${key} has no tracked hours or enabled details; ${
     action === 'create' ? 'nothing was added' : 'left the note unchanged'
   }`,
@@ -389,7 +390,7 @@ export function noRenderableActivityToBackfillText(): string {
  *
  * @param key the period key, e.g. "2026-W51"
  */
-export function noRenderableActivityText(key: string, action: 'create' | 'refresh'): string {
+export function noRenderableActivityText(key: string, action: NoteAction): string {
   return causeHint(NO_RENDERABLE_ACTIVITY(key, action));
 }
 

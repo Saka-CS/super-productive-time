@@ -1,5 +1,3 @@
-/// <reference lib="dom.iterable" />
-
 // The note preview card (#71) under the Notes page's sections grid: a period
 // switch listing the periods that are on, a data switch (Example, and Last and
 // So far when there is an hours snapshot), and the note itself: its path, its
@@ -41,7 +39,7 @@ export interface PreviewState {
   view: PreviewView;
 }
 
-export interface NotePreviewOptions {
+interface NotePreviewOptions {
   SettingGroup: SettingGroupClass;
   engine: Engine;
   /** the live plugin settings */
@@ -253,7 +251,7 @@ export class NotePreviewView {
     const table = block.querySelectorAll('table')[part.index];
     if (!table) return [];
     if (part.kind === 'table') return [table];
-    return [...table.querySelectorAll('tr')].map((row) => row.children[part.column!]).filter(Boolean) as HTMLElement[];
+    return [...table.querySelectorAll('tr')].map((row) => row.children[part.column]).filter(Boolean) as HTMLElement[];
   }
 
   /**

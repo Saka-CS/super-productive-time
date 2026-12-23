@@ -9,7 +9,6 @@
  * @param options.isDesktop  Obsidian's `Platform.isDesktopApp`
  * @param options.create     called only after the desktop check
  * @returns whatever the factory builds, or null when unavailable
- * @template T
  */
 export function desktopOnly<T>({ isDesktop, create }: { isDesktop: boolean | undefined; create: () => T }): T | null {
   if (isDesktop !== true) return null;

@@ -312,7 +312,7 @@ test('a multi-file adapter is rejected by the same loader, proving the test disc
     assert.throws(
       () => loadAsObsidian(adapter, stub),
       /Cannot find module '\.\/engine\.ts'/,
-      'this is the exact failure Obsidian reported for the unbundled plugin',
+      'Obsidian reported this failure for the unbundled plugin, then naming ./engine.js',
     );
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

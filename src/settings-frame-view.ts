@@ -1,3 +1,5 @@
+// The types for looping over DOM lists, for the whole program: the sample
+// plugin's compiler options lack them (ADR-0003).
 /// <reference lib="dom.iterable" />
 
 // The settings tab's frame (#68): three pages, General, Notes and Display,
@@ -6,8 +8,8 @@
 // in styles.css (ADR-0003).
 //
 // Part of the Obsidian adapter: it uses Obsidian's DOM helpers (`createDiv`,
-// `createEl`) and is handed `SettingGroup` and `setIcon`, but it never imports
-// `obsidian` itself. Which page shows is the tab's business, not the
+// `createEl`) and is handed `SettingGroup` and `setIcon`, but it never loads
+// `obsidian` itself, only its types. Which page shows is the tab's business, not the
 // settings': Settings always opens on General.
 
 import type { Setting, SettingGroup } from 'obsidian';
@@ -81,7 +83,7 @@ function addEscapeStep(body: HTMLElement, currentTab: HTMLElement): void {
   });
 }
 
-export interface SettingsFrameOptions {
+interface SettingsFrameOptions {
   /** the id of the page shown */
   page: SettingsPage;
   /** shows `page`; `focusTab` puts focus on its tab */
@@ -89,7 +91,7 @@ export interface SettingsFrameOptions {
   setIcon: SetIcon;
 }
 
-export interface SettingsFrame {
+interface SettingsFrame {
   root: HTMLElement;
   list: HTMLElement;
   tabs: Record<SettingsPage, HTMLButtonElement>;
@@ -158,7 +160,7 @@ export function drawSettingsFrame(
  * A `SettingGroup` with its header and its list of rows. Obsidian has both
  * elements, but its published types leave them out.
  */
-export type CardGroup = SettingGroup & { headerEl: HTMLElement; listEl: HTMLElement };
+type CardGroup = SettingGroup & { headerEl: HTMLElement; listEl: HTMLElement };
 
 export interface Card {
   group: CardGroup;
@@ -191,7 +193,7 @@ export function card(SettingGroup: SettingGroupClass, el: HTMLElement, heading: 
 const FOCUSABLE = 'input, select, textarea, button, [tabindex]';
 
 /** The control that had focus, as `rememberFocus` explains it. */
-export interface FocusMemory {
+interface FocusMemory {
   /** the marked element's `data-spt-focus` */
   key: string | null;
   /** the control's place among the marked element's focusables; -1 for that element itself */
