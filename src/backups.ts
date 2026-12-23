@@ -187,6 +187,14 @@ export function collectTasks(backup: BackupRecord): BackupRecord[] {
 }
 
 /**
+ * An object of these entries, in key order. `fromEntries` keeps a `__proto__`
+ * key, which plain assignment would drop.
+ */
+function sortedObject<T>(entries: Iterable<[string, T]>): Record<string, T> {
+  return Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
  * Aggregates a parsed backup into `{ "YYYY-MM-DD": { "<project title>": ms } }`.
  * Only leaves count; only day keys and positive values are kept.
  */
@@ -216,13 +224,7 @@ export function aggregate(backup: BackupRecord): HoursByDay {
   }
 
   // Deterministic output: chronological days, alphabetical project titles.
-  // `fromEntries` keeps a `__proto__` title, which plain assignment would drop.
-  return Object.fromEntries(
-    [...days.keys()].sort().map((day) => {
-      const projectHours = days.get(day)!;
-      return [day, Object.fromEntries([...projectHours.keys()].sort().map((title) => [title, projectHours.get(title)!]))];
-    }),
-  );
+  return sortedObject([...days].map(([day, projectHours]) => [day, sortedObject(projectHours)]));
 }
 
 /** Focus sessions per metric day: the length of each day's array. */

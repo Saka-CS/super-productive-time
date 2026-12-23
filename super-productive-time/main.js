@@ -577,6 +577,9 @@ function collectTasks(backup) {
   }
   return [...byId.values()];
 }
+function sortedObject(entries) {
+  return Object.fromEntries([...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
 function aggregate(backup) {
   const projects = isObject2(backup.project) && isObject2(backup.project.entities) ? backup.project.entities : {};
   const days = /* @__PURE__ */ new Map();
@@ -594,12 +597,7 @@ function aggregate(backup) {
       days.set(day, projectHours);
     }
   }
-  return Object.fromEntries(
-    [...days.keys()].sort().map((day) => {
-      const projectHours = days.get(day);
-      return [day, Object.fromEntries([...projectHours.keys()].sort().map((title) => [title, projectHours.get(title)]))];
-    })
-  );
+  return sortedObject([...days].map(([day, projectHours]) => [day, sortedObject(projectHours)]));
 }
 function focusSessionsByDay(backup) {
   const counts = {};

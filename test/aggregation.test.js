@@ -166,9 +166,9 @@ test('JSON without Super Productivity\'s tasks is not a readable backup and neve
 test('a project titled like a property every object inherits keeps its hours, from backup to note', async () => {
   const note = `${WEEKLY_FOLDER}/2026-W51.md`;
   const hour = 3600000;
-  const twoTasks = (projectId, first, second) => [
-    task(`${projectId}-1`, { projectId, timeSpentOnDay: { '2026-12-14': first * hour } }),
-    task(`${projectId}-2`, { projectId, timeSpentOnDay: { '2026-12-14': second * hour } }),
+  const twoTasks = (projectId, firstHours, secondHours) => [
+    task(`${projectId}-1`, { projectId, timeSpentOnDay: { '2026-12-14': firstHours * hour } }),
+    task(`${projectId}-2`, { projectId, timeSpentOnDay: { '2026-12-14': secondHours * hour } }),
   ];
   const { env, readFile } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
@@ -202,7 +202,7 @@ test('a project titled like a property every object inherits keeps its hours, fr
   ]);
 });
 
-test('time on a day that is not a day key is left out of the snapshot and leaks nowhere', async (t) => {
+test('tracked hours on a day that is not a day key are left out of the snapshot and leak nowhere', async (t) => {
   t.after(() => delete Object.prototype.Leaky);
   const { env, snapshotText } = createEnv({
     now: '2026-12-14T10:00:00+03:00',
@@ -221,6 +221,6 @@ test('time on a day that is not a day key is left out of the snapshot and leaks 
 
   await createEngine(env).rebuildSnapshot();
 
-  assert.deepEqual(Object.entries(parseSnapshot(snapshotText).days), [['2026-12-14', { Leaky: 3600000 }]]);
   assert.equal({}.Leaky, undefined);
+  assert.deepEqual(Object.entries(parseSnapshot(snapshotText).days), [['2026-12-14', { Leaky: 3600000 }]]);
 });
