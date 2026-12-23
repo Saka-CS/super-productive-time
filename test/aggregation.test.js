@@ -197,7 +197,7 @@ test('a project titled like a property every object inherits keeps its hours, fr
     '| constructor | 6.00 h | 30% |',
     '| toString | 5.00 h | 25% |',
     '| valueOf | 4.00 h | 20% |',
-    '| __proto__ | 3.00 h | 15% |',
+    '| \\_\\_proto\\_\\_ | 3.00 h | 15% |',
     '| Normal | 2.00 h | 10% |',
   ]);
 });

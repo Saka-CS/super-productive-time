@@ -129,10 +129,21 @@ export const MS_PER_HOUR = 60 * 60 * 1000;
 // Stats on one grouped line are separated by ASCII space-hyphen-space.
 const STAT_SEPARATOR = ' - ';
 
+// Every symbol Obsidian can read as Markdown, HTML, a table cell's edge or an escape.
+const MARKUP_SYMBOLS = /[\\`*_~=$[\]<>&#%|^]/g;
+// The character that lets Obsidian link a bare address: "http://", "me@e.com" or
+// "www.", which links inside a word too. No lookbehind: iOS before 16.4 cannot
+// parse it, and the plugin would not load there.
+const ADDRESS_SYMBOLS = /:(?=\/\/)|@(?=\S)/g;
+const WWW_BEFORE_DOT = /www(?=\.)/gi;
+
+/** A title as table-cell Markdown that Obsidian shows exactly as typed. */
 export function escapeTitle(title: string): string {
   return String(title)
     .replace(/\r\n|\r|\n/g, ' ')
-    .replace(/\|/g, '\\|');
+    .replace(MARKUP_SYMBOLS, '\\$&')
+    .replace(ADDRESS_SYMBOLS, '\\$&')
+    .replace(WWW_BEFORE_DOT, '$&\\');
 }
 
 export function formatHours(durationMs: number, decimals: number): string {

@@ -1277,8 +1277,11 @@ var MARKERS = {
 };
 var MS_PER_HOUR = 60 * 60 * 1e3;
 var STAT_SEPARATOR = " - ";
+var MARKUP_SYMBOLS = /[\\`*_~=$[\]<>&#%|^]/g;
+var ADDRESS_SYMBOLS = /:(?=\/\/)|@(?=\S)/g;
+var WWW_BEFORE_DOT = /www(?=\.)/gi;
 function escapeTitle(title) {
-  return String(title).replace(/\r\n|\r|\n/g, " ").replace(/\|/g, "\\|");
+  return String(title).replace(/\r\n|\r|\n/g, " ").replace(MARKUP_SYMBOLS, "\\$&").replace(ADDRESS_SYMBOLS, "\\$&").replace(WWW_BEFORE_DOT, "$&\\");
 }
 function formatHours(durationMs, decimals) {
   return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
