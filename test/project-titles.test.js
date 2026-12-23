@@ -1,16 +1,16 @@
 'use strict';
 
 // Project titles are plain text: whatever a title contains, the note's raw text
-// must make Obsidian show it as typed. The expected cells are what Obsidian
-// 1.16.2 was seen to render literally, in reading view and Live Preview.
+// must make Obsidian show it as typed. This escaping was checked in Obsidian
+// 1.16.2, in reading view and Live Preview; these tests pin the raw text only.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createEngine } = require('../src/engine.ts');
-const { createEnv, weeklyOnlyConfig } = require('./helpers.js');
+const { WEEKLY_FOLDER, createEnv, weeklyOnlyConfig } = require('./helpers.js');
 
-const WEEKLY_NOTE = '99 - Meta/01 - Periodic Notes/Weekly/2026-W51.md';
+const WEEKLY_NOTE = `${WEEKLY_FOLDER}/2026-W51.md`;
 
 /** The project row a refresh writes for one project with an hour tracked. */
 async function projectRow(title) {
