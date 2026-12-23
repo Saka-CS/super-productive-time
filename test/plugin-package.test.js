@@ -3,21 +3,33 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const Module = require('node:module');
 
-const PLUGIN_DIR = path.join(__dirname, '..', 'super-productive-time');
-const SOURCE_DIR = path.join(__dirname, '..', 'src');
+const REPO = path.join(__dirname, '..');
+const PLUGIN_DIR = path.join(REPO, 'super-productive-time');
+const SOURCE_DIR = path.join(REPO, 'src');
 const BUNDLE = path.join(PLUGIN_DIR, 'main.js');
 
 const FILESYSTEM_MODULES = ['fs', 'path', 'os', 'child_process'];
-const ENGINE_MODULES = fs
-  .readdirSync(SOURCE_DIR)
-  .filter((name) => name.endsWith('.js') && name !== 'main.js')
-  .sort();
+const SOURCE_MODULES = fs.readdirSync(SOURCE_DIR).filter((name) => /\.[jt]s$/.test(name)).sort();
+const ENGINE_MODULES = SOURCE_MODULES.filter((name) => !/^main\.[jt]s$/.test(name));
 
 function read(name) {
   return fs.readFileSync(path.join(SOURCE_DIR, name), 'utf8');
+}
+
+/**
+ * Every module `source` asks for at run time, through `require`, `import` or
+ * `export … from`. `import type` and `export type` are erased before the code
+ * runs, so they do not count. A `node:` prefix is dropped.
+ */
+function requestedModules(source) {
+  const pattern =
+    /(?:\b(?:require|import)\(\s*|\b(?:import|export)\s+(?!type\s+(?!from\b))[^'"`;()]*?\bfrom\s*|\bimport\s*)(['"`])([^'"`\n]+)\1/g;
+  return [...source.matchAll(pattern)].map((match) => match[2].replace(/^node:/, ''));
 }
 
 /**
@@ -146,9 +158,30 @@ test('the week strip\'s button rules outrank Obsidian\'s default button rule', (
 });
 
 test('the adapter sets no inline styles and injects no stylesheet', () => {
-  for (const name of fs.readdirSync(SOURCE_DIR).filter((file) => file.endsWith('.js'))) {
+  for (const name of SOURCE_MODULES) {
     const source = read(name);
     assert.doesNotMatch(source, /\.style\b|setCssStyles|setCssProps|createEl\(\s*['"]style['"]|insertRule|adoptedStyleSheets/, name);
+  }
+});
+
+test('the scan sees every way a module can be requested, and skips erased type imports', () => {
+  for (const source of [
+    "const fs = require('fs');",
+    "const fs = require( 'node:fs' );",
+    "import fs from 'fs';",
+    "import * as fs from 'node:fs';",
+    'import { readFileSync } from "fs";',
+    "import {\n  readFileSync,\n  type Stats,\n} from 'fs';",
+    "import type from 'fs';",
+    "import 'fs';",
+    "const fs = await import('fs');",
+    "export * from 'fs';",
+    "export { readFileSync } from 'fs';",
+  ]) {
+    assert.deepEqual(requestedModules(source), ['fs'], source);
+  }
+  for (const source of ["import type { Stats } from 'fs';", "export type { Stats } from 'fs';", "const name = 'fs';"]) {
+    assert.deepEqual(requestedModules(source), [], source);
   }
 });
 
@@ -165,13 +198,9 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
     const fullPath = path.join(SOURCE_DIR, name);
     const source = read(name);
 
-    assert.doesNotMatch(source, /require\(\s*['"]obsidian['"]\s*\)/, name);
-    for (const moduleName of FILESYSTEM_MODULES) {
-      assert.doesNotMatch(
-        source,
-        new RegExp(`require\\(\\s*['"]${moduleName}['"]\\s*\\)`),
-        `${name} must not require ${moduleName}`,
-      );
+    const requested = requestedModules(source);
+    for (const moduleName of ['obsidian', ...FILESYSTEM_MODULES]) {
+      assert.ok(!requested.includes(moduleName), `${name} must not request ${moduleName}`);
     }
     assert.doesNotMatch(source, /window\.require/, name);
     assert.ok(require(fullPath), `${name} should load`);
@@ -193,7 +222,7 @@ test('render, hours-block, decorate and snapshot never reference a filesystem mo
 test('filesystem access is gated by Platform.isDesktopApp in the adapter and the gate is testable', () => {
   const main = read('main.js');
   assert.match(main, /Platform\.isDesktopApp/, 'the adapter must ask Obsidian about the platform');
-  assert.match(main, /require\('\.\/platform\.js'\)/, 'the adapter must use the shared gate');
+  assert.ok(requestedModules(main).includes('./platform.ts'), 'the adapter must use the shared gate');
   assert.match(main, /desktopOnly\(/, 'the adapter must go through the gate');
   assert.doesNotMatch(main, /backupCapability/, 'the adapter must not resolve a backups capability');
   assert.doesNotMatch(
@@ -206,7 +235,7 @@ test('filesystem access is gated by Platform.isDesktopApp in the adapter and the
     'the desktop check must come before any filesystem access',
   );
 
-  const { desktopOnly } = require(path.join(SOURCE_DIR, 'platform.js'));
+  const { desktopOnly } = require(path.join(SOURCE_DIR, 'platform.ts'));
 
   let opened = 0;
   const create = () => {
@@ -229,15 +258,29 @@ test('main.js is a self-contained bundle of src/, with no relative requires', ()
 
   assert.doesNotMatch(
     bundle,
-    /(?<![\w$.])require\(\s*['"]\.\//,
+    /(?<![\w$.])(?:require|import)\(\s*['"`]\.{1,2}\//,
     'Obsidian cannot resolve relative requires, so the bundle must not contain any',
   );
-  assert.match(bundle, /module\.exports = __require\('main\.js'\)/, 'the bundle needs an entry point');
+  assert.match(bundle, /^module\.exports = /m, 'the bundle needs an entry point');
 
-  // The committed file must be exactly what the build script produces; otherwise
-  // an edit to src/ would silently ship stale behaviour.
-  const { buildPlugin } = require(path.join(__dirname, '..', 'scripts', 'build-plugin.js'));
-  assert.equal(bundle, buildPlugin(), 'super-productive-time/main.js is stale; run `npm run build`');
+  // The committed file must be exactly what the build produces; otherwise an
+  // edit to src/ would silently ship stale behaviour. The fresh build goes to a
+  // temporary folder, so the check never repairs the file it is checking.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'spt-build-'));
+  try {
+    const outfile = path.join(directory, 'main.js');
+    const build = spawnSync(process.execPath, ['esbuild.config.mjs', 'production', outfile], {
+      cwd: REPO,
+      encoding: 'utf8',
+    });
+    assert.equal(build.status, 0, build.stderr);
+    assert.ok(
+      bundle === fs.readFileSync(outfile, 'utf8'),
+      'super-productive-time/main.js is stale; run `npm run build`',
+    );
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('the committed main.js loads under Obsidian\'s require rules', () => {

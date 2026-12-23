@@ -1,5 +1,3 @@
-'use strict';
-
 // The one filesystem gate.
 //
 // Obsidian-free on purpose: the adapter supplies the platform fact and a
@@ -8,17 +6,12 @@
 // module is ever reached on mobile.
 
 /**
- * @param {Object} options
- * @param {boolean} options.isDesktop  Obsidian's `Platform.isDesktopApp`
- * @param {() => T} options.create     called only after the desktop check
- * @returns {T|null} whatever the factory builds, or null when unavailable
+ * @param options.isDesktop  Obsidian's `Platform.isDesktopApp`
+ * @param options.create     called only after the desktop check
+ * @returns whatever the factory builds, or null when unavailable
  * @template T
  */
-function desktopOnly({ isDesktop, create }) {
+export function desktopOnly<T>({ isDesktop, create }: { isDesktop: boolean | undefined; create: () => T }): T | null {
   if (isDesktop !== true) return null;
   return create();
 }
-
-module.exports = {
-  desktopOnly,
-};

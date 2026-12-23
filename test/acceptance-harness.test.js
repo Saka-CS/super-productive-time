@@ -187,8 +187,8 @@ test('the README documents every command the adapter registers', () => {
   );
   const readme = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8');
 
-  const commands = [...main.matchAll(/addCommand\(\{[\s\S]*?name:\s*'([^']+)'/g)].map(
-    (match) => match[1],
+  const commands = [...main.matchAll(/addCommand\(\{[\s\S]*?name:\s*(['"])(.+?)\1/g)].map(
+    (match) => match[2],
   );
   assert.equal(commands.length >= 4, true);
   for (const name of commands) {
