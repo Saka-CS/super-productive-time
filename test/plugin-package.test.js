@@ -298,10 +298,12 @@ test('the committed main.js loads under Obsidian\'s require rules', () => {
 test('a multi-file adapter is rejected by the same loader, proving the test discriminates', () => {
   const stub = createObsidianStub();
   // The adapter as the build would leave it without bundling: compiled to
-  // CommonJS, with its own modules still requested by relative path.
+  // CommonJS, with its own modules still requested by relative path. Those are
+  // copied next to it, so only the loader's rule can reject them.
   const { code } = esbuild.transformSync(read('main.ts'), { loader: 'ts', format: 'cjs', target: 'es2021' });
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'spt-unbundled-'));
   try {
+    fs.cpSync(SOURCE_DIR, directory, { recursive: true });
     const adapter = path.join(directory, 'main.js');
     fs.writeFileSync(adapter, code);
 
