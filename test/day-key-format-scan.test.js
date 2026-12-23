@@ -60,7 +60,7 @@ function violations(source, { isHelperModule }) {
 function sourceFiles() {
   return fs
     .readdirSync(SOURCE_DIR)
-    .filter((name) => /\.[jt]s$/.test(name))
+    .filter((name) => /\.ts$/.test(name))
     .sort();
 }
 

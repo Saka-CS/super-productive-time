@@ -5,6 +5,10 @@
 // Every test constructs its own environment (vault, backups, plugin settings
 // with their period configuration, clock). Nothing is shared between tests.
 
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
 const moment = require('moment');
 
 const PERIODIC_ROOT = '99 - Meta/01 - Periodic Notes';
@@ -284,6 +288,18 @@ function backup({ task: active = [], archiveYoung, archiveOld, projects = {} } =
   return result;
 }
 
+/**
+ * A temporary copy of the plugin folder, removed when the test process exits.
+ * The built `main.js` is CommonJS, and inside the repo Node would read it as an
+ * ES module (`"type": "module"`), so tests that load it do so from here.
+ */
+function builtPluginCopy() {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'spt-plugin-'));
+  process.once('exit', () => fs.rmSync(directory, { recursive: true, force: true }));
+  fs.cpSync(path.join(__dirname, '..', 'super-productive-time'), directory, { recursive: true });
+  return directory;
+}
+
 module.exports = {
   DEFAULT_SNAPSHOT_PATH,
   SUITE_WEEK_START,
@@ -298,4 +314,5 @@ module.exports = {
   task,
   entityState,
   backup,
+  builtPluginCopy,
 };
