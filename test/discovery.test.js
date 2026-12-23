@@ -213,6 +213,65 @@ test('when several candidates hold backups the one with the newest backup wins',
   );
 });
 
+test('detection ranks locations by their newest readable backup and skips those without one', async () => {
+  const discovery = profile({
+    dirs: {
+      [FLATPAK]: { 'damaged.json': '{ this is not json' },
+      [XDG]: { 'old.json': backupText(), 'damaged.json': '{ this is not json' },
+      [SNAP]: { 'newer.json': backupText() },
+    },
+    stats: {
+      [`${FLATPAK}/damaged.json`]: 5000,
+      [`${XDG}/old.json`]: 1000,
+      [`${XDG}/damaged.json`]: 4000,
+      [`${SNAP}/newer.json`]: 2000,
+    },
+  });
+  const { env } = envWith(discovery);
+
+  const result = await createEngine(env).discoverBackups();
+
+  assert.equal(result.directory, SNAP);
+  const at = (path) => result.candidates.find((candidate) => candidate.path === path);
+  assert.equal(at(FLATPAK).valid, false);
+  assert.equal(at(FLATPAK).count, 1);
+  assert.equal(at(FLATPAK).reason, 'no-readable-backup');
+  assert.equal(at(XDG).newest, 'old.json');
+  assert.equal(at(XDG).mtimeMs, 1000);
+});
+
+test('detection finding only unreadable files says so, and a rebuild keeps its own reason', async () => {
+  const discovery = profile({
+    dirs: { [XDG]: { 'damaged.json': '{ this is not json' } },
+    unreadable: [FLATPAK],
+  });
+  const { env, snapshotText } = envWith(discovery, { snapshot: existingSnapshot() });
+  const engine = createEngine(env);
+
+  const found = await engine.discoverBackups();
+  assert.equal(found.ok, false);
+  assert.equal(found.reason, 'no-readable-backup');
+  assert.equal(found.reasonText, 'the known locations hold only unreadable files');
+
+  const built = await engine.rebuildSnapshot();
+  assert.equal(built.reason, 'no-readable-backup');
+  assert.equal(snapshotText(), existingSnapshot());
+});
+
+test('with only unreadable backups and no snapshot, a note says so instead of claiming no tracked hours', async () => {
+  const { env, readFile } = envWith(
+    profile({ dirs: { [XDG]: { 'damaged.json': '{ this is not json' } } }),
+    { calendar: weeklyOnlyConfig(), files: { [WEEKLY_NOTE]: '' } },
+  );
+
+  const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
+
+  assert.equal(outcome.status, 'no-data');
+  assert.equal(outcome.reason, 'no-readable-backup');
+  assert.match(outcome.notice, /no hours snapshot is available; the note was left unchanged/);
+  assert.equal(readFile(WEEKLY_NOTE), '');
+});
+
 test('a manually set backups directory overrides detection for the next build and render', async () => {
   const discovery = profile({
     dirs: {

@@ -69,6 +69,10 @@ Sunday unless they choose otherwise.
 **Hours block** — The region of a periodic note holding that period's tracked hours. It is
 delimited by markers so it can be rewritten in place without touching the note around it.
 
+**Readable backup** — A Super Productivity backup the hours snapshot can be built from: a JSON file
+that holds Super Productivity's tasks, even if there are none yet. A damaged file, or JSON from
+something else, is not one. A backups folder is usable only if it holds at least one.
+
 **Hours snapshot** — A derived, compact record of tracked hours per day and per project, plus
 focus sessions, tasks done and tasks created per day, rendered into periodic notes. It is the only
 thing rendering reads. It lives in the plugin folder, so devices that sync the plugin folder share

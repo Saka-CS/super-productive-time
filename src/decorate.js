@@ -150,7 +150,8 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
 
     // On desktop, no readable backup and no snapshot means there is nothing
     // trustworthy to render. Leave the note alone and explain why.
-    if (!read.snapshot && capability) {
+    const noReadableBackup = Boolean(build) && build.reason === 'no-readable-backup';
+    if (!read.snapshot && (capability || noReadableBackup)) {
       outcome.status = 'no-data';
       outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
       outcome.notice =

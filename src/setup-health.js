@@ -137,6 +137,14 @@ function notFoundCause(backups) {
   return ` (${cause})`;
 }
 
+/** How the backups line describes a source that cannot be used. */
+function backupsMissingDetail(backups) {
+  if (backups && backups.directory) return 'Set manually, cannot be used';
+  if (backups && backups.reason === 'no-readable-backup')
+    return 'No readable backup in the usual places';
+  return 'Not in the usual places';
+}
+
 async function readBackups(env) {
   try {
     return await discoverModule.backupsStatus(env);
@@ -195,7 +203,7 @@ async function setupHealth(env) {
       directory,
       source: backups ? backups.source : null,
       value: directory || 'Not found',
-      detail: directory ? 'Set manually, cannot be used' : 'Not in the usual places',
+      detail: backupsMissingDetail(backups),
     };
     problems.push({ kind, text, action: action('detect') });
   }

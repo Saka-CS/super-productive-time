@@ -546,52 +546,47 @@ function backupFiles(names) {
   return (Array.isArray(names) ? names : []).filter(isBackupFile);
 }
 
-/** Filename order, newest first. Only a fallback when no file times exist. */
-function newestFirst(names) {
-  return backupFiles(names).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+/** Filename order, newest first. */
+function byNameNewestFirst(a, b) {
+  return a < b ? 1 : a > b ? -1 : 0;
+}
+
+/** A file's time from the capability, or null when it reports none. */
+async function fileTime(capability, name) {
+  if (typeof capability.stat !== 'function') return null;
+  try {
+    const stats = await capability.stat(name);
+    return stats && Number.isFinite(stats.mtimeMs) && stats.mtimeMs > 0 ? stats.mtimeMs : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Backup names newest first, by file time when the capability reports it and
- * by filename otherwise. A file that cannot be stat'ed sorts after one that
- * can, so a readable timestamp always wins.
+ * Backup files newest first, as `{name, mtimeMs}`: by file time when the
+ * capability reports it and by filename otherwise. A file that cannot be
+ * stat'ed sorts after one that can, so a readable timestamp always wins.
  */
-async function newestBackupNames(capability, names) {
-  const files = backupFiles(names);
-  if (files.length < 2 || typeof capability.stat !== 'function') return newestFirst(files);
-
-  const times = await Promise.all(
-    files.map(async (name) => {
-      try {
-        const stats = await capability.stat(name);
-        return stats && Number.isFinite(stats.mtimeMs) && stats.mtimeMs > 0
-          ? stats.mtimeMs
-          : null;
-      } catch {
-        return null;
-      }
-    }),
+async function newestBackupFiles(capability, names) {
+  const files = await Promise.all(
+    backupFiles(names).map(async (name) => ({ name, mtimeMs: await fileTime(capability, name) })),
   );
-  if (!times.some((time) => time !== null)) return newestFirst(files);
-
-  return files
-    .map((name, index) => ({ name, time: times[index] }))
-    .sort((a, b) => {
-      if (a.time !== b.time) {
-        if (a.time === null) return 1;
-        if (b.time === null) return -1;
-        return b.time - a.time;
-      }
-      return a.name < b.name ? 1 : a.name > b.name ? -1 : 0;
-    })
-    .map((entry) => entry.name);
+  return files.sort(
+    (a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0) || byNameNewestFirst(a.name, b.name),
+  );
 }
 
+/**
+ * Parses a readable backup, or throws. Super Productivity always writes its
+ * task store, even with no tasks yet, so JSON without one is some other file:
+ * building from it would replace a good snapshot with an empty one (ADR-0002).
+ */
 function parseBackup(raw) {
   const text = String(raw).replace(/^\uFEFF/, '');
   const parsed = JSON.parse(text);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('backup root is not an object');
+  if (!isPlainObject(parsed)) throw new Error('backup root is not an object');
+  if (!isPlainObject(parsed.task) || !isPlainObject(parsed.task.entities)) {
+    throw new Error('backup has no task store');
   }
   return parsed;
 }
@@ -600,14 +595,14 @@ function parseBackup(raw) {
  * Reads backups newest-first until one parses. A corrupt newest file must not
  * make history disappear when an older backup is intact.
  *
- * @returns {Promise<{name: string, backup: object}|null>}
+ * @returns {Promise<{name: string, mtimeMs: number|null, backup: object}|null>}
  */
 async function readNewestReadable(capability) {
-  const names = await newestBackupNames(capability, await capability.list());
-  for (const name of names) {
+  const files = await newestBackupFiles(capability, await capability.list());
+  for (const { name, mtimeMs } of files) {
     try {
       const backup = parseBackup(await capability.read(name));
-      return { name, backup };
+      return { name, mtimeMs, backup };
     } catch {
       // Try the next newest file.
     }
@@ -766,7 +761,6 @@ module.exports = {
   positiveCount,
   isBackupFile,
   backupFiles,
-  newestFirst,
   readNewestReadable,
   collectTasks,
   aggregate,
@@ -1049,7 +1043,8 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
 
     // On desktop, no readable backup and no snapshot means there is nothing
     // trustworthy to render. Leave the note alone and explain why.
-    if (!read.snapshot && capability) {
+    const noReadableBackup = Boolean(build) && build.reason === 'no-readable-backup';
+    if (!read.snapshot && (capability || noReadableBackup)) {
       outcome.status = 'no-data';
       outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
       outcome.notice =
@@ -1189,6 +1184,7 @@ const DISCOVERY_REASON_TEXT = {
   'no-candidates': 'no Super Productivity backup location applies to this system',
   'no-backups-found': 'in the known locations',
   'no-backups-found-partial': 'some known folders could not be read',
+  'no-readable-backup': 'the known locations hold only unreadable files',
   'discovery-failed': 'backup detection could not run',
 };
 
@@ -1199,6 +1195,7 @@ const CANDIDATE_REASON_TEXT = {
   'not-found': 'the directory does not exist',
   unreadable: 'the directory could not be read',
   'no-backups': 'the directory holds no JSON backup files',
+  'no-readable-backup': 'none of its JSON files is a readable Super Productivity backup',
 };
 
 const CANDIDATE_REASON_FALLBACK = 'the directory could not be used';
@@ -1207,6 +1204,7 @@ const CANDIDATE_REASON_FALLBACK = 'the directory could not be used';
 const BACKUPS_STATUS_REASON_TEXT = {
   unreadable: 'the configured backups directory could not be read',
   'no-backups': 'the configured backups directory holds no JSON backup files',
+  'no-readable-backup': 'none of its JSON files is a readable Super Productivity backup',
   'not-found': 'the configured backups directory does not exist',
 };
 
@@ -1631,7 +1629,7 @@ __define("discover.js", function (module, exports, __require) {
 //
 // Super Productivity writes backups into its Electron `userData` directory,
 // whose location depends on how the app was installed. This module knows the
-// known locations and picks the one holding the newest automatic backup.
+// known locations and picks the one holding the newest readable backup.
 //
 // It is Obsidian-free and also Node-global-free: the platform, home directory
 // and process environment arrive through the injected environment. Tests use
@@ -1642,7 +1640,7 @@ __define("discover.js", function (module, exports, __require) {
 // real machine, so the other two are deliberately reported as candidates but
 // not claimed as verified.
 
-const { backupFiles } = __require('./backups.js');
+const { backupFiles, readNewestReadable } = __require('./backups.js');
 const {
   discoveryReasonText,
   candidateReasonText,
@@ -1748,12 +1746,12 @@ function candidateDirectories(profile) {
   });
 }
 
-function candidateFailure(path, source, reason) {
+function candidateFailure(path, source, reason, count = 0) {
   return {
     path,
     source,
     valid: false,
-    count: 0,
+    count,
     newest: null,
     mtimeMs: null,
     reason,
@@ -1762,8 +1760,9 @@ function candidateFailure(path, source, reason) {
 }
 
 /**
- * Validates one candidate by the JSON files it holds, not by the directory
- * existing. An unreadable candidate is a recorded failure, not a thrown error.
+ * Validates one candidate by it holding a readable backup, the same check a
+ * rebuild makes, not by the directory or its JSON files existing. `newest` and
+ * `mtimeMs` are the newest readable backup's. An unreadable candidate is a recorded failure, not a thrown error.
  */
 async function scanCandidate(profile, candidate) {
   let names;
@@ -1774,44 +1773,28 @@ async function scanCandidate(profile, candidate) {
     return candidateFailure(candidate.path, candidate.source, reason);
   }
 
-  const backups = backupFiles(names).sort();
-
-  if (backups.length === 0) {
+  const count = backupFiles(names).length;
+  if (count === 0) {
     return candidateFailure(candidate.path, candidate.source, 'no-backups');
   }
 
-  // Filename order is a last resort: an exported or copied file may be named
-  // anything, so a readable file time decides which backup is newest.
-  let newest = backups[backups.length - 1];
-  let mtimeMs = null;
-  if (typeof profile.stat === 'function') {
-    let best = null;
-    for (const name of backups) {
-      let time = null;
-      try {
-        const stats = await profile.stat(candidate.path, name);
-        if (stats && Number.isFinite(stats.mtimeMs) && stats.mtimeMs > 0) time = stats.mtimeMs;
-      } catch {
-        // A missing timestamp just leaves the filename order in charge.
-      }
-      if (best === null) best = { name, mtimeMs: time };
-      else if (time !== null && (best.mtimeMs === null || time >= best.mtimeMs)) {
-        best = { name, mtimeMs: time };
-      }
-    }
-    if (best && best.mtimeMs !== null) {
-      newest = best.name;
-      mtimeMs = best.mtimeMs;
-    }
+  const newest = await readNewestReadable({
+    list: async () => names,
+    read: (name) => profile.readFile(candidate.path, name),
+    stat:
+      typeof profile.stat === 'function' ? (name) => profile.stat(candidate.path, name) : undefined,
+  });
+  if (!newest) {
+    return candidateFailure(candidate.path, candidate.source, 'no-readable-backup', count);
   }
 
   return {
     path: candidate.path,
     source: candidate.source,
     valid: true,
-    count: backups.length,
-    newest,
-    mtimeMs,
+    count,
+    newest: newest.name,
+    mtimeMs: newest.mtimeMs,
     reason: null,
     reasonText: null,
   };
@@ -1848,8 +1831,8 @@ function failure(reason, candidates = []) {
 }
 
 /**
- * Scans every known location and picks the candidate whose newest backup is
- * newest, by file time where the platform reports it.
+ * Scans every known location and picks the candidate whose newest readable
+ * backup is newest, by file time where the platform reports it.
  *
  * @returns {Promise<{ok: boolean, directory: string|null, candidates: object[],
  *   source: string, reason: string|null, reasonText: string|null}>}
@@ -1877,6 +1860,11 @@ async function discoverBackups(env) {
 
   const valid = scanned.filter((candidate) => candidate.valid).sort(newer);
   if (valid.length === 0) {
+    // Backup files that cannot be read are something to act on, unlike having
+    // none, so they win over a folder that could not be opened.
+    if (scanned.some((candidate) => candidate.reason === 'no-readable-backup')) {
+      return failure('no-readable-backup', scanned);
+    }
     const unreadable = scanned.some((candidate) => candidate.reason === 'unreadable');
     return {
       ...failure('no-backups-found', scanned),
@@ -2149,13 +2137,14 @@ __define("engine.js", function (module, exports, __require) {
  * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
- *                        the automatic backup files it holds and picking the
- *                        one whose newest backup is newest. Ignores a manual
- *                        setting: this is the Detect action. Resolves to
+ *                        it holding a readable backup and picking the one
+ *                        whose newest readable backup is newest. Ignores a
+ *                        manual setting: this is the Detect action. Resolves to
  *                        {ok, directory, candidates, source, reason, reasonText}
  *                        where each candidate is
  *                        {path, source, valid, count, newest, mtimeMs, reason,
- *                         reasonText}. Never throws.
+ *                         reasonText}, `newest` and `mtimeMs` being those of
+ *                        its newest readable backup. Never throws.
  * `backupsStatus()`      the effective backups source: a manually configured
  *                        directory (`source: 'setting'`) wins over detection,
  *                        and an empty setting means auto-detect. Same shape as
@@ -6167,6 +6156,14 @@ function notFoundCause(backups) {
   return ` (${cause})`;
 }
 
+/** How the backups line describes a source that cannot be used. */
+function backupsMissingDetail(backups) {
+  if (backups && backups.directory) return 'Set manually, cannot be used';
+  if (backups && backups.reason === 'no-readable-backup')
+    return 'No readable backup in the usual places';
+  return 'Not in the usual places';
+}
+
 async function readBackups(env) {
   try {
     return await discoverModule.backupsStatus(env);
@@ -6225,7 +6222,7 @@ async function setupHealth(env) {
       directory,
       source: backups ? backups.source : null,
       value: directory || 'Not found',
-      detail: directory ? 'Set manually, cannot be used' : 'Not in the usual places',
+      detail: backupsMissingDetail(backups),
     };
     problems.push({ kind, text, action: action('detect') });
   }

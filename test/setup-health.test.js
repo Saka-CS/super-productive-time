@@ -59,13 +59,14 @@ const BACKUP = '{"task":{"ids":[],"entities":{}},"project":{"ids":[],"entities":
 
 /**
  * A desktop with Super Productivity's backups where detection looks, unless
- * `backupsFound` is false. `calendar` and `snapshot` default to a working setup.
+ * `backupsFound` is false; `dirs` replaces what the disk holds. `calendar` and `snapshot` default to a working setup.
  */
 function desktop({
   backupsFound = true,
   calendar = fivePeriodConfig(),
   snapshotText = snapshot(),
   settings,
+  dirs = backupsFound ? { [DETECTED]: { '2026-12-20_094800.json': BACKUP } } : {},
 } = {}) {
   const created = createEnv({
     now: NOW,
@@ -74,8 +75,7 @@ function desktop({
     settings,
     snapshot: snapshotText,
   });
-  created.env.discovery = () =>
-    profile(backupsFound ? { [DETECTED]: { '2026-12-20_094800.json': BACKUP } } : {});
+  created.env.discovery = () => profile(dirs);
   return created;
 }
 
@@ -170,6 +170,83 @@ test('a manual backups folder that cannot be used names the folder and why', asy
       'so the snapshot (12 minutes old) is not refreshed.',
   );
   assert.equal(health.problems[0].action.id, 'detect');
+});
+
+/** JSON files that are damaged, or not Super Productivity's. */
+const UNREADABLE = { 'a.json': 'not json', 'b.json': '[]', 'c.json': '{"task":', 'd.json': '{}' };
+
+test('a manual backups folder without a readable backup is a problem, and Rebuild keeps the snapshot', async () => {
+  const { env, snapshotText } = desktop({
+    dirs: { [MANUAL]: UNREADABLE },
+    settings: { ...createDefaultSettings(), backupsDir: MANUAL },
+  });
+  const engine = createEngine(env);
+
+  const health = await engine.setupHealth();
+
+  assert.equal(health.kind, 'warn');
+  assert.equal(health.headline, '1 thing needs attention');
+  assert.equal(health.backups.available, false);
+  assert.equal(health.backups.value, MANUAL);
+  assert.equal(health.backups.detail, 'Set manually, cannot be used');
+  assert.deepEqual(health.problems, [
+    {
+      kind: 'warn',
+      text:
+        `The backups folder ${MANUAL} could not be used (none of its JSON files is a readable ` +
+        'Super Productivity backup), so the snapshot (12 minutes old) is not refreshed.',
+      action: { id: 'detect', label: 'Detect' },
+    },
+  ]);
+
+  const built = await engine.rebuildSnapshot();
+  assert.equal(built.reason, 'no-readable-backup');
+  assert.equal(snapshotText(), snapshot());
+});
+
+test('no readable backup and no snapshot means "Nothing is being written", and Rebuild is not offered', async () => {
+  const { env } = desktop({
+    dirs: { [MANUAL]: UNREADABLE },
+    settings: { ...createDefaultSettings(), backupsDir: MANUAL },
+    snapshotText: null,
+  });
+
+  const health = await createEngine(env).setupHealth();
+
+  assert.equal(health.headline, 'Nothing is being written');
+  assert.deepEqual(
+    health.problems.map((problem) => problem.action && problem.action.id),
+    ['detect', null],
+  );
+});
+
+test('known locations holding only unreadable files are told apart from finding nothing', async () => {
+  const { env } = desktop({ dirs: { [DETECTED]: UNREADABLE } });
+
+  const health = await createEngine(env).setupHealth();
+
+  assert.equal(health.backups.value, 'Not found');
+  assert.equal(health.backups.detail, 'No readable backup in the usual places');
+  assert.deepEqual(health.problems, [
+    {
+      kind: 'warn',
+      text:
+        'No Super Productivity backups were found (the known locations hold only unreadable ' +
+        'files), so the snapshot (12 minutes old) is not refreshed.',
+      action: { id: 'detect', label: 'Detect' },
+    },
+  ]);
+});
+
+test('a damaged backup beside a readable one is not a problem', async () => {
+  const { env } = desktop({
+    dirs: { [DETECTED]: { '2026-12-20_094800.json': BACKUP, '2026-12-20_095300.json': '{"task":' } },
+  });
+
+  const health = await createEngine(env).setupHealth();
+
+  assert.equal(health.headline, 'Everything is set up');
+  assert.deepEqual(health.problems, []);
 });
 
 test('no backups and no snapshot means "Nothing is being written", fixed by Detect alone', async () => {

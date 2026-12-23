@@ -57,6 +57,7 @@ const DISCOVERY_REASON_TEXT = {
   'no-candidates': 'no Super Productivity backup location applies to this system',
   'no-backups-found': 'in the known locations',
   'no-backups-found-partial': 'some known folders could not be read',
+  'no-readable-backup': 'the known locations hold only unreadable files',
   'discovery-failed': 'backup detection could not run',
 };
 
@@ -67,6 +68,7 @@ const CANDIDATE_REASON_TEXT = {
   'not-found': 'the directory does not exist',
   unreadable: 'the directory could not be read',
   'no-backups': 'the directory holds no JSON backup files',
+  'no-readable-backup': 'none of its JSON files is a readable Super Productivity backup',
 };
 
 const CANDIDATE_REASON_FALLBACK = 'the directory could not be used';
@@ -75,6 +77,7 @@ const CANDIDATE_REASON_FALLBACK = 'the directory could not be used';
 const BACKUPS_STATUS_REASON_TEXT = {
   unreadable: 'the configured backups directory could not be read',
   'no-backups': 'the configured backups directory holds no JSON backup files',
+  'no-readable-backup': 'none of its JSON files is a readable Super Productivity backup',
   'not-found': 'the configured backups directory does not exist',
 };
 

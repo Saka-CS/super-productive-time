@@ -13,6 +13,13 @@ Date: 2026-12-14
 > lives at the vault path `super-productive-time/snapshot.json`. It is a separate `snapshot.json`
 > in the plugin's own folder (`manifest.dir`), never inside `data.json`.
 
+> **Amended 2026-12-23 (what "readable" means):** any `.json` file is still a candidate, but it is a
+> readable backup only if it parses to an object with Super Productivity's task store
+> (`task.entities`). Before, any JSON object passed, so a stray file could replace a good snapshot
+> with an empty one. A backups directory is usable only if it holds a readable backup; setup health,
+> detection and rebuilding share that one check, and detection ranks directories by their newest
+> readable backup. A corrupt newest file with an older readable one beside it is not a problem.
+
 ## Context
 
 Tracked hours live in Super Productivity's automatic backups, outside the

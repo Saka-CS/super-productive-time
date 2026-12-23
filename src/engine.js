@@ -180,13 +180,14 @@
  * `discoverBackups()`    scans Super Productivity's known backup locations
  *                        (Flatpak, XDG config, snap, Windows roaming/MSIX,
  *                        macOS Application Support), validating a candidate by
- *                        the automatic backup files it holds and picking the
- *                        one whose newest backup is newest. Ignores a manual
- *                        setting: this is the Detect action. Resolves to
+ *                        it holding a readable backup and picking the one
+ *                        whose newest readable backup is newest. Ignores a
+ *                        manual setting: this is the Detect action. Resolves to
  *                        {ok, directory, candidates, source, reason, reasonText}
  *                        where each candidate is
  *                        {path, source, valid, count, newest, mtimeMs, reason,
- *                         reasonText}. Never throws.
+ *                         reasonText}, `newest` and `mtimeMs` being those of
+ *                        its newest readable backup. Never throws.
  * `backupsStatus()`      the effective backups source: a manually configured
  *                        directory (`source: 'setting'`) wins over detection,
  *                        and an empty setting means auto-detect. Same shape as

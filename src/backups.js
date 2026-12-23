@@ -65,52 +65,47 @@ function backupFiles(names) {
   return (Array.isArray(names) ? names : []).filter(isBackupFile);
 }
 
-/** Filename order, newest first. Only a fallback when no file times exist. */
-function newestFirst(names) {
-  return backupFiles(names).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+/** Filename order, newest first. */
+function byNameNewestFirst(a, b) {
+  return a < b ? 1 : a > b ? -1 : 0;
+}
+
+/** A file's time from the capability, or null when it reports none. */
+async function fileTime(capability, name) {
+  if (typeof capability.stat !== 'function') return null;
+  try {
+    const stats = await capability.stat(name);
+    return stats && Number.isFinite(stats.mtimeMs) && stats.mtimeMs > 0 ? stats.mtimeMs : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Backup names newest first, by file time when the capability reports it and
- * by filename otherwise. A file that cannot be stat'ed sorts after one that
- * can, so a readable timestamp always wins.
+ * Backup files newest first, as `{name, mtimeMs}`: by file time when the
+ * capability reports it and by filename otherwise. A file that cannot be
+ * stat'ed sorts after one that can, so a readable timestamp always wins.
  */
-async function newestBackupNames(capability, names) {
-  const files = backupFiles(names);
-  if (files.length < 2 || typeof capability.stat !== 'function') return newestFirst(files);
-
-  const times = await Promise.all(
-    files.map(async (name) => {
-      try {
-        const stats = await capability.stat(name);
-        return stats && Number.isFinite(stats.mtimeMs) && stats.mtimeMs > 0
-          ? stats.mtimeMs
-          : null;
-      } catch {
-        return null;
-      }
-    }),
+async function newestBackupFiles(capability, names) {
+  const files = await Promise.all(
+    backupFiles(names).map(async (name) => ({ name, mtimeMs: await fileTime(capability, name) })),
   );
-  if (!times.some((time) => time !== null)) return newestFirst(files);
-
-  return files
-    .map((name, index) => ({ name, time: times[index] }))
-    .sort((a, b) => {
-      if (a.time !== b.time) {
-        if (a.time === null) return 1;
-        if (b.time === null) return -1;
-        return b.time - a.time;
-      }
-      return a.name < b.name ? 1 : a.name > b.name ? -1 : 0;
-    })
-    .map((entry) => entry.name);
+  return files.sort(
+    (a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0) || byNameNewestFirst(a.name, b.name),
+  );
 }
 
+/**
+ * Parses a readable backup, or throws. Super Productivity always writes its
+ * task store, even with no tasks yet, so JSON without one is some other file:
+ * building from it would replace a good snapshot with an empty one (ADR-0002).
+ */
 function parseBackup(raw) {
   const text = String(raw).replace(/^\uFEFF/, '');
   const parsed = JSON.parse(text);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('backup root is not an object');
+  if (!isPlainObject(parsed)) throw new Error('backup root is not an object');
+  if (!isPlainObject(parsed.task) || !isPlainObject(parsed.task.entities)) {
+    throw new Error('backup has no task store');
   }
   return parsed;
 }
@@ -119,14 +114,14 @@ function parseBackup(raw) {
  * Reads backups newest-first until one parses. A corrupt newest file must not
  * make history disappear when an older backup is intact.
  *
- * @returns {Promise<{name: string, backup: object}|null>}
+ * @returns {Promise<{name: string, mtimeMs: number|null, backup: object}|null>}
  */
 async function readNewestReadable(capability) {
-  const names = await newestBackupNames(capability, await capability.list());
-  for (const name of names) {
+  const files = await newestBackupFiles(capability, await capability.list());
+  for (const { name, mtimeMs } of files) {
     try {
       const backup = parseBackup(await capability.read(name));
-      return { name, backup };
+      return { name, mtimeMs, backup };
     } catch {
       // Try the next newest file.
     }
@@ -285,7 +280,6 @@ module.exports = {
   positiveCount,
   isBackupFile,
   backupFiles,
-  newestFirst,
   readNewestReadable,
   collectTasks,
   aggregate,

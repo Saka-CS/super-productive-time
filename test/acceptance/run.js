@@ -1759,6 +1759,22 @@ async function scenarioJ(runRoot) {
     );
   });
 
+  await check('a manual backups directory without a readable backup says why', async () => {
+    const directory = path.join(ctx.root, 'damaged-backups');
+    ctx.gfs.mkdirSync(directory, { recursive: true });
+    ctx.gfs.writeFileSync(path.join(directory, 'a.json'), 'not json');
+    ctx.gfs.writeFileSync(path.join(directory, 'b.json'), '[]');
+    ctx.gfs.writeFileSync(path.join(directory, 'c.json'), '{"task":');
+    ctx.plugin.settings.backupsDir = directory;
+    const text = await panelText(tab);
+    assert.ok(text.includes(`${directory} · Set manually, cannot be used`), text.join('\n'));
+    assert.equal(
+      healthProblems(tab)[0],
+      `The backups folder ${directory} could not be used (none of its JSON files is a readable ` +
+        'Super Productivity backup), so no snapshot can be built.',
+    );
+  });
+
   await check('Detect fills the Backups field and clears the problem', async () => {
     await panelText(tab);
     ctx.clearNotices();

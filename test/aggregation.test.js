@@ -140,3 +140,25 @@ test('without a filesystem capability no snapshot is built (mobile)', async () =
   assert.equal(result.reason, 'no-filesystem');
   assert.deepEqual(writes, []);
 });
+
+test('JSON without Super Productivity\'s tasks is not a readable backup and never replaces a snapshot', async () => {
+  const previous = JSON.stringify({
+    generatedAt: '2026-12-13T10:00:00+03:00',
+    sourceBackup: '2026-12-13_100000.json',
+    days: { '2026-12-13': { Inbox: 3600000 } },
+  });
+  for (const text of ['{}', '[]', '{"name":"some-package"}', '{"task":{}}', '{"task":{"entities":[]}}']) {
+    const { env, snapshotText, snapshotWrites } = createEnv({
+      now: '2026-12-14T10:00:00+03:00',
+      snapshot: previous,
+      backups: { 'other.json': text },
+    });
+
+    const result = await createEngine(env).rebuildSnapshot();
+
+    assert.equal(result.ok, false, text);
+    assert.equal(result.reason, 'no-readable-backup', text);
+    assert.equal(snapshotText(), previous, text);
+    assert.deepEqual(snapshotWrites, [], text);
+  }
+});

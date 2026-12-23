@@ -263,7 +263,7 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   **Detect** fills the Backups field, **Turn one on** opens Notes on the Daily switch. A saved
   setting refreshes setup health; setting a folder in the tab updates it and the next refresh writes
   the block, with no reload. Missing and unreadable snapshots, invalid and unreadable backups
-  directories and no backups found each get their own line; an unavailable setup health uses the
+  directories, a directory without a readable backup and no backups found each get their own line; an unavailable setup health uses the
   standard retry sentence; setup health never exposes a raw reason code. On mobile the backups line
   says the snapshot arrives through plugin-folder sync and neither Rebuild nor Detect is shown.
   The headline, kinds, problems and action ids are unit-tested through `createEngine`
