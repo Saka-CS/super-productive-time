@@ -95,12 +95,13 @@ All devices must use the same config folder name. If you uninstall the plugin, t
 
 ```
 npm install
-npm run build       # builds super-productive-time/main.js from src/
-npm test
+npm run build       # type checks, then builds super-productive-time/main.js from src/
+npm run dev         # rebuilds on every change, for trying things out
+npm test            # type checks, then runs the tests
 npm run acceptance  # tests the plugin in a throwaway vault
 ```
 
-Run the build after every change in `src/`. The design decisions are in [docs/adr](docs/adr).
+The tests load the TypeScript source directly, which needs Node 22.18 or later. Run `npm run build` after every change in `src/`, and before committing: `npm run dev` leaves a bundle with a source map in it. The design decisions are in [docs/adr](docs/adr).
 
 ## License
 

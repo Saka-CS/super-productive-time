@@ -4,11 +4,16 @@
   "private": true,
   "description": "Test harness for the Super Productive Time Obsidian plugin",
   "scripts": {
-    "build": "node scripts/build-plugin.js",
-    "test": "node --test test/",
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "tsc -noEmit -skipLibCheck && node --test test/",
     "acceptance": "node test/acceptance/run.js"
   },
   "devDependencies": {
-    "moment": "^2.30.1"
+    "@types/node": "^22.15.17",
+    "esbuild": "0.25.5",
+    "moment": "^2.30.1",
+    "obsidian": "1.11.0",
+    "typescript": "^5.8.3"
   }
 }
