@@ -1,36 +1,140 @@
-'use strict';
-
 // Rendering: an hours snapshot in, the hours block out, markers included.
 //
 // Nothing here knows about the note the block goes into. Finding and placing
-// the block in a note belongs to hours-block.js, which imports the marker
+// the block in a note belongs to hours-block.ts, which imports the marker
 // strings from here.
 
-const { dayTotalMs } = require('./snapshot.ts');
-const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = require('./backups.ts');
-const { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } = require('./sections.ts');
-const { hasWeekendShare } = require('./weekdays.ts');
+import type moment from 'moment';
+import { dayTotalMs } from './snapshot.ts';
+import type { StoredSnapshot } from './snapshot.ts';
+import { formatDayKey, formatMonthKey, isPlainObject, positiveCount } from './backups.ts';
+import type { ActivityCounts } from './backups.ts';
+import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
+import type { RecognizedNote } from './periods.ts';
+import { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } from './sections.ts';
+import type { SectionKey } from './sections.ts';
+import type { Period, PluginSettings } from './settings.ts';
+import { hasWeekendShare } from './weekdays.ts';
 
-const MARKERS = {
+export { APPLICABLE_SECTIONS, SECTION_ADD_ONS };
+
+/** The part of a recognised note that rendering reads. */
+export type RenderedPeriod = Pick<RecognizedNote, 'period' | 'days'>;
+
+/** What one operation supplies to every block it renders. */
+export interface RenderContext {
+  /**
+   * the operation's calendar configuration (calendar.ts); the weekend and the
+   * private moment (weeks, months, change windows) come from it
+   */
+  calendar: CalendarConfiguration;
+  /** the operation's clock reading, in the private locale */
+  now: moment.Moment;
+  /** the note's line ending (LF when absent) */
+  eol?: string;
+}
+
+/** Where a shown section sits in the rendered block. */
+export interface SectionPart {
+  kind: 'stat' | 'table' | 'column';
+  index: number;
+  /** the column of the index-th table; only for `column` */
+  column?: number;
+}
+
+/** Each shown section's place in the block. */
+export type SectionParts = Partial<Record<SectionKey, SectionPart>>;
+
+/** A block without its markers, and what it shows. */
+export interface RenderedBody {
+  body: string;
+  /** the sections it actually shows, in block order */
+  sections: SectionKey[];
+  parts: SectionParts;
+}
+
+/** A project's tracked hours in the period. */
+interface ProjectTotal {
+  title: string;
+  ms: number;
+}
+
+/** Totals for one period. */
+interface PeriodTotals {
+  totalMs: number;
+  trackedDays: number;
+  /** most hours first */
+  projects: ProjectTotal[];
+  /** tracked milliseconds per day key; only days with some */
+  trackedByDay: Map<string, number>;
+}
+
+/** The days compared: this period's and the previous period's, in order. */
+interface MatchingWindows {
+  /** whether the period is over, so both windows are full periods */
+  complete: boolean;
+  windowLength: number;
+  current: readonly string[];
+  previous: readonly string[];
+  /** the previous period's first day key */
+  previousStart: string;
+}
+
+/** What a partial period's suffix is made from. */
+interface PartialPeriod {
+  now: moment.Moment;
+  windowLength: number;
+  periodLength: number;
+}
+
+/** The change item's numbers and wording. */
+interface PeriodChange {
+  label: string;
+  /** hours per day */
+  delta: number;
+  percent: number;
+  /** empty for a completed period */
+  suffix: string;
+}
+
+/** Looks up a project's share change. */
+interface ShareChange {
+  /** percentage points, or null for a project absent from the previous window */
+  changeOf(title: string): number | null;
+}
+
+/** One row of an hours table. */
+interface HoursRow {
+  label: string;
+  ms: number;
+}
+
+/** A column an hours table gains after Share. */
+interface ExtraColumn {
+  heading: string;
+  cell(row: HoursRow): string;
+}
+
+export const MARKERS = {
   start: '<!-- sp-hours:start -->',
   end: '<!-- sp-hours:end -->',
 };
 
-const MS_PER_HOUR = 60 * 60 * 1000;
+export const MS_PER_HOUR = 60 * 60 * 1000;
 // Stats on one grouped line are separated by ASCII space-hyphen-space.
 const STAT_SEPARATOR = ' - ';
 
-function escapeTitle(title) {
+export function escapeTitle(title: string): string {
   return String(title)
     .replace(/\r\n|\r|\n/g, ' ')
     .replace(/\|/g, '\\|');
 }
 
-function formatHours(durationMs, decimals) {
+export function formatHours(durationMs: number, decimals: number): string {
   return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
 }
 
-function decimalsOf(settings) {
+function decimalsOf(settings: PluginSettings): number {
   return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2
     ? settings.decimals
     : 2;
@@ -40,7 +144,7 @@ function decimalsOf(settings) {
  * Focus sessions, tasks done and tasks created summed over the period's days,
  * or null when the snapshot predates activity data: unavailable, not zero.
  */
-function periodActivity(activity, periodDays) {
+function periodActivity(activity: unknown, periodDays: readonly string[]): ActivityCounts | null {
   if (!isPlainObject(activity)) return null;
   let focusSessions = 0;
   let tasksDone = 0;
@@ -56,9 +160,9 @@ function periodActivity(activity, periodDays) {
 }
 
 /** Totals for one period, taken only from snapshot days inside the period. */
-function periodTotals(days, periodDays) {
-  const projectMs = new Map();
-  const trackedByDay = new Map();
+export function periodTotals(days: Record<string, unknown>, periodDays: readonly string[]): PeriodTotals {
+  const projectMs = new Map<string, number>();
+  const trackedByDay = new Map<string, number>();
   let totalMs = 0;
   let trackedDays = 0;
 
@@ -102,11 +206,9 @@ const SHARE_CHANGE_COLUMN = 3;
  * them) sits in the rendered block: `stat` is the index-th bold stat,
  * `table` the index-th table, and `column` one column of the index-th table.
  * An add-on lives inside the part it adds to.
- *
- * @returns {Record<string, {kind: 'stat'|'table'|'column', index: number, column?: number}>}
  */
-function sectionParts(shown) {
-  const parts = {};
+function sectionParts(shown: readonly SectionKey[]): SectionParts {
+  const parts: SectionParts = {};
   let stats = 0;
   let tables = 0;
   for (const section of shown) {
@@ -121,16 +223,20 @@ function sectionParts(shown) {
 }
 
 /** The sections this period's shape can carry, in block order. */
-function applicableSections(period) {
+export function applicableSections(period: Period): SectionKey[] {
   return (APPLICABLE_SECTIONS[period] || []).slice();
 }
 
 // The sections that default off are strict opt-in.
-const STRICT_OPT_IN = Object.entries(sectionDefaults())
+const STRICT_OPT_IN: readonly string[] = Object.entries(sectionDefaults())
   .filter(([, on]) => on === false)
   .map(([name]) => name);
 
-function sectionEnabled(period, sections, name) {
+function sectionEnabled(
+  period: Period,
+  sections: Partial<Record<SectionKey, unknown>>,
+  name: SectionKey,
+): boolean {
   if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
   const value = sections[name];
   // Strict opt-in: a missing or older stored preference never switches these on.
@@ -144,13 +250,13 @@ function sectionEnabled(period, sections, name) {
  * Days of the period from its start through today inclusive: the full length
  * once today is on or after the last day, zero for a future period.
  */
-function elapsedDays(periodDays, now) {
+function elapsedDays(periodDays: readonly string[], now: moment.Moment): number {
   const today = formatDayKey(now);
   return periodDays.filter((day) => day <= today).length;
 }
 
 /** The matching window as `K / days in the period`, for partial months and quarters. */
-function dayCountSuffix({ windowLength, periodLength }) {
+function dayCountSuffix({ windowLength, periodLength }: PartialPeriod): string {
   return `${windowLength} / ${periodLength}`;
 }
 
@@ -158,7 +264,7 @@ function dayCountSuffix({ windowLength, periodLength }) {
  * The moment unit stepped back to find the previous period, for every period
  * that can be compared with the one before it. Daily notes have none.
  */
-const COMPARISON_UNITS = {
+const COMPARISON_UNITS: Partial<Record<Period, 'week' | 'month' | 'quarter' | 'year'>> = {
   weekly: 'week',
   monthly: 'month',
   quarterly: 'quarter',
@@ -170,7 +276,9 @@ const COMPARISON_UNITS = {
  * per period that has one: its label (from the previous period's first day) and
  * its partial-period suffix. Daily and yearly have no change item.
  */
-const CHANGE_PERIODS = {
+const CHANGE_PERIODS: Partial<
+  Record<Period, { label(previousStart: moment.Moment): string; suffix(partial: PartialPeriod): string }>
+> = {
   weekly: {
     label: () => 'vs last week',
     suffix: ({ now }) => `As of ${now.format('dddd')}`,
@@ -186,7 +294,11 @@ const CHANGE_PERIODS = {
 };
 
 /** The calendar days of the period immediately before this one, in order. */
-function previousPeriodDays(period, periodDays, moment) {
+function previousPeriodDays(
+  period: Period,
+  periodDays: readonly string[],
+  moment: PrivateDates['moment'],
+): string[] {
   const unit = COMPARISON_UNITS[period];
   if (!unit || !moment || periodDays.length === 0) return [];
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
@@ -194,7 +306,7 @@ function previousPeriodDays(period, periodDays, moment) {
   const start =
     unit === 'week' ? first.clone().subtract(7, 'days') : first.clone().subtract(1, unit).startOf(unit);
   const end = unit === 'week' ? first.clone().subtract(1, 'day') : start.clone().endOf(unit);
-  const days = [];
+  const days: string[] = [];
   for (const cursor = start.clone(); cursor.isSameOrBefore(end, 'day'); cursor.add(1, 'day')) {
     days.push(formatDayKey(cursor));
   }
@@ -208,7 +320,17 @@ function previousPeriodDays(period, periodDays, moment) {
  * partial one compares its first K elapsed days with the previous period's
  * first K days, K capped at the previous period's length.
  */
-function matchingWindows({ period, periodDays, moment, now }) {
+function matchingWindows({
+  period,
+  periodDays,
+  moment,
+  now,
+}: {
+  period: Period;
+  periodDays: readonly string[];
+  moment: PrivateDates['moment'];
+  now: moment.Moment;
+}): MatchingWindows | null {
   if (!now) return null;
   const previousDays = previousPeriodDays(period, periodDays, moment);
   const elapsed = elapsedDays(periodDays, now);
@@ -222,12 +344,15 @@ function matchingWindows({ period, periodDays, moment, now }) {
     windowLength,
     current: complete ? periodDays : periodDays.slice(0, windowLength),
     previous: complete ? previousDays : previousDays.slice(0, windowLength),
-    previousStart: previousDays[0],
+    previousStart: previousDays[0]!,
   };
 }
 
 /** Tracked hours (in ms) and tracked days inside one matching window. */
-function windowStats(days, windowDays) {
+function windowStats(
+  days: Record<string, unknown>,
+  windowDays: readonly string[],
+): { trackedMs: number; trackedDays: number } {
   let trackedMs = 0;
   let trackedDays = 0;
   for (const day of windowDays) {
@@ -244,7 +369,21 @@ function windowStats(days, windowDays) {
  * Average tracked hours per elapsed day against the previous matching window,
  * or null when there is nothing honest to compare (`windows` null included).
  */
-function periodChange({ period, days, windows, periodDays, moment, now }) {
+function periodChange({
+  period,
+  days,
+  windows,
+  periodDays,
+  moment,
+  now,
+}: {
+  period: Period;
+  days: Record<string, unknown>;
+  windows: MatchingWindows | null;
+  periodDays: readonly string[];
+  moment: PrivateDates['moment'];
+  now: moment.Moment;
+}): PeriodChange | null {
   const descriptor = CHANGE_PERIODS[period];
   if (!descriptor || !windows) return null;
 
@@ -278,7 +417,15 @@ function periodChange({ period, days, windows, periodDays, moment, now }) {
  * absent from the previous window maps to null (`new`). Yearly periods are
  * included, unlike change.
  */
-function periodShareChange({ days, totals, windows }) {
+function periodShareChange({
+  days,
+  totals,
+  windows,
+}: {
+  days: Record<string, unknown>;
+  totals: PeriodTotals;
+  windows: MatchingWindows | null;
+}): ShareChange | null {
   if (!windows) return null;
   const previous = periodTotals(days, windows.previous);
   if (totals.totalMs <= 0 || previous.totalMs <= 0) return null;
@@ -290,27 +437,27 @@ function periodShareChange({ days, totals, windows }) {
       if (!previousMs.has(title)) return null;
       return (
         sharePercent(currentMs.get(title) || 0, totals.totalMs) -
-        sharePercent(previousMs.get(title), previous.totalMs)
+        sharePercent(previousMs.get(title)!, previous.totalMs)
       );
     },
   };
 }
 
 /** A share change cell: `+N pp`, `−N pp` (true minus sign), `±0 pp`, or `new`. */
-function formatShareChange(points) {
+function formatShareChange(points: number | null): string {
   if (points === null) return 'new';
   if (points === 0) return '±0 pp';
   return `${points > 0 ? '+' : '\u2212'}${Math.abs(points)} pp`;
 }
 
 /** Rounds a magnitude half away from zero, so -12.5 and +12.5 both move outward. */
-function roundHalfAwayFromZero(value, decimals) {
+function roundHalfAwayFromZero(value: number, decimals: number): number {
   const scale = 10 ** decimals;
   return (Math.sign(value) * Math.round(Math.abs(value) * scale)) / scale;
 }
 
 /** A signed number with an ASCII minus and never a negative zero. */
-function signed(value, decimals) {
+function signed(value: number, decimals: number): string {
   const rounded = roundHalfAwayFromZero(value, decimals);
   return `${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(decimals)}`;
 }
@@ -320,7 +467,7 @@ function signed(value, decimals) {
  * unrounded delta, but a delta that displays as zero forces `+0%`, so the
  * delta and the percent can never show opposite signs.
  */
-function formatChange(change, decimals) {
+function formatChange(change: PeriodChange, decimals: number): string {
   const deltaShowsZero = roundHalfAwayFromZero(change.delta, decimals) === 0;
   const percent = deltaShowsZero ? 0 : change.percent;
   const parts = [
@@ -332,8 +479,8 @@ function formatChange(change, decimals) {
 }
 
 /** The weekday (0 = Sunday) of a `YYYY-MM-DD` day key, independent of locale and week start. */
-function weekdayOf(dayKey) {
-  const [year, month, day] = dayKey.split('-').map(Number);
+function weekdayOf(dayKey: string): number {
+  const [year, month, day] = dayKey.split('-').map(Number) as [number, number, number];
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
@@ -341,7 +488,7 @@ function weekdayOf(dayKey) {
  * Tracked hours (in ms) on weekend days, or null when the weekend is empty or
  * covers the whole week: a 0% or 100% line would say nothing.
  */
-function weekendMs(trackedByDay, weekendDays) {
+function weekendMs(trackedByDay: ReadonlyMap<string, number>, weekendDays: readonly number[]): number | null {
   if (!hasWeekendShare(weekendDays)) return null;
   let total = 0;
   for (const [day, dayMs] of trackedByDay) {
@@ -350,7 +497,7 @@ function weekendMs(trackedByDay, weekendDays) {
   return total;
 }
 
-function dayRangeMs(trackedByDay, start, end) {
+function dayRangeMs(trackedByDay: ReadonlyMap<string, number>, start: moment.Moment, end: moment.Moment): number {
   let rangeMs = 0;
   const cursor = start.clone();
   while (cursor.isSameOrBefore(end, 'day')) {
@@ -365,12 +512,17 @@ function dayRangeMs(trackedByDay, start, end) {
  * period, clipped to the period and labelled by date range rather than week
  * number. Only rows with hours appear unless zero-value rows are enabled.
  */
-function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
+function weekRows(
+  moment: PrivateDates['moment'],
+  periodDays: readonly string[],
+  trackedByDay: ReadonlyMap<string, number>,
+  showZeroRows: boolean,
+): HoursRow[] {
   if (!moment || periodDays.length === 0) return [];
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
   const last = moment(periodDays[periodDays.length - 1], 'YYYY-MM-DD', true);
   const cursor = first.clone().startOf('week');
-  const rows = [];
+  const rows: HoursRow[] = [];
 
   while (cursor.isSameOrBefore(last, 'day')) {
     const weekEnd = cursor.clone().add(6, 'days');
@@ -387,9 +539,14 @@ function weekRows(moment, periodDays, trackedByDay, showZeroRows) {
 }
 
 /** Short month names of the period, in order, omitting empty months unless zero rows are on. */
-function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
+function monthRows(
+  moment: PrivateDates['moment'],
+  periodDays: readonly string[],
+  trackedByDay: ReadonlyMap<string, number>,
+  showZeroRows: boolean,
+): HoursRow[] {
   if (!moment || periodDays.length === 0) return [];
-  const msByMonth = new Map();
+  const msByMonth = new Map<string, number>();
   for (const [day, dayMs] of trackedByDay) {
     const month = day.slice(0, 7);
     msByMonth.set(month, (msByMonth.get(month) || 0) + dayMs);
@@ -398,7 +555,7 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
   const first = moment(periodDays[0], 'YYYY-MM-DD', true);
   const last = moment(periodDays[periodDays.length - 1], 'YYYY-MM-DD', true);
   const cursor = first.clone().startOf('month');
-  const rows = [];
+  const rows: HoursRow[] = [];
 
   while (cursor.isSameOrBefore(last, 'month')) {
     const monthMs = msByMonth.get(formatMonthKey(cursor)) || 0;
@@ -414,16 +571,21 @@ function monthRows(moment, periodDays, trackedByDay, showZeroRows) {
  * week start and labelled with the display language's short weekday names.
  * Totals, not averages per occurrence. Empty weekdays only with zero rows on.
  */
-function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
+function weekdayRows(
+  moment: PrivateDates['moment'],
+  periodDays: readonly string[],
+  trackedByDay: ReadonlyMap<string, number>,
+  showZeroRows: boolean,
+): HoursRow[] {
   if (!moment || periodDays.length === 0) return [];
-  const msByWeekday = new Map();
+  const msByWeekday = new Map<number, number>();
   for (const [day, dayMs] of trackedByDay) {
     const weekday = weekdayOf(day);
     msByWeekday.set(weekday, (msByWeekday.get(weekday) || 0) + dayMs);
   }
 
   const cursor = moment(periodDays[0], 'YYYY-MM-DD', true).startOf('week');
-  const rows = [];
+  const rows: HoursRow[] = [];
   for (let offset = 0; offset < 7; offset += 1) {
     const weekdayMs = msByWeekday.get(cursor.day()) || 0;
     if (weekdayMs > 0 || showZeroRows) rows.push({ label: cursor.format('ddd'), ms: weekdayMs });
@@ -433,16 +595,25 @@ function weekdayRows(moment, periodDays, trackedByDay, showZeroRows) {
 }
 
 /** A share of the period total, rounded to a whole percent, as in the project table. */
-function sharePercent(ms, totalMs) {
+function sharePercent(ms: number, totalMs: number): number {
   return totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0;
 }
 
 /**
  * A labelled hours table: the label column left-aligned, then Hours, then a
  * Share column when `totalMs` is given and share is shown, then any `extra`
- * columns (`{ heading, cell(row) }`), which only ever follow a shown Share.
+ * columns, which only ever follow a shown Share.
  */
-function hoursTable(labelHeading, rows, settings, { totalMs = null, extra = [], eol = '\n' } = {}) {
+function hoursTable(
+  labelHeading: string,
+  rows: readonly HoursRow[],
+  settings: PluginSettings,
+  {
+    totalMs = null,
+    extra = [],
+    eol = '\n',
+  }: { totalMs?: number | null; extra?: readonly ExtraColumn[]; eol?: string } = {},
+): string {
   const showShare = totalMs !== null && settings.showShare !== false;
   const extraColumns = showShare ? extra : [];
   const headings = [
@@ -464,10 +635,16 @@ function hoursTable(labelHeading, rows, settings, { totalMs = null, extra = [], 
   return lines.join(eol);
 }
 
-function projectTable(projects, totalMs, settings, shareChange, eol = '\n') {
+function projectTable(
+  projects: readonly ProjectTotal[],
+  totalMs: number,
+  settings: PluginSettings,
+  shareChange: ShareChange | null,
+  eol = '\n',
+): string {
   const rows = projects.map((entry) => ({ label: entry.title, ms: entry.ms }));
   // A share change is never shown without the shares it compares.
-  const extra = shareChange
+  const extra: ExtraColumn[] = shareChange
     ? [{ heading: 'Δ share', cell: (row) => formatShareChange(shareChange.changeOf(row.label)) }]
     : [];
   return hoursTable('Project', rows, settings, { totalMs, extra, eol });
@@ -476,8 +653,6 @@ function projectTable(projects, totalMs, settings, shareChange, eol = '\n') {
 /**
  * Renders the block body (between, not including, the markers), and the
  * sections it shows, in block order.
- *
- * @returns {{body: string, sections: string[]}}
  */
 function renderBody({
   period,
@@ -491,19 +666,31 @@ function renderBody({
   moment,
   now,
   eol = '\n',
-}) {
-  const shown = [];
+}: {
+  period: Period;
+  totals: PeriodTotals;
+  activity: ActivityCounts | null;
+  change: PeriodChange | null;
+  shareChange: ShareChange | null;
+  weekendDays: readonly number[];
+  periodDays: readonly string[];
+  settings: PluginSettings;
+  moment: PrivateDates['moment'];
+  now: moment.Moment;
+  eol?: string;
+}): Omit<RenderedBody, 'parts'> {
+  const shown: SectionKey[] = [];
   const periodSettings = ((settings.periods || {})[period] || {});
   const sections = periodSettings.sections || {};
   const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
   const heading = String(settings.heading || '').trim();
   const showZeroRows = settings.showZeroRows === true;
 
-  const chunks = [];
+  const chunks: string[] = [];
   if (heading) chunks.push(`${'#'.repeat(level)} ${heading}`);
 
   const decimals = decimalsOf(settings);
-  const primary = [];
+  const primary: string[] = [];
   if (sectionEnabled(period, sections, 'total')) {
     primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
     shown.push('total');
@@ -523,7 +710,7 @@ function renderBody({
       shown.push('weekendShare');
     }
   }
-  const secondary = [];
+  const secondary: string[] = [];
   if (activity && sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) {
     const sessions = activity.focusSessions;
     secondary.push(`**Focus: ${sessions} session${sessions === 1 ? '' : 's'}**`);
@@ -600,12 +787,14 @@ function renderBody({
  * refresh and backfill all ask this, so a period is never written by one
  * surface and skipped by another. `periodDays` may be a single day.
  *
- * @param {string} period daily|weekly|monthly|quarterly|yearly
- * @param {string[]} periodDays local `YYYY-MM-DD` days of the period
- * @param {object|null} snapshot
- * @param {object} settings
+ * @param periodDays local `YYYY-MM-DD` days of the period
  */
-function hasRenderableActivity(period, periodDays, snapshot, settings) {
+export function hasRenderableActivity(
+  period: Period,
+  periodDays: readonly string[],
+  snapshot: StoredSnapshot | null,
+  settings: PluginSettings,
+): boolean {
   const totals = periodTotals((snapshot && snapshot.days) || {}, periodDays);
   if (totals.totalMs > 0) return true;
   const activity = periodActivity(snapshot && snapshot.activity, periodDays);
@@ -617,16 +806,13 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
   );
 }
 
-/**
- * The canonical marker-delimited block for a recognition + snapshot.
- *
- * `context` is required:
- * - `calendar`: the operation's calendar configuration (calendar.ts). The
- *   weekend and the private moment (weeks, months, change windows) come from it.
- * - `now`: the operation's clock reading, in the private locale.
- * - `eol`: the note's line ending (LF when absent).
- */
-function renderBlock(recognition, snapshot, settings, context) {
+/** The canonical marker-delimited block for a recognition + snapshot. */
+export function renderBlock(
+  recognition: RenderedPeriod,
+  snapshot: StoredSnapshot | null,
+  settings: PluginSettings,
+  context: RenderContext,
+): string {
   const eol = context.eol || '\n';
   const { body } = renderBlockBody(recognition, snapshot, settings, context);
   return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
@@ -638,10 +824,13 @@ function renderBlock(recognition, snapshot, settings, context) {
  * rows, Focus with no sessions. Same `context` as `renderBlock`.
  *
  * `parts` says where each shown section sits in the block (`sectionParts`).
- *
- * @returns {{body: string, sections: string[], parts: object}}
  */
-function renderBlockBody(recognition, snapshot, settings, context) {
+export function renderBlockBody(
+  recognition: RenderedPeriod,
+  snapshot: StoredSnapshot | null,
+  settings: PluginSettings,
+  context: RenderContext,
+): RenderedBody {
   const { calendar, now } = context;
   const eol = context.eol || '\n';
   const { moment, weekendDays } = calendar;
@@ -675,17 +864,3 @@ function renderBlockBody(recognition, snapshot, settings, context) {
   });
   return { body, sections, parts: sectionParts(sections) };
 }
-
-module.exports = {
-  MARKERS,
-  MS_PER_HOUR,
-  escapeTitle,
-  formatHours,
-  APPLICABLE_SECTIONS,
-  SECTION_ADD_ONS,
-  applicableSections,
-  periodTotals,
-  hasRenderableActivity,
-  renderBlock,
-  renderBlockBody,
-};

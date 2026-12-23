@@ -1,27 +1,76 @@
-'use strict';
-
 // The note-level operations: creation and refresh.
 //
 // Everything here is a no-op with an explanation when it cannot act. No
 // function throws; the adapter can call any of these from a vault event.
 
-const { recognizeNote } = require('./periods.ts');
-const { readCalendarConfiguration } = require('./calendar.ts');
-const {
+import { recognizeNote } from './periods.ts';
+import type { UnrecognizedNote } from './periods.ts';
+import { readCalendarConfiguration } from './calendar.ts';
+import type { CalendarConfiguration } from './calendar.ts';
+import {
   TRY_AGAIN,
   logFailure,
   recognitionText,
   noReadableBackupText,
   noSnapshotDesktopText,
   noRenderableActivityText,
-} = require('./diagnosis.ts');
-const { prepareSnapshot, snapshotInfo, formatAge } = require('./snapshot.ts');
-const { renderBlock, hasRenderableActivity } = require('./render.js');
-const hoursBlock = require('./hours-block.js');
+} from './diagnosis.ts';
+import type { EngineEnv } from './env.ts';
+import { prepareSnapshot, snapshotInfo, formatAge } from './snapshot.ts';
+import type { BuildFailureReason, PreparedSnapshot, SnapshotInfo, SnapshotRead } from './snapshot.ts';
+import { renderBlock, hasRenderableActivity } from './render.ts';
+import * as hoursBlock from './hours-block.ts';
+import type { MarkerReason, NoteMarkers, SkippedRegion } from './hours-block.ts';
+import type { Period } from './settings.ts';
 
-const NOTICE_PREFIX = 'Super Productive Time: ';
+/** Which note-level operation runs. */
+export type NoteAction = 'create' | 'refresh';
 
-const SKIPPED_REGION_TEXT = {
+/** Why a note was not written. */
+export type NoteOutcomeReason =
+  | MarkerReason
+  | UnrecognizedNote['reason']
+  | BuildFailureReason
+  | NonNullable<SnapshotRead['reason']>
+  | 'note-not-found'
+  | 'already-has-markers'
+  | 'no-renderable-data'
+  | 'changed-during-write'
+  | 'up-to-date'
+  | 'unexpected-error';
+
+/** What a note-level operation did. */
+export interface NoteOutcome {
+  action: NoteAction;
+  status: 'skipped' | 'no-data' | 'unchanged' | 'written' | 'error';
+  /** null until the note is recognised */
+  period: Period | null;
+  key: string | null;
+  changed: boolean;
+  snapshot: SnapshotInfo | null;
+  /** null when the note was written */
+  reason: NoteOutcomeReason | null;
+  /** what to tell the person, or null to stay silent */
+  notice: string | null;
+}
+
+/** What a bulk operation already built once. */
+export interface SharedWork {
+  /**
+   * The snapshot, built and read once so every note renders from one snapshot
+   * instead of one backup per note.
+   */
+  prepared?: PreparedSnapshot | null;
+  /**
+   * The operation's calendar configuration; a single-note operation builds its
+   * own.
+   */
+  calendar?: CalendarConfiguration | null;
+}
+
+export const NOTICE_PREFIX = 'Super Productive Time: ';
+
+const SKIPPED_REGION_TEXT: Record<SkippedRegion, string> = {
   frontmatter: 'inside YAML frontmatter',
   fence: 'inside a fenced code block',
   quote: 'inside a quote',
@@ -30,7 +79,7 @@ const SKIPPED_REGION_TEXT = {
 };
 
 /** A Notice naming the line and the reason a marker contract was refused. */
-function markerNotice(parsed) {
+function markerNotice(parsed: NoteMarkers): string {
   switch (parsed.reason) {
     case 'ambiguous-markers':
       return `${NOTICE_PREFIX}the hours markers are ambiguous: more than one ${
@@ -50,14 +99,14 @@ function markerNotice(parsed) {
 }
 
 /** Explains the first marker-shaped line that was not a marker, for insertion. */
-function skippedText(parsed) {
+function skippedText(parsed: NoteMarkers): string {
   const first = parsed.skipped[0];
   if (!first) return '';
   const region = SKIPPED_REGION_TEXT[first.region] || first.region;
   return ` Marker-shaped text on line ${first.line} was ignored (${region}).`;
 }
 
-function emptyOutcome(action) {
+function emptyOutcome(action: NoteAction): NoteOutcome {
   return {
     action,
     status: 'skipped',
@@ -70,34 +119,30 @@ function emptyOutcome(action) {
   };
 }
 
-function ageClause(read) {
+function ageClause(read: SnapshotRead): string {
   return read.snapshot
     ? `snapshot ${formatAge(read.ageMs)}`
     : 'no hours snapshot available';
 }
 
-function unchangedNotice(key, read) {
+function unchangedNotice(key: string, read: SnapshotRead): string {
   return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
 }
 
-function changedDuringWriteNotice(key) {
+function changedDuringWriteNotice(key: string): string {
   return `${NOTICE_PREFIX}${key} changed while the hours block was being written. Refresh it again; nothing was written.`;
 }
 
-function notFoundNotice() {
+function notFoundNotice(): string {
   return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
 }
 
-/**
- * @param {'create'|'refresh'} action
- * @param {Object} [shared]  what a bulk operation already built once
- * @param {{read: object, capability: object|null, build: object|null}|null} [shared.prepared]
- *   The snapshot, built and read once so every note renders from one snapshot
- *   instead of one backup per note.
- * @param {object} [shared.calendar]  the operation's calendar configuration;
- *   a single-note operation builds its own.
- */
-async function decorateNote(env, path, action, { prepared = null, calendar = null } = {}) {
+export async function decorateNote(
+  env: EngineEnv,
+  path: string,
+  action: NoteAction,
+  { prepared = null, calendar = null }: SharedWork = {},
+): Promise<NoteOutcome> {
   const outcome = emptyOutcome(action);
 
   try {
@@ -224,8 +269,3 @@ async function decorateNote(env, path, action, { prepared = null, calendar = nul
     return outcome;
   }
 }
-
-module.exports = {
-  NOTICE_PREFIX,
-  decorateNote,
-};

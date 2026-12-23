@@ -189,8 +189,8 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
   // Dynamically list the directory so a new engine file cannot quietly bring
   // in `obsidian`, Node's filesystem modules or `window.require`.
   assert.ok(ENGINE_MODULES.includes('engine.js'));
-  assert.ok(ENGINE_MODULES.includes('render.js'));
-  assert.ok(ENGINE_MODULES.includes('decorate.js'));
+  assert.ok(ENGINE_MODULES.includes('render.ts'));
+  assert.ok(ENGINE_MODULES.includes('decorate.ts'));
   assert.ok(ENGINE_MODULES.includes('snapshot.ts'));
   assert.ok(ENGINE_MODULES.includes('discover.ts'));
 
@@ -211,7 +211,7 @@ test('every engine module loads in Node and none reaches for Obsidian or the fil
 });
 
 test('render, hours-block, decorate and snapshot never reference a filesystem module', () => {
-  for (const name of ['render.js', 'hours-block.js', 'decorate.js', 'snapshot.ts']) {
+  for (const name of ['render.ts', 'hours-block.ts', 'decorate.ts', 'snapshot.ts']) {
     const source = read(name);
     assert.doesNotMatch(source, /['"](?:node:)?(?:fs|path|os|child_process)['"]/, name);
     assert.doesNotMatch(source, /window\.require/, name);

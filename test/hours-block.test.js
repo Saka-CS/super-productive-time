@@ -8,7 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const hoursBlock = require('../src/hours-block.js');
+const hoursBlock = require('../src/hours-block.ts');
 const { createEnv } = require('./helpers.js');
 
 const NOTE = 'Daily/2026-07-03.md';
