@@ -1318,7 +1318,7 @@ async function resolveCapability(env) {
 function failedBuild(reason, path) {
   return { ok: false, reason, snapshot: null, path, ageMs: null };
 }
-async function buildWith(env, capability, { write }) {
+async function buildWith(env, capability, { write: write2 }) {
   const path = env.snapshotFile.path;
   let readable;
   try {
@@ -1335,7 +1335,7 @@ async function buildWith(env, capability, { write }) {
     days: aggregate(readable.backup),
     activity: aggregateActivity(readable.backup, env.moment)
   };
-  if (write === false) {
+  if (write2 === false) {
     return { ok: true, reason: null, snapshot, path, ageMs: 0 };
   }
   try {
@@ -1347,13 +1347,13 @@ async function buildWith(env, capability, { write }) {
   return { ok: true, reason: null, snapshot, path, ageMs: 0 };
 }
 async function prepareSnapshot(env, options = {}) {
-  const write = options.write !== false;
+  const write2 = options.write !== false;
   let capability = null;
   let build;
   try {
     const resolved = await resolveCapability(env);
     capability = resolved.capability;
-    build = capability ? await buildWith(env, capability, { write }) : failedBuild(resolved.reason || "no-filesystem", env.snapshotFile.path);
+    build = capability ? await buildWith(env, capability, { write: write2 }) : failedBuild(resolved.reason || "no-filesystem", env.snapshotFile.path);
   } catch (error) {
     logFailure("building the hours snapshot", error);
     capability = null;
@@ -1365,7 +1365,7 @@ async function prepareSnapshot(env, options = {}) {
   } catch {
     read = { snapshot: null, reason: "snapshot-unreadable", ageMs: null };
   }
-  if (!write && build.ok && build.snapshot) {
+  if (!write2 && build.ok && build.snapshot) {
     read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
   }
   return { capability, build, read };
@@ -1457,109 +1457,473 @@ var init_snapshot = __esm({
   }
 });
 
-// src/render.js
-var require_render = __commonJS({
-  "src/render.js"(exports2, module2) {
+// src/render.ts
+var render_exports = {};
+__export(render_exports, {
+  APPLICABLE_SECTIONS: () => APPLICABLE_SECTIONS,
+  MARKERS: () => MARKERS,
+  MS_PER_HOUR: () => MS_PER_HOUR,
+  SECTION_ADD_ONS: () => SECTION_ADD_ONS,
+  applicableSections: () => applicableSections,
+  escapeTitle: () => escapeTitle,
+  formatHours: () => formatHours,
+  hasRenderableActivity: () => hasRenderableActivity,
+  periodTotals: () => periodTotals,
+  renderBlock: () => renderBlock,
+  renderBlockBody: () => renderBlockBody
+});
+function escapeTitle(title) {
+  return String(title).replace(/\r\n|\r|\n/g, " ").replace(/\|/g, "\\|");
+}
+function formatHours(durationMs, decimals) {
+  return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
+}
+function decimalsOf(settings) {
+  return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2 ? settings.decimals : 2;
+}
+function periodActivity(activity, periodDays) {
+  if (!isPlainObject(activity)) return null;
+  let focusSessions = 0;
+  let tasksDone = 0;
+  let tasksCreated = 0;
+  for (const day of periodDays) {
+    const counts = activity[day];
+    if (!isPlainObject(counts)) continue;
+    focusSessions += positiveCount(counts.focusSessions);
+    tasksDone += positiveCount(counts.tasksDone);
+    tasksCreated += positiveCount(counts.tasksCreated);
+  }
+  return { focusSessions, tasksDone, tasksCreated };
+}
+function periodTotals(days, periodDays) {
+  const projectMs = /* @__PURE__ */ new Map();
+  const trackedByDay = /* @__PURE__ */ new Map();
+  let totalMs = 0;
+  let trackedDays = 0;
+  for (const day of periodDays) {
+    const projects2 = days[day];
+    if (!projects2 || typeof projects2 !== "object") continue;
+    for (const [title, value] of Object.entries(projects2)) {
+      const entryMs = Number(value);
+      if (!Number.isFinite(entryMs) || entryMs <= 0) continue;
+      projectMs.set(title, (projectMs.get(title) || 0) + entryMs);
+    }
+    const dayMs = dayTotalMs(projects2);
+    if (dayMs > 0) {
+      trackedDays += 1;
+      totalMs += dayMs;
+      trackedByDay.set(day, dayMs);
+    }
+  }
+  const projects = [...projectMs.entries()].map(([title, ms]) => ({ title, ms })).filter((entry) => entry.ms > 0).sort((a, b) => b.ms - a.ms || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
+  return { totalMs, trackedDays, projects, trackedByDay };
+}
+function sectionParts(shown) {
+  const parts = {};
+  let stats = 0;
+  let tables = 0;
+  for (const section of shown) {
+    if (STAT_SECTIONS.includes(section)) parts[section] = { kind: "stat", index: stats++ };
+    else if (TABLE_SECTIONS.includes(section)) parts[section] = { kind: "table", index: tables++ };
+  }
+  if (parts.tasksDone && shown.includes("tasksCreated")) parts.tasksCreated = { ...parts.tasksDone };
+  if (parts.projectTable && shown.includes("shareChange")) {
+    parts.shareChange = { kind: "column", index: parts.projectTable.index, column: SHARE_CHANGE_COLUMN };
+  }
+  return parts;
+}
+function applicableSections(period) {
+  return (APPLICABLE_SECTIONS[period] || []).slice();
+}
+function sectionEnabled(period, sections, name) {
+  if (!(APPLICABLE_SECTIONS[period] || []).includes(name)) return false;
+  const value = sections[name];
+  if (STRICT_OPT_IN.includes(name)) {
+    return value === true;
+  }
+  return value !== false;
+}
+function elapsedDays(periodDays, now) {
+  const today = formatDayKey(now);
+  return periodDays.filter((day) => day <= today).length;
+}
+function dayCountSuffix({ windowLength, periodLength }) {
+  return `${windowLength} / ${periodLength}`;
+}
+function previousPeriodDays(period, periodDays, moment2) {
+  const unit = COMPARISON_UNITS[period];
+  if (!unit || !moment2 || periodDays.length === 0) return [];
+  const first = moment2(periodDays[0], "YYYY-MM-DD", true);
+  const start = unit === "week" ? first.clone().subtract(7, "days") : first.clone().subtract(1, unit).startOf(unit);
+  const end = unit === "week" ? first.clone().subtract(1, "day") : start.clone().endOf(unit);
+  const days = [];
+  for (const cursor = start.clone(); cursor.isSameOrBefore(end, "day"); cursor.add(1, "day")) {
+    days.push(formatDayKey(cursor));
+  }
+  return days;
+}
+function matchingWindows({
+  period,
+  periodDays,
+  moment: moment2,
+  now
+}) {
+  if (!now) return null;
+  const previousDays = previousPeriodDays(period, periodDays, moment2);
+  const elapsed = elapsedDays(periodDays, now);
+  if (previousDays.length === 0 || elapsed === 0) return null;
+  const complete = elapsed >= periodDays.length;
+  const windowLength = Math.min(elapsed, previousDays.length);
+  return {
+    complete,
+    windowLength,
+    current: complete ? periodDays : periodDays.slice(0, windowLength),
+    previous: complete ? previousDays : previousDays.slice(0, windowLength),
+    previousStart: previousDays[0]
+  };
+}
+function windowStats(days, windowDays) {
+  let trackedMs = 0;
+  let trackedDays = 0;
+  for (const day of windowDays) {
+    const dayMs = dayTotalMs(days[day]);
+    if (dayMs > 0) {
+      trackedMs += dayMs;
+      trackedDays += 1;
+    }
+  }
+  return { trackedMs, trackedDays };
+}
+function periodChange({
+  period,
+  days,
+  windows,
+  periodDays,
+  moment: moment2,
+  now
+}) {
+  const descriptor = CHANGE_PERIODS[period];
+  if (!descriptor || !windows) return null;
+  const current = windowStats(days, windows.current);
+  const previous = windowStats(days, windows.previous);
+  if (current.trackedDays === 0 || previous.trackedDays === 0) return null;
+  const currentAverage = current.trackedMs / MS_PER_HOUR / windows.current.length;
+  const previousAverage = previous.trackedMs / MS_PER_HOUR / windows.previous.length;
+  if (!Number.isFinite(previousAverage) || previousAverage <= 0) return null;
+  const label = descriptor.label(moment2(windows.previousStart, "YYYY-MM-DD", true));
+  const suffix = windows.complete ? "" : descriptor.suffix({ now, windowLength: windows.windowLength, periodLength: periodDays.length });
+  const delta = currentAverage - previousAverage;
+  return { label, delta, percent: delta / previousAverage * 100, suffix };
+}
+function periodShareChange({
+  days,
+  totals,
+  windows
+}) {
+  if (!windows) return null;
+  const previous = periodTotals(days, windows.previous);
+  if (totals.totalMs <= 0 || previous.totalMs <= 0) return null;
+  const previousMs = new Map(previous.projects.map((entry) => [entry.title, entry.ms]));
+  const currentMs = new Map(totals.projects.map((entry) => [entry.title, entry.ms]));
+  return {
+    changeOf(title) {
+      if (!previousMs.has(title)) return null;
+      return sharePercent(currentMs.get(title) || 0, totals.totalMs) - sharePercent(previousMs.get(title), previous.totalMs);
+    }
+  };
+}
+function formatShareChange(points) {
+  if (points === null) return "new";
+  if (points === 0) return "\xB10 pp";
+  return `${points > 0 ? "+" : "\u2212"}${Math.abs(points)} pp`;
+}
+function roundHalfAwayFromZero(value, decimals) {
+  const scale = 10 ** decimals;
+  return Math.sign(value) * Math.round(Math.abs(value) * scale) / scale;
+}
+function signed(value, decimals) {
+  const rounded = roundHalfAwayFromZero(value, decimals);
+  return `${rounded < 0 ? "-" : "+"}${Math.abs(rounded).toFixed(decimals)}`;
+}
+function formatChange(change, decimals) {
+  const deltaShowsZero = roundHalfAwayFromZero(change.delta, decimals) === 0;
+  const percent = deltaShowsZero ? 0 : change.percent;
+  const parts = [
+    `${change.label}: ${signed(change.delta, decimals)} h/day`,
+    `(${signed(percent, 0)}%)`
+  ];
+  if (change.suffix) parts.push(`(${change.suffix})`);
+  return `**${parts.join(" ")}**`;
+}
+function weekdayOf(dayKey2) {
+  const [year, month, day] = dayKey2.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+function weekendMs(trackedByDay, weekendDays) {
+  if (!hasWeekendShare(weekendDays)) return null;
+  let total = 0;
+  for (const [day, dayMs] of trackedByDay) {
+    if (weekendDays.includes(weekdayOf(day))) total += dayMs;
+  }
+  return total;
+}
+function dayRangeMs(trackedByDay, start, end) {
+  let rangeMs = 0;
+  const cursor = start.clone();
+  while (cursor.isSameOrBefore(end, "day")) {
+    rangeMs += trackedByDay.get(formatDayKey(cursor)) || 0;
+    cursor.add(1, "day");
+  }
+  return rangeMs;
+}
+function weekRows(moment2, periodDays, trackedByDay, showZeroRows) {
+  if (!moment2 || periodDays.length === 0) return [];
+  const first = moment2(periodDays[0], "YYYY-MM-DD", true);
+  const last = moment2(periodDays[periodDays.length - 1], "YYYY-MM-DD", true);
+  const cursor = first.clone().startOf("week");
+  const rows = [];
+  while (cursor.isSameOrBefore(last, "day")) {
+    const weekEnd = cursor.clone().add(6, "days");
+    const start = cursor.isBefore(first, "day") ? first.clone() : cursor.clone();
+    const end = weekEnd.isAfter(last, "day") ? last.clone() : weekEnd.clone();
+    const weekMs = dayRangeMs(trackedByDay, start, end);
+    if (weekMs > 0 || showZeroRows) {
+      rows.push({ label: `${start.format("MMM")} ${start.date()}\u2013${end.date()}`, ms: weekMs });
+    }
+    cursor.add(1, "week");
+  }
+  return rows;
+}
+function monthRows(moment2, periodDays, trackedByDay, showZeroRows) {
+  if (!moment2 || periodDays.length === 0) return [];
+  const msByMonth = /* @__PURE__ */ new Map();
+  for (const [day, dayMs] of trackedByDay) {
+    const month = day.slice(0, 7);
+    msByMonth.set(month, (msByMonth.get(month) || 0) + dayMs);
+  }
+  const first = moment2(periodDays[0], "YYYY-MM-DD", true);
+  const last = moment2(periodDays[periodDays.length - 1], "YYYY-MM-DD", true);
+  const cursor = first.clone().startOf("month");
+  const rows = [];
+  while (cursor.isSameOrBefore(last, "month")) {
+    const monthMs = msByMonth.get(formatMonthKey(cursor)) || 0;
+    if (monthMs > 0 || showZeroRows) rows.push({ label: cursor.format("MMM"), ms: monthMs });
+    cursor.add(1, "month");
+  }
+  return rows;
+}
+function weekdayRows(moment2, periodDays, trackedByDay, showZeroRows) {
+  if (!moment2 || periodDays.length === 0) return [];
+  const msByWeekday = /* @__PURE__ */ new Map();
+  for (const [day, dayMs] of trackedByDay) {
+    const weekday = weekdayOf(day);
+    msByWeekday.set(weekday, (msByWeekday.get(weekday) || 0) + dayMs);
+  }
+  const cursor = moment2(periodDays[0], "YYYY-MM-DD", true).startOf("week");
+  const rows = [];
+  for (let offset = 0; offset < 7; offset += 1) {
+    const weekdayMs = msByWeekday.get(cursor.day()) || 0;
+    if (weekdayMs > 0 || showZeroRows) rows.push({ label: cursor.format("ddd"), ms: weekdayMs });
+    cursor.add(1, "day");
+  }
+  return rows;
+}
+function sharePercent(ms, totalMs) {
+  return totalMs > 0 ? Math.round(ms / totalMs * 100) : 0;
+}
+function hoursTable(labelHeading, rows, settings, {
+  totalMs = null,
+  extra = [],
+  eol = "\n"
+} = {}) {
+  const showShare = totalMs !== null && settings.showShare !== false;
+  const extraColumns = showShare ? extra : [];
+  const headings = [
+    labelHeading,
+    "Hours",
+    ...showShare ? ["Share"] : [],
+    ...extraColumns.map((column) => column.heading)
+  ];
+  const lines = [
+    `| ${headings.join(" | ")} |`,
+    `| ${headings.map((_, index) => index === 0 ? ":---" : "---:").join(" | ")} |`,
+    ...rows.map((row) => {
+      const cells = [escapeTitle(row.label), formatHours(row.ms, decimalsOf(settings))];
+      if (showShare) cells.push(`${sharePercent(row.ms, totalMs)}%`);
+      for (const column of extraColumns) cells.push(column.cell(row));
+      return `| ${cells.join(" | ")} |`;
+    })
+  ];
+  return lines.join(eol);
+}
+function projectTable(projects, totalMs, settings, shareChange, eol = "\n") {
+  const rows = projects.map((entry) => ({ label: entry.title, ms: entry.ms }));
+  const extra = shareChange ? [{ heading: "\u0394 share", cell: (row) => formatShareChange(shareChange.changeOf(row.label)) }] : [];
+  return hoursTable("Project", rows, settings, { totalMs, extra, eol });
+}
+function renderBody({
+  period,
+  totals,
+  activity,
+  change,
+  shareChange,
+  weekendDays,
+  periodDays,
+  settings,
+  moment: moment2,
+  now,
+  eol = "\n"
+}) {
+  const shown = [];
+  const periodSettings = (settings.periods || {})[period] || {};
+  const sections = periodSettings.sections || {};
+  const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
+  const heading = String(settings.heading || "").trim();
+  const showZeroRows = settings.showZeroRows === true;
+  const chunks = [];
+  if (heading) chunks.push(`${"#".repeat(level)} ${heading}`);
+  const decimals = decimalsOf(settings);
+  const primary = [];
+  if (sectionEnabled(period, sections, "total")) {
+    primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
+    shown.push("total");
+  }
+  if (sectionEnabled(period, sections, "trackedDays")) {
+    primary.push(`**Tracked days: ${totals.trackedDays} / ${elapsedDays(periodDays, now)}**`);
+    shown.push("trackedDays");
+  }
+  if (sectionEnabled(period, sections, "average") && totals.trackedDays > 0) {
+    primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
+    shown.push("average");
+  }
+  if (sectionEnabled(period, sections, "weekendShare") && totals.totalMs > 0) {
+    const ms = weekendMs(totals.trackedByDay, weekendDays);
+    if (ms !== null) {
+      primary.push(`**Weekend: ${formatHours(ms, decimals)} (${sharePercent(ms, totals.totalMs)}%)**`);
+      shown.push("weekendShare");
+    }
+  }
+  const secondary = [];
+  if (activity && sectionEnabled(period, sections, "focusSessions") && activity.focusSessions > 0) {
+    const sessions = activity.focusSessions;
+    secondary.push(`**Focus: ${sessions} session${sessions === 1 ? "" : "s"}**`);
+    shown.push("focusSessions");
+  }
+  if (activity && sectionEnabled(period, sections, "tasksDone") && activity.tasksDone > 0) {
+    const created = sectionEnabled(period, sections, "tasksCreated") && activity.tasksCreated > 0 ? ` (${activity.tasksCreated} created)` : "";
+    secondary.push(`**Tasks done: ${activity.tasksDone}${created}**`);
+    shown.push("tasksDone");
+    if (created) shown.push("tasksCreated");
+  }
+  if (change && sectionEnabled(period, sections, "change")) {
+    secondary.push(formatChange(change, decimals));
+    shown.push("change");
+  }
+  const statLines = period === "daily" ? [[...primary, ...secondary]] : [primary, secondary];
+  const stats = statLines.filter((line) => line.length > 0).map((line) => line.join(STAT_SEPARATOR));
+  if (stats.length > 0) chunks.push(stats.join(eol));
+  if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
+  if (sectionEnabled(period, sections, "projectTable") && totals.projects.length > 0) {
+    const projectShareChange = sectionEnabled(period, sections, "shareChange") && settings.showShare !== false ? shareChange : null;
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
+    shown.push("projectTable");
+    if (projectShareChange) shown.push("shareChange");
+  }
+  if (sectionEnabled(period, sections, "weekTable")) {
+    const rows = weekRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) {
+      chunks.push(hoursTable("Week", rows, settings, { eol }));
+      shown.push("weekTable");
+    }
+  }
+  if (sectionEnabled(period, sections, "monthTable")) {
+    const rows = monthRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) {
+      chunks.push(hoursTable("Month", rows, settings, { eol }));
+      shown.push("monthTable");
+    }
+  }
+  if (sectionEnabled(period, sections, "weekdayTable")) {
+    const rows = weekdayRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
+    if (rows.length > 0) {
+      chunks.push(hoursTable("Weekday", rows, settings, { totalMs: totals.totalMs, eol }));
+      shown.push("weekdayTable");
+    }
+  }
+  return { body: chunks.join(`${eol}${eol}`), sections: shown };
+}
+function hasRenderableActivity(period, periodDays, snapshot, settings) {
+  const totals = periodTotals(snapshot && snapshot.days || {}, periodDays);
+  if (totals.totalMs > 0) return true;
+  const activity = periodActivity(snapshot && snapshot.activity, periodDays);
+  if (!activity) return false;
+  const sections = (((settings || {}).periods || {})[period] || {}).sections || {};
+  return sectionEnabled(period, sections, "focusSessions") && activity.focusSessions > 0 || sectionEnabled(period, sections, "tasksDone") && activity.tasksDone > 0;
+}
+function renderBlock(recognition, snapshot, settings, context) {
+  const eol = context.eol || "\n";
+  const { body } = renderBlockBody(recognition, snapshot, settings, context);
+  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
+}
+function renderBlockBody(recognition, snapshot, settings, context) {
+  const { calendar, now } = context;
+  const eol = context.eol || "\n";
+  const { moment: moment2, weekendDays } = calendar;
+  const days = snapshot && snapshot.days || {};
+  const totals = periodTotals(days, recognition.days);
+  const windows = matchingWindows({
+    period: recognition.period,
+    periodDays: recognition.days,
+    moment: moment2,
+    now
+  });
+  const { body, sections } = renderBody({
+    period: recognition.period,
+    totals,
+    activity: periodActivity(snapshot && snapshot.activity, recognition.days),
+    change: periodChange({
+      period: recognition.period,
+      days,
+      windows,
+      periodDays: recognition.days,
+      moment: moment2,
+      now
+    }),
+    shareChange: periodShareChange({ days, totals, windows }),
+    weekendDays,
+    periodDays: recognition.days,
+    settings,
+    moment: moment2,
+    now,
+    eol
+  });
+  return { body, sections, parts: sectionParts(sections) };
+}
+var MARKERS, MS_PER_HOUR, STAT_SEPARATOR, STAT_SECTIONS, TABLE_SECTIONS, SHARE_CHANGE_COLUMN, STRICT_OPT_IN, COMPARISON_UNITS, CHANGE_PERIODS;
+var init_render = __esm({
+  "src/render.ts"() {
     "use strict";
-    var { dayTotalMs: dayTotalMs2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var { formatDayKey: formatDayKey2, formatMonthKey: formatMonthKey2, isPlainObject: isPlainObject2, positiveCount: positiveCount2 } = (init_backups(), __toCommonJS(backups_exports));
-    var { APPLICABLE_SECTIONS: APPLICABLE_SECTIONS2, SECTION_ADD_ONS: SECTION_ADD_ONS2, sectionDefaults: sectionDefaults2, sectionsOfKind: sectionsOfKind2 } = (init_sections(), __toCommonJS(sections_exports));
-    var { hasWeekendShare: hasWeekendShare2 } = (init_weekdays(), __toCommonJS(weekdays_exports));
-    var MARKERS = {
+    init_snapshot();
+    init_backups();
+    init_sections();
+    init_weekdays();
+    MARKERS = {
       start: "<!-- sp-hours:start -->",
       end: "<!-- sp-hours:end -->"
     };
-    var MS_PER_HOUR = 60 * 60 * 1e3;
-    var STAT_SEPARATOR = " - ";
-    function escapeTitle(title) {
-      return String(title).replace(/\r\n|\r|\n/g, " ").replace(/\|/g, "\\|");
-    }
-    function formatHours(durationMs, decimals) {
-      return `${(durationMs / MS_PER_HOUR).toFixed(decimals)} h`;
-    }
-    function decimalsOf(settings) {
-      return Number.isInteger(settings.decimals) && settings.decimals >= 0 && settings.decimals <= 2 ? settings.decimals : 2;
-    }
-    function periodActivity(activity, periodDays) {
-      if (!isPlainObject2(activity)) return null;
-      let focusSessions = 0;
-      let tasksDone = 0;
-      let tasksCreated = 0;
-      for (const day of periodDays) {
-        const counts = activity[day];
-        if (!isPlainObject2(counts)) continue;
-        focusSessions += positiveCount2(counts.focusSessions);
-        tasksDone += positiveCount2(counts.tasksDone);
-        tasksCreated += positiveCount2(counts.tasksCreated);
-      }
-      return { focusSessions, tasksDone, tasksCreated };
-    }
-    function periodTotals(days, periodDays) {
-      const projectMs = /* @__PURE__ */ new Map();
-      const trackedByDay = /* @__PURE__ */ new Map();
-      let totalMs = 0;
-      let trackedDays = 0;
-      for (const day of periodDays) {
-        const projects2 = days[day];
-        if (!projects2 || typeof projects2 !== "object") continue;
-        for (const [title, value] of Object.entries(projects2)) {
-          const entryMs = Number(value);
-          if (!Number.isFinite(entryMs) || entryMs <= 0) continue;
-          projectMs.set(title, (projectMs.get(title) || 0) + entryMs);
-        }
-        const dayMs = dayTotalMs2(projects2);
-        if (dayMs > 0) {
-          trackedDays += 1;
-          totalMs += dayMs;
-          trackedByDay.set(day, dayMs);
-        }
-      }
-      const projects = [...projectMs.entries()].map(([title, ms]) => ({ title, ms })).filter((entry) => entry.ms > 0).sort((a, b) => b.ms - a.ms || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
-      return { totalMs, trackedDays, projects, trackedByDay };
-    }
-    var STAT_SECTIONS = sectionsOfKind2("stat");
-    var TABLE_SECTIONS = sectionsOfKind2("table");
-    var SHARE_CHANGE_COLUMN = 3;
-    function sectionParts(shown) {
-      const parts = {};
-      let stats = 0;
-      let tables = 0;
-      for (const section of shown) {
-        if (STAT_SECTIONS.includes(section)) parts[section] = { kind: "stat", index: stats++ };
-        else if (TABLE_SECTIONS.includes(section)) parts[section] = { kind: "table", index: tables++ };
-      }
-      if (parts.tasksDone && shown.includes("tasksCreated")) parts.tasksCreated = { ...parts.tasksDone };
-      if (parts.projectTable && shown.includes("shareChange")) {
-        parts.shareChange = { kind: "column", index: parts.projectTable.index, column: SHARE_CHANGE_COLUMN };
-      }
-      return parts;
-    }
-    function applicableSections(period) {
-      return (APPLICABLE_SECTIONS2[period] || []).slice();
-    }
-    var STRICT_OPT_IN = Object.entries(sectionDefaults2()).filter(([, on]) => on === false).map(([name]) => name);
-    function sectionEnabled(period, sections, name) {
-      if (!(APPLICABLE_SECTIONS2[period] || []).includes(name)) return false;
-      const value = sections[name];
-      if (STRICT_OPT_IN.includes(name)) {
-        return value === true;
-      }
-      return value !== false;
-    }
-    function elapsedDays(periodDays, now) {
-      const today = formatDayKey2(now);
-      return periodDays.filter((day) => day <= today).length;
-    }
-    function dayCountSuffix({ windowLength, periodLength }) {
-      return `${windowLength} / ${periodLength}`;
-    }
-    var COMPARISON_UNITS = {
+    MS_PER_HOUR = 60 * 60 * 1e3;
+    STAT_SEPARATOR = " - ";
+    STAT_SECTIONS = sectionsOfKind("stat");
+    TABLE_SECTIONS = sectionsOfKind("table");
+    SHARE_CHANGE_COLUMN = 3;
+    STRICT_OPT_IN = Object.entries(sectionDefaults()).filter(([, on]) => on === false).map(([name]) => name);
+    COMPARISON_UNITS = {
       weekly: "week",
       monthly: "month",
       quarterly: "quarter",
       yearly: "year"
     };
-    var CHANGE_PERIODS = {
+    CHANGE_PERIODS = {
       weekly: {
         label: () => "vs last week",
         suffix: ({ now }) => `As of ${now.format("dddd")}`
@@ -1573,780 +1937,438 @@ var require_render = __commonJS({
         suffix: dayCountSuffix
       }
     };
-    function previousPeriodDays(period, periodDays, moment2) {
-      const unit = COMPARISON_UNITS[period];
-      if (!unit || !moment2 || periodDays.length === 0) return [];
-      const first = moment2(periodDays[0], "YYYY-MM-DD", true);
-      const start = unit === "week" ? first.clone().subtract(7, "days") : first.clone().subtract(1, unit).startOf(unit);
-      const end = unit === "week" ? first.clone().subtract(1, "day") : start.clone().endOf(unit);
-      const days = [];
-      for (const cursor = start.clone(); cursor.isSameOrBefore(end, "day"); cursor.add(1, "day")) {
-        days.push(formatDayKey2(cursor));
+  }
+});
+
+// src/hours-block.ts
+var hours_block_exports = {};
+__export(hours_block_exports, {
+  inspect: () => inspect,
+  write: () => write
+});
+function splitLines(content) {
+  const lines = [];
+  let cursor = 0;
+  while (cursor < content.length) {
+    const start = cursor;
+    let textEnd = cursor;
+    while (textEnd < content.length && content[textEnd] !== "\n" && content[textEnd] !== "\r") {
+      textEnd += 1;
+    }
+    let end = textEnd;
+    if (end < content.length) {
+      if (content[end] === "\r" && content[end + 1] === "\n") end += 2;
+      else end += 1;
+    }
+    lines.push({ start, textEnd, end, text: content.slice(start, textEnd) });
+    cursor = end;
+  }
+  return lines;
+}
+function trimTrailingSpace(text) {
+  return text.replace(/[ \t]+$/, "");
+}
+function detectEol(content) {
+  const text = typeof content === "string" ? content : "";
+  let crlf = 0;
+  let lf = 0;
+  let cr = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "\r") {
+      if (text[index + 1] === "\n") {
+        crlf += 1;
+        index += 1;
+      } else {
+        cr += 1;
       }
-      return days;
+    } else if (char === "\n") {
+      lf += 1;
     }
-    function matchingWindows({ period, periodDays, moment: moment2, now }) {
-      if (!now) return null;
-      const previousDays = previousPeriodDays(period, periodDays, moment2);
-      const elapsed = elapsedDays(periodDays, now);
-      if (previousDays.length === 0 || elapsed === 0) return null;
-      const complete = elapsed >= periodDays.length;
-      const windowLength = Math.min(elapsed, previousDays.length);
-      return {
-        complete,
-        windowLength,
-        current: complete ? periodDays : periodDays.slice(0, windowLength),
-        previous: complete ? previousDays : previousDays.slice(0, windowLength),
-        previousStart: previousDays[0]
-      };
+  }
+  if (crlf > lf && crlf > cr) return "\r\n";
+  if (cr > lf && cr > crlf) return "\r";
+  return "\n";
+}
+function endsWithLineTerminator(text) {
+  return /(?:\r\n|\n|\r)$/.test(text);
+}
+function convertEol(text, eol) {
+  return text.replace(/\r\n|\r|\n/g, eol);
+}
+function containsMarkerToken(text) {
+  return text.includes(MARKERS.start) || text.includes(MARKERS.end);
+}
+function stripBom(text) {
+  return text.startsWith(BOM) ? text.slice(BOM.length) : text;
+}
+function skippedRegion(text) {
+  const line = stripBom(text);
+  if (/^[ \t]*>/.test(line)) return "quote";
+  if (/^[ \t]+/.test(line)) return "indentation";
+  return "trailing text";
+}
+function openingFence(text) {
+  const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(text);
+  if (!match) return null;
+  const run = match[2];
+  const info = match[3];
+  if (run[0] === "`" && info.includes("`")) return null;
+  return { char: run[0], length: run.length };
+}
+function closesFence(text, fence) {
+  const match = /^( {0,3})(`{3,}|~{3,})[ \t]*$/.exec(text);
+  return Boolean(
+    match && match[2][0] === fence.char && match[2].length >= fence.length
+  );
+}
+function frontmatterBounds(lines, bom) {
+  if (lines.length === 0) return { opened: false, close: -1 };
+  if (trimTrailingSpace(lines[0].text.slice(bom)) !== "---") {
+    return { opened: false, close: -1 };
+  }
+  for (let index = 1; index < lines.length; index += 1) {
+    if (trimTrailingSpace(lines[index].text) === "---") {
+      return { opened: true, close: index };
     }
-    function windowStats(days, windowDays) {
-      let trackedMs = 0;
-      let trackedDays = 0;
-      for (const day of windowDays) {
-        const dayMs = dayTotalMs2(days[day]);
-        if (dayMs > 0) {
-          trackedMs += dayMs;
-          trackedDays += 1;
+  }
+  return { opened: true, close: -1 };
+}
+function parseMarkers(content) {
+  const text = typeof content === "string" ? content : "";
+  const bom = text.startsWith(BOM) ? BOM.length : 0;
+  const lines = splitLines(text);
+  const skipped = [];
+  const starts = [];
+  const ends = [];
+  const at = (index) => index === 0 ? lines[index].text.slice(bom) : lines[index].text;
+  const frontmatter = frontmatterBounds(lines, bom);
+  const done = (state, extra = {}) => ({
+    state,
+    // Fail closed: no pair is guessed at and no duplicate is deleted.
+    refused: state === "ambiguous" || state === "malformed",
+    reason: null,
+    line: null,
+    starts: starts.map((entry) => entry.line),
+    ends: ends.map((entry) => entry.line),
+    spanStart: null,
+    spanEnd: null,
+    ambiguity: null,
+    skipped,
+    ...extra
+  });
+  if (frontmatter.opened) {
+    if (frontmatter.close === -1) {
+      for (let index = 0; index < lines.length; index += 1) {
+        if (containsMarkerToken(at(index))) {
+          skipped.push({ line: index + 1, region: "frontmatter" });
         }
       }
-      return { trackedMs, trackedDays };
+      return done("malformed", { reason: "unclosed-frontmatter", line: 1 });
     }
-    function periodChange({ period, days, windows, periodDays, moment: moment2, now }) {
-      const descriptor = CHANGE_PERIODS[period];
-      if (!descriptor || !windows) return null;
-      const current = windowStats(days, windows.current);
-      const previous = windowStats(days, windows.previous);
-      if (current.trackedDays === 0 || previous.trackedDays === 0) return null;
-      const currentAverage = current.trackedMs / MS_PER_HOUR / windows.current.length;
-      const previousAverage = previous.trackedMs / MS_PER_HOUR / windows.previous.length;
-      if (!Number.isFinite(previousAverage) || previousAverage <= 0) return null;
-      const label = descriptor.label(moment2(windows.previousStart, "YYYY-MM-DD", true));
-      const suffix = windows.complete ? "" : descriptor.suffix({ now, windowLength: windows.windowLength, periodLength: periodDays.length });
-      const delta = currentAverage - previousAverage;
-      return { label, delta, percent: delta / previousAverage * 100, suffix };
-    }
-    function periodShareChange({ days, totals, windows }) {
-      if (!windows) return null;
-      const previous = periodTotals(days, windows.previous);
-      if (totals.totalMs <= 0 || previous.totalMs <= 0) return null;
-      const previousMs = new Map(previous.projects.map((entry) => [entry.title, entry.ms]));
-      const currentMs = new Map(totals.projects.map((entry) => [entry.title, entry.ms]));
-      return {
-        changeOf(title) {
-          if (!previousMs.has(title)) return null;
-          return sharePercent(currentMs.get(title) || 0, totals.totalMs) - sharePercent(previousMs.get(title), previous.totalMs);
-        }
-      };
-    }
-    function formatShareChange(points) {
-      if (points === null) return "new";
-      if (points === 0) return "\xB10 pp";
-      return `${points > 0 ? "+" : "\u2212"}${Math.abs(points)} pp`;
-    }
-    function roundHalfAwayFromZero(value, decimals) {
-      const scale = 10 ** decimals;
-      return Math.sign(value) * Math.round(Math.abs(value) * scale) / scale;
-    }
-    function signed(value, decimals) {
-      const rounded = roundHalfAwayFromZero(value, decimals);
-      return `${rounded < 0 ? "-" : "+"}${Math.abs(rounded).toFixed(decimals)}`;
-    }
-    function formatChange(change, decimals) {
-      const deltaShowsZero = roundHalfAwayFromZero(change.delta, decimals) === 0;
-      const percent = deltaShowsZero ? 0 : change.percent;
-      const parts = [
-        `${change.label}: ${signed(change.delta, decimals)} h/day`,
-        `(${signed(percent, 0)}%)`
-      ];
-      if (change.suffix) parts.push(`(${change.suffix})`);
-      return `**${parts.join(" ")}**`;
-    }
-    function weekdayOf(dayKey2) {
-      const [year, month, day] = dayKey2.split("-").map(Number);
-      return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-    }
-    function weekendMs(trackedByDay, weekendDays) {
-      if (!hasWeekendShare2(weekendDays)) return null;
-      let total = 0;
-      for (const [day, dayMs] of trackedByDay) {
-        if (weekendDays.includes(weekdayOf(day))) total += dayMs;
+    for (let index = 0; index <= frontmatter.close; index += 1) {
+      if (containsMarkerToken(at(index))) {
+        skipped.push({ line: index + 1, region: "frontmatter" });
       }
-      return total;
     }
-    function dayRangeMs(trackedByDay, start, end) {
-      let rangeMs = 0;
-      const cursor = start.clone();
-      while (cursor.isSameOrBefore(end, "day")) {
-        rangeMs += trackedByDay.get(formatDayKey2(cursor)) || 0;
-        cursor.add(1, "day");
+  }
+  const bodyStart = frontmatter.opened ? frontmatter.close + 1 : 0;
+  let fence = null;
+  for (let index = bodyStart; index < lines.length; index += 1) {
+    const candidate = at(index);
+    if (fence) {
+      if (closesFence(candidate, fence)) {
+        fence = null;
+      } else if (containsMarkerToken(candidate)) {
+        skipped.push({ line: index + 1, region: "fence" });
       }
-      return rangeMs;
+      continue;
     }
-    function weekRows(moment2, periodDays, trackedByDay, showZeroRows) {
-      if (!moment2 || periodDays.length === 0) return [];
-      const first = moment2(periodDays[0], "YYYY-MM-DD", true);
-      const last = moment2(periodDays[periodDays.length - 1], "YYYY-MM-DD", true);
-      const cursor = first.clone().startOf("week");
-      const rows = [];
-      while (cursor.isSameOrBefore(last, "day")) {
-        const weekEnd = cursor.clone().add(6, "days");
-        const start = cursor.isBefore(first, "day") ? first.clone() : cursor.clone();
-        const end = weekEnd.isAfter(last, "day") ? last.clone() : weekEnd.clone();
-        const weekMs = dayRangeMs(trackedByDay, start, end);
-        if (weekMs > 0 || showZeroRows) {
-          rows.push({ label: `${start.format("MMM")} ${start.date()}\u2013${end.date()}`, ms: weekMs });
-        }
-        cursor.add(1, "week");
+    const opened = openingFence(candidate);
+    if (opened) {
+      if (containsMarkerToken(candidate)) {
+        skipped.push({ line: index + 1, region: "fence" });
       }
-      return rows;
+      fence = opened;
+      continue;
     }
-    function monthRows(moment2, periodDays, trackedByDay, showZeroRows) {
-      if (!moment2 || periodDays.length === 0) return [];
-      const msByMonth = /* @__PURE__ */ new Map();
-      for (const [day, dayMs] of trackedByDay) {
-        const month = day.slice(0, 7);
-        msByMonth.set(month, (msByMonth.get(month) || 0) + dayMs);
-      }
-      const first = moment2(periodDays[0], "YYYY-MM-DD", true);
-      const last = moment2(periodDays[periodDays.length - 1], "YYYY-MM-DD", true);
-      const cursor = first.clone().startOf("month");
-      const rows = [];
-      while (cursor.isSameOrBefore(last, "month")) {
-        const monthMs = msByMonth.get(formatMonthKey2(cursor)) || 0;
-        if (monthMs > 0 || showZeroRows) rows.push({ label: cursor.format("MMM"), ms: monthMs });
-        cursor.add(1, "month");
-      }
-      return rows;
+    const trimmed = trimTrailingSpace(candidate);
+    if (trimmed === MARKERS.start) {
+      starts.push({ line: index + 1, index });
+      continue;
     }
-    function weekdayRows(moment2, periodDays, trackedByDay, showZeroRows) {
-      if (!moment2 || periodDays.length === 0) return [];
-      const msByWeekday = /* @__PURE__ */ new Map();
-      for (const [day, dayMs] of trackedByDay) {
-        const weekday = weekdayOf(day);
-        msByWeekday.set(weekday, (msByWeekday.get(weekday) || 0) + dayMs);
-      }
-      const cursor = moment2(periodDays[0], "YYYY-MM-DD", true).startOf("week");
-      const rows = [];
-      for (let offset = 0; offset < 7; offset += 1) {
-        const weekdayMs = msByWeekday.get(cursor.day()) || 0;
-        if (weekdayMs > 0 || showZeroRows) rows.push({ label: cursor.format("ddd"), ms: weekdayMs });
-        cursor.add(1, "day");
-      }
-      return rows;
+    if (trimmed === MARKERS.end) {
+      ends.push({ line: index + 1, index });
+      continue;
     }
-    function sharePercent(ms, totalMs) {
-      return totalMs > 0 ? Math.round(ms / totalMs * 100) : 0;
+    if (containsMarkerToken(candidate)) {
+      skipped.push({ line: index + 1, region: skippedRegion(candidate) });
     }
-    function hoursTable(labelHeading, rows, settings, { totalMs = null, extra = [], eol = "\n" } = {}) {
-      const showShare = totalMs !== null && settings.showShare !== false;
-      const extraColumns = showShare ? extra : [];
-      const headings = [
-        labelHeading,
-        "Hours",
-        ...showShare ? ["Share"] : [],
-        ...extraColumns.map((column) => column.heading)
-      ];
-      const lines = [
-        `| ${headings.join(" | ")} |`,
-        `| ${headings.map((_, index) => index === 0 ? ":---" : "---:").join(" | ")} |`,
-        ...rows.map((row) => {
-          const cells = [escapeTitle(row.label), formatHours(row.ms, decimalsOf(settings))];
-          if (showShare) cells.push(`${sharePercent(row.ms, totalMs)}%`);
-          for (const column of extraColumns) cells.push(column.cell(row));
-          return `| ${cells.join(" | ")} |`;
-        })
-      ];
-      return lines.join(eol);
-    }
-    function projectTable(projects, totalMs, settings, shareChange, eol = "\n") {
-      const rows = projects.map((entry) => ({ label: entry.title, ms: entry.ms }));
-      const extra = shareChange ? [{ heading: "\u0394 share", cell: (row) => formatShareChange(shareChange.changeOf(row.label)) }] : [];
-      return hoursTable("Project", rows, settings, { totalMs, extra, eol });
-    }
-    function renderBody({
-      period,
-      totals,
-      activity,
-      change,
-      shareChange,
-      weekendDays,
-      periodDays,
-      settings,
-      moment: moment2,
-      now,
-      eol = "\n"
-    }) {
-      const shown = [];
-      const periodSettings = (settings.periods || {})[period] || {};
-      const sections = periodSettings.sections || {};
-      const level = Math.min(6, Math.max(1, settings.headingLevel || 2));
-      const heading = String(settings.heading || "").trim();
-      const showZeroRows = settings.showZeroRows === true;
-      const chunks = [];
-      if (heading) chunks.push(`${"#".repeat(level)} ${heading}`);
-      const decimals = decimalsOf(settings);
-      const primary = [];
-      if (sectionEnabled(period, sections, "total")) {
-        primary.push(`**Total: ${formatHours(totals.totalMs, decimals)}**`);
-        shown.push("total");
-      }
-      if (sectionEnabled(period, sections, "trackedDays")) {
-        primary.push(`**Tracked days: ${totals.trackedDays} / ${elapsedDays(periodDays, now)}**`);
-        shown.push("trackedDays");
-      }
-      if (sectionEnabled(period, sections, "average") && totals.trackedDays > 0) {
-        primary.push(`**Average: ${formatHours(totals.totalMs / totals.trackedDays, decimals)}**`);
-        shown.push("average");
-      }
-      if (sectionEnabled(period, sections, "weekendShare") && totals.totalMs > 0) {
-        const ms = weekendMs(totals.trackedByDay, weekendDays);
-        if (ms !== null) {
-          primary.push(`**Weekend: ${formatHours(ms, decimals)} (${sharePercent(ms, totals.totalMs)}%)**`);
-          shown.push("weekendShare");
-        }
-      }
-      const secondary = [];
-      if (activity && sectionEnabled(period, sections, "focusSessions") && activity.focusSessions > 0) {
-        const sessions = activity.focusSessions;
-        secondary.push(`**Focus: ${sessions} session${sessions === 1 ? "" : "s"}**`);
-        shown.push("focusSessions");
-      }
-      if (activity && sectionEnabled(period, sections, "tasksDone") && activity.tasksDone > 0) {
-        const created = sectionEnabled(period, sections, "tasksCreated") && activity.tasksCreated > 0 ? ` (${activity.tasksCreated} created)` : "";
-        secondary.push(`**Tasks done: ${activity.tasksDone}${created}**`);
-        shown.push("tasksDone");
-        if (created) shown.push("tasksCreated");
-      }
-      if (change && sectionEnabled(period, sections, "change")) {
-        secondary.push(formatChange(change, decimals));
-        shown.push("change");
-      }
-      const statLines = period === "daily" ? [[...primary, ...secondary]] : [primary, secondary];
-      const stats = statLines.filter((line) => line.length > 0).map((line) => line.join(STAT_SEPARATOR));
-      if (stats.length > 0) chunks.push(stats.join(eol));
-      if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
-      if (sectionEnabled(period, sections, "projectTable") && totals.projects.length > 0) {
-        const projectShareChange = sectionEnabled(period, sections, "shareChange") && settings.showShare !== false ? shareChange : null;
-        chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
-        shown.push("projectTable");
-        if (projectShareChange) shown.push("shareChange");
-      }
-      if (sectionEnabled(period, sections, "weekTable")) {
-        const rows = weekRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
-        if (rows.length > 0) {
-          chunks.push(hoursTable("Week", rows, settings, { eol }));
-          shown.push("weekTable");
-        }
-      }
-      if (sectionEnabled(period, sections, "monthTable")) {
-        const rows = monthRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
-        if (rows.length > 0) {
-          chunks.push(hoursTable("Month", rows, settings, { eol }));
-          shown.push("monthTable");
-        }
-      }
-      if (sectionEnabled(period, sections, "weekdayTable")) {
-        const rows = weekdayRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
-        if (rows.length > 0) {
-          chunks.push(hoursTable("Weekday", rows, settings, { totalMs: totals.totalMs, eol }));
-          shown.push("weekdayTable");
-        }
-      }
-      return { body: chunks.join(`${eol}${eol}`), sections: shown };
-    }
-    function hasRenderableActivity(period, periodDays, snapshot, settings) {
-      const totals = periodTotals(snapshot && snapshot.days || {}, periodDays);
-      if (totals.totalMs > 0) return true;
-      const activity = periodActivity(snapshot && snapshot.activity, periodDays);
-      if (!activity) return false;
-      const sections = (((settings || {}).periods || {})[period] || {}).sections || {};
-      return sectionEnabled(period, sections, "focusSessions") && activity.focusSessions > 0 || sectionEnabled(period, sections, "tasksDone") && activity.tasksDone > 0;
-    }
-    function renderBlock(recognition, snapshot, settings, context) {
-      const eol = context.eol || "\n";
-      const { body } = renderBlockBody(recognition, snapshot, settings, context);
-      return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
-    }
-    function renderBlockBody(recognition, snapshot, settings, context) {
-      const { calendar, now } = context;
-      const eol = context.eol || "\n";
-      const { moment: moment2, weekendDays } = calendar;
-      const days = snapshot && snapshot.days || {};
-      const totals = periodTotals(days, recognition.days);
-      const windows = matchingWindows({
-        period: recognition.period,
-        periodDays: recognition.days,
-        moment: moment2,
-        now
+  }
+  if (starts.length > 1 || ends.length > 1) {
+    const secondStart = starts.length > 1 ? starts[1].line : Infinity;
+    const secondEnd = ends.length > 1 ? ends[1].line : Infinity;
+    const multipleStart = secondStart < secondEnd;
+    return done("ambiguous", {
+      reason: "ambiguous-markers",
+      line: multipleStart ? secondStart : secondEnd,
+      ambiguity: multipleStart ? "multiple-start" : "multiple-end"
+    });
+  }
+  if (starts.length === 1 && ends.length === 1) {
+    if (starts[0].line < ends[0].line) {
+      const startLine = lines[starts[0].index];
+      const endLine = lines[ends[0].index];
+      const spanStart = startLine.start + (starts[0].index === 0 ? bom : 0);
+      return done("complete", {
+        line: starts[0].line,
+        spanStart,
+        spanEnd: endLine.textEnd
       });
-      const { body, sections } = renderBody({
-        period: recognition.period,
-        totals,
-        activity: periodActivity(snapshot && snapshot.activity, recognition.days),
-        change: periodChange({
-          period: recognition.period,
-          days,
-          windows,
-          periodDays: recognition.days,
-          moment: moment2,
-          now
-        }),
-        shareChange: periodShareChange({ days, totals, windows }),
-        weekendDays,
-        periodDays: recognition.days,
-        settings,
-        moment: moment2,
-        now,
+    }
+    return done("malformed", {
+      reason: "reversed-markers",
+      line: ends[0].line
+    });
+  }
+  if (starts.length === 1) {
+    return done("malformed", { reason: "missing-end-marker", line: starts[0].line });
+  }
+  if (ends.length === 1) {
+    return done("malformed", { reason: "missing-start-marker", line: ends[0].line });
+  }
+  return done("none");
+}
+function frontmatterEnd(content) {
+  const bom = content.startsWith(BOM) ? BOM.length : 0;
+  const lines = splitLines(content);
+  const frontmatter = frontmatterBounds(lines, bom);
+  if (!frontmatter.opened || frontmatter.close === -1) return bom;
+  return lines[frontmatter.close].end;
+}
+function insertBlock(content, block, insertion, eol) {
+  if (insertion === "end") {
+    if (content.length === 0) return `${block}${eol}`;
+    if (endsWithLineTerminator(content)) return `${content}${eol}${block}${eol}`;
+    return `${content}${eol}${eol}${block}`;
+  }
+  const split = frontmatterEnd(content);
+  let before = content.slice(0, split);
+  const after = content.slice(split);
+  const bomOnly = before === BOM;
+  if (before.length > 0 && !bomOnly && !endsWithLineTerminator(before)) before += eol;
+  if (after) return `${before}${block}${eol}${eol}${after}`;
+  if (content.length === 0) return `${block}${eol}`;
+  if (bomOnly) return `${BOM}${block}`;
+  if (endsWithLineTerminator(content)) return `${before}${block}${eol}`;
+  return `${before}${block}`;
+}
+function place(current, { insertion, existing, render }) {
+  const parsed = parseMarkers(current);
+  if (parsed.refused) {
+    return { content: current, result: { status: "refused" } };
+  }
+  if (parsed.state === "complete" && existing === "keep") {
+    return { content: current, result: { status: "kept" } };
+  }
+  const eol = detectEol(current);
+  const block = convertEol(render(eol), eol);
+  const content = parsed.state === "complete" ? `${current.slice(0, parsed.spanStart)}${block}${current.slice(parsed.spanEnd)}` : insertBlock(current, block, insertion, eol);
+  if (content === current) return { content, result: { status: "unchanged" } };
+  return { content, result: { status: "written", markers: markerDetail(parsed) } };
+}
+function markerDetail({ state, refused, reason, line, starts, ambiguity, skipped }) {
+  return { state, refused, reason, line, starts, ambiguity, skipped };
+}
+function inspect(content) {
+  return markerDetail(parseMarkers(content));
+}
+async function write(vault, path, { insertion, existing, render }) {
+  if (existing !== "replace" && existing !== "keep") {
+    throw new Error(`the existing-block rule must be 'replace' or 'keep', not ${String(existing)}`);
+  }
+  const options = { insertion, existing, render };
+  const content = await vault.read(path);
+  if (typeof content !== "string") return { status: "not-found" };
+  const first = place(content, options);
+  if (first.result.status !== "written") return first.result;
+  let result = { status: "refused" };
+  const latest = await vault.process(path, (current) => {
+    const placed = place(current, options);
+    result = placed.result;
+    return placed.content;
+  });
+  return latest === null ? { status: "not-found" } : result;
+}
+var BOM;
+var init_hours_block = __esm({
+  "src/hours-block.ts"() {
+    "use strict";
+    init_render();
+    BOM = "\uFEFF";
+  }
+});
+
+// src/decorate.ts
+var decorate_exports = {};
+__export(decorate_exports, {
+  NOTICE_PREFIX: () => NOTICE_PREFIX,
+  decorateNote: () => decorateNote
+});
+function markerNotice(parsed) {
+  switch (parsed.reason) {
+    case "ambiguous-markers":
+      return `${NOTICE_PREFIX}the hours markers are ambiguous: more than one ${parsed.ambiguity === "multiple-end" ? "end" : "start"} marker was found (line ${parsed.line}). Leave one start marker and one end marker, then try again; nothing was written.`;
+    case "missing-end-marker":
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker. Add an end marker after it, then try again; nothing was written.`;
+    case "missing-start-marker":
+      return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker. Add a start marker before it, then try again; nothing was written.`;
+    case "reversed-markers":
+      return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}. Put the start marker before the end marker, then try again; nothing was written.`;
+    case "unclosed-frontmatter":
+      return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed. Close it with ---, then try again; nothing was written.`;
+    default:
+      return `${NOTICE_PREFIX}the hours markers could not be read safely. Check the markers and try again; nothing was written.`;
+  }
+}
+function skippedText(parsed) {
+  const first = parsed.skipped[0];
+  if (!first) return "";
+  const region = SKIPPED_REGION_TEXT[first.region] || first.region;
+  return ` Marker-shaped text on line ${first.line} was ignored (${region}).`;
+}
+function emptyOutcome(action2) {
+  return {
+    action: action2,
+    status: "skipped",
+    period: null,
+    key: null,
+    changed: false,
+    snapshot: null,
+    reason: null,
+    notice: null
+  };
+}
+function ageClause(read) {
+  return read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : "no hours snapshot available";
+}
+function unchangedNotice(key, read) {
+  return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
+}
+function changedDuringWriteNotice(key) {
+  return `${NOTICE_PREFIX}${key} changed while the hours block was being written. Refresh it again; nothing was written.`;
+}
+function notFoundNotice() {
+  return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
+}
+async function decorateNote(env, path, action2, { prepared = null, calendar = null } = {}) {
+  const outcome = emptyOutcome(action2);
+  try {
+    const calendarConfig = calendar || readCalendarConfiguration(env);
+    const content = await env.vault.read(path);
+    if (typeof content !== "string") {
+      outcome.reason = "note-not-found";
+      if (action2 === "refresh") outcome.notice = notFoundNotice();
+      return outcome;
+    }
+    const markers = inspect(content);
+    if (action2 === "create") {
+      if (markers.state === "complete") {
+        outcome.reason = "already-has-markers";
+        return outcome;
+      }
+    }
+    if (markers.refused) {
+      outcome.reason = markers.reason;
+      outcome.notice = markerNotice(markers);
+      return outcome;
+    }
+    const recognition = recognizeNote(env, path, calendarConfig);
+    if (!recognition.recognized) {
+      outcome.reason = recognition.reason;
+      if (action2 === "refresh") {
+        outcome.notice = `${NOTICE_PREFIX}${recognitionText(recognition)}`;
+      }
+      return outcome;
+    }
+    outcome.period = recognition.period;
+    outcome.key = recognition.key;
+    const current = prepared && prepared.read ? prepared : await prepareSnapshot(env);
+    const { capability, build, read } = current;
+    outcome.snapshot = snapshotInfo(read);
+    const noReadableBackup = Boolean(build) && build.reason === "no-readable-backup";
+    if (!read.snapshot && (capability || noReadableBackup)) {
+      outcome.status = "no-data";
+      outcome.reason = build && build.reason || read.reason || "no-snapshot";
+      outcome.notice = action2 === "create" ? `${NOTICE_PREFIX}${noReadableBackupText()}` : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
+      return outcome;
+    }
+    const settings = env.settings();
+    if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
+      outcome.reason = "no-renderable-data";
+      outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action2)}`;
+      return outcome;
+    }
+    const result = await write(env.vault, path, {
+      insertion: settings.insertion || "after-frontmatter",
+      existing: action2 === "create" ? "keep" : "replace",
+      render: (eol) => renderBlock(recognition, read.snapshot, settings, {
+        calendar: calendarConfig,
+        now: calendarConfig.now(),
         eol
-      });
-      return { body, sections, parts: sectionParts(sections) };
+      })
+    });
+    if (result.status === "not-found") {
+      outcome.reason = "note-not-found";
+      outcome.notice = notFoundNotice();
+      return outcome;
     }
-    module2.exports = {
-      MARKERS,
-      MS_PER_HOUR,
-      escapeTitle,
-      formatHours,
-      APPLICABLE_SECTIONS: APPLICABLE_SECTIONS2,
-      SECTION_ADD_ONS: SECTION_ADD_ONS2,
-      applicableSections,
-      periodTotals,
-      hasRenderableActivity,
-      renderBlock,
-      renderBlockBody
-    };
+    if (result.status === "kept") {
+      outcome.reason = "already-has-markers";
+      return outcome;
+    }
+    if (result.status === "refused") {
+      outcome.reason = "changed-during-write";
+      outcome.notice = changedDuringWriteNotice(recognition.key);
+      return outcome;
+    }
+    if (result.status === "unchanged") {
+      outcome.status = "unchanged";
+      outcome.reason = "up-to-date";
+      outcome.notice = unchangedNotice(recognition.key, read);
+      return outcome;
+    }
+    outcome.status = "written";
+    outcome.changed = true;
+    const verb = action2 === "create" ? "added hours block to" : "refreshed hours block in";
+    const skipped = result.markers.state === "none" ? skippedText(result.markers) : "";
+    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
+    return outcome;
+  } catch (error) {
+    logFailure("writing the hours block", error);
+    outcome.status = "error";
+    outcome.reason = "unexpected-error";
+    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`;
+    return outcome;
   }
-});
-
-// src/hours-block.js
-var require_hours_block = __commonJS({
-  "src/hours-block.js"(exports2, module2) {
+}
+var NOTICE_PREFIX, SKIPPED_REGION_TEXT;
+var init_decorate = __esm({
+  "src/decorate.ts"() {
     "use strict";
-    var { MARKERS } = require_render();
-    var BOM = "\uFEFF";
-    function splitLines(content) {
-      const lines = [];
-      let cursor = 0;
-      while (cursor < content.length) {
-        const start = cursor;
-        let textEnd = cursor;
-        while (textEnd < content.length && content[textEnd] !== "\n" && content[textEnd] !== "\r") {
-          textEnd += 1;
-        }
-        let end = textEnd;
-        if (end < content.length) {
-          if (content[end] === "\r" && content[end + 1] === "\n") end += 2;
-          else end += 1;
-        }
-        lines.push({ start, textEnd, end, text: content.slice(start, textEnd) });
-        cursor = end;
-      }
-      return lines;
-    }
-    function trimTrailingSpace(text) {
-      return text.replace(/[ \t]+$/, "");
-    }
-    function detectEol(content) {
-      const text = typeof content === "string" ? content : "";
-      let crlf = 0;
-      let lf = 0;
-      let cr = 0;
-      for (let index = 0; index < text.length; index += 1) {
-        const char = text[index];
-        if (char === "\r") {
-          if (text[index + 1] === "\n") {
-            crlf += 1;
-            index += 1;
-          } else {
-            cr += 1;
-          }
-        } else if (char === "\n") {
-          lf += 1;
-        }
-      }
-      if (crlf > lf && crlf > cr) return "\r\n";
-      if (cr > lf && cr > crlf) return "\r";
-      return "\n";
-    }
-    function endsWithLineTerminator(text) {
-      return /(?:\r\n|\n|\r)$/.test(text);
-    }
-    function convertEol(text, eol) {
-      return text.replace(/\r\n|\r|\n/g, eol);
-    }
-    function containsMarkerToken(text) {
-      return text.includes(MARKERS.start) || text.includes(MARKERS.end);
-    }
-    function stripBom(text) {
-      return text.startsWith(BOM) ? text.slice(BOM.length) : text;
-    }
-    function skippedRegion(text) {
-      const line = stripBom(text);
-      if (/^[ \t]*>/.test(line)) return "quote";
-      if (/^[ \t]+/.test(line)) return "indentation";
-      return "trailing text";
-    }
-    function openingFence(text) {
-      const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(text);
-      if (!match) return null;
-      const run = match[2];
-      const info = match[3];
-      if (run[0] === "`" && info.includes("`")) return null;
-      return { char: run[0], length: run.length };
-    }
-    function closesFence(text, fence) {
-      const match = /^( {0,3})(`{3,}|~{3,})[ \t]*$/.exec(text);
-      return Boolean(
-        match && match[2][0] === fence.char && match[2].length >= fence.length
-      );
-    }
-    function frontmatterBounds(lines, bom) {
-      if (lines.length === 0) return { opened: false, close: -1 };
-      if (trimTrailingSpace(lines[0].text.slice(bom)) !== "---") {
-        return { opened: false, close: -1 };
-      }
-      for (let index = 1; index < lines.length; index += 1) {
-        if (trimTrailingSpace(lines[index].text) === "---") {
-          return { opened: true, close: index };
-        }
-      }
-      return { opened: true, close: -1 };
-    }
-    function parseMarkers(content) {
-      const text = typeof content === "string" ? content : "";
-      const bom = text.startsWith(BOM) ? BOM.length : 0;
-      const lines = splitLines(text);
-      const skipped = [];
-      const starts = [];
-      const ends = [];
-      const at = (index) => index === 0 ? lines[index].text.slice(bom) : lines[index].text;
-      const frontmatter = frontmatterBounds(lines, bom);
-      const done = (state, extra = {}) => ({
-        state,
-        // Fail closed: no pair is guessed at and no duplicate is deleted.
-        refused: state === "ambiguous" || state === "malformed",
-        reason: null,
-        line: null,
-        starts: starts.map((entry) => entry.line),
-        ends: ends.map((entry) => entry.line),
-        spanStart: null,
-        spanEnd: null,
-        ambiguity: null,
-        skipped,
-        ...extra
-      });
-      if (frontmatter.opened) {
-        if (frontmatter.close === -1) {
-          for (let index = 0; index < lines.length; index += 1) {
-            if (containsMarkerToken(at(index))) {
-              skipped.push({ line: index + 1, region: "frontmatter" });
-            }
-          }
-          return done("malformed", { reason: "unclosed-frontmatter", line: 1 });
-        }
-        for (let index = 0; index <= frontmatter.close; index += 1) {
-          if (containsMarkerToken(at(index))) {
-            skipped.push({ line: index + 1, region: "frontmatter" });
-          }
-        }
-      }
-      const bodyStart = frontmatter.opened ? frontmatter.close + 1 : 0;
-      let fence = null;
-      for (let index = bodyStart; index < lines.length; index += 1) {
-        const candidate = at(index);
-        if (fence) {
-          if (closesFence(candidate, fence)) {
-            fence = null;
-          } else if (containsMarkerToken(candidate)) {
-            skipped.push({ line: index + 1, region: "fence" });
-          }
-          continue;
-        }
-        const opened = openingFence(candidate);
-        if (opened) {
-          if (containsMarkerToken(candidate)) {
-            skipped.push({ line: index + 1, region: "fence" });
-          }
-          fence = opened;
-          continue;
-        }
-        const trimmed = trimTrailingSpace(candidate);
-        if (trimmed === MARKERS.start) {
-          starts.push({ line: index + 1, index });
-          continue;
-        }
-        if (trimmed === MARKERS.end) {
-          ends.push({ line: index + 1, index });
-          continue;
-        }
-        if (containsMarkerToken(candidate)) {
-          skipped.push({ line: index + 1, region: skippedRegion(candidate) });
-        }
-      }
-      if (starts.length > 1 || ends.length > 1) {
-        const secondStart = starts.length > 1 ? starts[1].line : Infinity;
-        const secondEnd = ends.length > 1 ? ends[1].line : Infinity;
-        const multipleStart = secondStart < secondEnd;
-        return done("ambiguous", {
-          reason: "ambiguous-markers",
-          line: multipleStart ? secondStart : secondEnd,
-          ambiguity: multipleStart ? "multiple-start" : "multiple-end"
-        });
-      }
-      if (starts.length === 1 && ends.length === 1) {
-        if (starts[0].line < ends[0].line) {
-          const startLine = lines[starts[0].index];
-          const endLine = lines[ends[0].index];
-          const spanStart = startLine.start + (starts[0].index === 0 ? bom : 0);
-          return done("complete", {
-            line: starts[0].line,
-            spanStart,
-            spanEnd: endLine.textEnd
-          });
-        }
-        return done("malformed", {
-          reason: "reversed-markers",
-          line: ends[0].line
-        });
-      }
-      if (starts.length === 1) {
-        return done("malformed", { reason: "missing-end-marker", line: starts[0].line });
-      }
-      if (ends.length === 1) {
-        return done("malformed", { reason: "missing-start-marker", line: ends[0].line });
-      }
-      return done("none");
-    }
-    function frontmatterEnd(content) {
-      const bom = content.startsWith(BOM) ? BOM.length : 0;
-      const lines = splitLines(content);
-      const frontmatter = frontmatterBounds(lines, bom);
-      if (!frontmatter.opened || frontmatter.close === -1) return bom;
-      return lines[frontmatter.close].end;
-    }
-    function insertBlock(content, block, insertion, eol) {
-      if (insertion === "end") {
-        if (content.length === 0) return `${block}${eol}`;
-        if (endsWithLineTerminator(content)) return `${content}${eol}${block}${eol}`;
-        return `${content}${eol}${eol}${block}`;
-      }
-      const split = frontmatterEnd(content);
-      let before = content.slice(0, split);
-      const after = content.slice(split);
-      const bomOnly = before === BOM;
-      if (before.length > 0 && !bomOnly && !endsWithLineTerminator(before)) before += eol;
-      if (after) return `${before}${block}${eol}${eol}${after}`;
-      if (content.length === 0) return `${block}${eol}`;
-      if (bomOnly) return `${BOM}${block}`;
-      if (endsWithLineTerminator(content)) return `${before}${block}${eol}`;
-      return `${before}${block}`;
-    }
-    function place(current, { insertion, existing, render }) {
-      const parsed = parseMarkers(current);
-      if (parsed.refused) {
-        return { content: current, result: { status: "refused" } };
-      }
-      if (parsed.state === "complete" && existing === "keep") {
-        return { content: current, result: { status: "kept" } };
-      }
-      const eol = detectEol(current);
-      const block = convertEol(render(eol), eol);
-      const content = parsed.state === "complete" ? `${current.slice(0, parsed.spanStart)}${block}${current.slice(parsed.spanEnd)}` : insertBlock(current, block, insertion, eol);
-      if (content === current) return { content, result: { status: "unchanged" } };
-      return { content, result: { status: "written", markers: markerDetail(parsed) } };
-    }
-    function markerDetail({ state, refused, reason, line, starts, ambiguity, skipped }) {
-      return { state, refused, reason, line, starts, ambiguity, skipped };
-    }
-    function inspect(content) {
-      return markerDetail(parseMarkers(content));
-    }
-    async function write(vault, path, { insertion, existing, render }) {
-      if (existing !== "replace" && existing !== "keep") {
-        throw new Error(`the existing-block rule must be 'replace' or 'keep', not ${String(existing)}`);
-      }
-      const options = { insertion, existing, render };
-      const content = await vault.read(path);
-      if (typeof content !== "string") return { status: "not-found" };
-      const first = place(content, options);
-      if (first.result.status !== "written") return first.result;
-      let result = { status: "refused" };
-      const latest = await vault.process(path, (current) => {
-        const placed = place(current, options);
-        result = placed.result;
-        return placed.content;
-      });
-      return latest === null ? { status: "not-found" } : result;
-    }
-    module2.exports = { inspect, write };
-  }
-});
-
-// src/decorate.js
-var require_decorate = __commonJS({
-  "src/decorate.js"(exports2, module2) {
-    "use strict";
-    var { recognizeNote: recognizeNote2 } = (init_periods(), __toCommonJS(periods_exports));
-    var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var {
-      TRY_AGAIN: TRY_AGAIN3,
-      logFailure: logFailure3,
-      recognitionText: recognitionText2,
-      noReadableBackupText: noReadableBackupText2,
-      noSnapshotDesktopText: noSnapshotDesktopText2,
-      noRenderableActivityText: noRenderableActivityText2
-    } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    var { prepareSnapshot: prepareSnapshot2, snapshotInfo: snapshotInfo2, formatAge: formatAge2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var { renderBlock, hasRenderableActivity } = require_render();
-    var hoursBlock = require_hours_block();
-    var NOTICE_PREFIX = "Super Productive Time: ";
-    var SKIPPED_REGION_TEXT = {
+    init_periods();
+    init_calendar();
+    init_diagnosis();
+    init_snapshot();
+    init_render();
+    init_hours_block();
+    NOTICE_PREFIX = "Super Productive Time: ";
+    SKIPPED_REGION_TEXT = {
       frontmatter: "inside YAML frontmatter",
       fence: "inside a fenced code block",
       quote: "inside a quote",
       indentation: "indented as code",
       "trailing text": "with text on the marker line"
-    };
-    function markerNotice(parsed) {
-      switch (parsed.reason) {
-        case "ambiguous-markers":
-          return `${NOTICE_PREFIX}the hours markers are ambiguous: more than one ${parsed.ambiguity === "multiple-end" ? "end" : "start"} marker was found (line ${parsed.line}). Leave one start marker and one end marker, then try again; nothing was written.`;
-        case "missing-end-marker":
-          return `${NOTICE_PREFIX}the hours markers are incomplete: the start marker on line ${parsed.line} has no end marker. Add an end marker after it, then try again; nothing was written.`;
-        case "missing-start-marker":
-          return `${NOTICE_PREFIX}the hours markers are incomplete: the end marker on line ${parsed.line} has no start marker. Add a start marker before it, then try again; nothing was written.`;
-        case "reversed-markers":
-          return `${NOTICE_PREFIX}the hours markers are out of order: the end marker on line ${parsed.line} comes before the start marker on line ${parsed.starts[0]}. Put the start marker before the end marker, then try again; nothing was written.`;
-        case "unclosed-frontmatter":
-          return `${NOTICE_PREFIX}the YAML frontmatter starting on line 1 is not closed. Close it with ---, then try again; nothing was written.`;
-        default:
-          return `${NOTICE_PREFIX}the hours markers could not be read safely. Check the markers and try again; nothing was written.`;
-      }
-    }
-    function skippedText(parsed) {
-      const first = parsed.skipped[0];
-      if (!first) return "";
-      const region = SKIPPED_REGION_TEXT[first.region] || first.region;
-      return ` Marker-shaped text on line ${first.line} was ignored (${region}).`;
-    }
-    function emptyOutcome(action2) {
-      return {
-        action: action2,
-        status: "skipped",
-        period: null,
-        key: null,
-        changed: false,
-        snapshot: null,
-        reason: null,
-        notice: null
-      };
-    }
-    function ageClause(read) {
-      return read.snapshot ? `snapshot ${formatAge2(read.ageMs)}` : "no hours snapshot available";
-    }
-    function unchangedNotice(key, read) {
-      return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
-    }
-    function changedDuringWriteNotice(key) {
-      return `${NOTICE_PREFIX}${key} changed while the hours block was being written. Refresh it again; nothing was written.`;
-    }
-    function notFoundNotice() {
-      return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
-    }
-    async function decorateNote(env, path, action2, { prepared = null, calendar = null } = {}) {
-      const outcome = emptyOutcome(action2);
-      try {
-        const calendarConfig = calendar || readCalendarConfiguration2(env);
-        const content = await env.vault.read(path);
-        if (typeof content !== "string") {
-          outcome.reason = "note-not-found";
-          if (action2 === "refresh") outcome.notice = notFoundNotice();
-          return outcome;
-        }
-        const markers = hoursBlock.inspect(content);
-        if (action2 === "create") {
-          if (markers.state === "complete") {
-            outcome.reason = "already-has-markers";
-            return outcome;
-          }
-        }
-        if (markers.refused) {
-          outcome.reason = markers.reason;
-          outcome.notice = markerNotice(markers);
-          return outcome;
-        }
-        const recognition = recognizeNote2(env, path, calendarConfig);
-        if (!recognition.recognized) {
-          outcome.reason = recognition.reason;
-          if (action2 === "refresh") {
-            outcome.notice = `${NOTICE_PREFIX}${recognitionText2(recognition)}`;
-          }
-          return outcome;
-        }
-        outcome.period = recognition.period;
-        outcome.key = recognition.key;
-        const current = prepared && prepared.read ? prepared : await prepareSnapshot2(env);
-        const { capability, build, read } = current;
-        outcome.snapshot = snapshotInfo2(read);
-        const noReadableBackup = Boolean(build) && build.reason === "no-readable-backup";
-        if (!read.snapshot && (capability || noReadableBackup)) {
-          outcome.status = "no-data";
-          outcome.reason = build && build.reason || read.reason || "no-snapshot";
-          outcome.notice = action2 === "create" ? `${NOTICE_PREFIX}${noReadableBackupText2()}` : `${NOTICE_PREFIX}${noSnapshotDesktopText2()}`;
-          return outcome;
-        }
-        const settings = env.settings();
-        if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
-          outcome.reason = "no-renderable-data";
-          outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText2(recognition.key, action2)}`;
-          return outcome;
-        }
-        const result = await hoursBlock.write(env.vault, path, {
-          insertion: settings.insertion || "after-frontmatter",
-          existing: action2 === "create" ? "keep" : "replace",
-          render: (eol) => renderBlock(recognition, read.snapshot, settings, {
-            calendar: calendarConfig,
-            now: calendarConfig.now(),
-            eol
-          })
-        });
-        if (result.status === "not-found") {
-          outcome.reason = "note-not-found";
-          outcome.notice = notFoundNotice();
-          return outcome;
-        }
-        if (result.status === "kept") {
-          outcome.reason = "already-has-markers";
-          return outcome;
-        }
-        if (result.status === "refused") {
-          outcome.reason = "changed-during-write";
-          outcome.notice = changedDuringWriteNotice(recognition.key);
-          return outcome;
-        }
-        if (result.status === "unchanged") {
-          outcome.status = "unchanged";
-          outcome.reason = "up-to-date";
-          outcome.notice = unchangedNotice(recognition.key, read);
-          return outcome;
-        }
-        outcome.status = "written";
-        outcome.changed = true;
-        const verb = action2 === "create" ? "added hours block to" : "refreshed hours block in";
-        const skipped = result.markers.state === "none" ? skippedText(result.markers) : "";
-        outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
-        return outcome;
-      } catch (error) {
-        logFailure3("writing the hours block", error);
-        outcome.status = "error";
-        outcome.reason = "unexpected-error";
-        outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN3}`;
-        return outcome;
-      }
-    }
-    module2.exports = {
-      NOTICE_PREFIX,
-      decorateNote
     };
   }
 });
@@ -2360,9 +2382,9 @@ var require_backfill = __commonJS({
     var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
     var snapshotModule = (init_snapshot(), __toCommonJS(snapshot_exports));
     var { DAY_KEY: DAY_KEY2, isPlainObject: isPlainObject2 } = (init_backups(), __toCommonJS(backups_exports));
-    var { renderBlock, hasRenderableActivity } = require_render();
-    var hoursBlock = require_hours_block();
-    var { NOTICE_PREFIX } = require_decorate();
+    var { renderBlock: renderBlock2, hasRenderableActivity: hasRenderableActivity2 } = (init_render(), __toCommonJS(render_exports));
+    var hoursBlock = (init_hours_block(), __toCommonJS(hours_block_exports));
+    var { NOTICE_PREFIX: NOTICE_PREFIX2 } = (init_decorate(), __toCommonJS(decorate_exports));
     var { PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2 } = (init_settings(), __toCommonJS(settings_exports));
     var {
       describeReason: describeReason2,
@@ -2420,7 +2442,7 @@ var require_backfill = __commonJS({
       return [...days].sort();
     }
     function eligibleDays(period, days, snapshot, settings) {
-      return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
+      return days.filter((day) => hasRenderableActivity2(period, [day], snapshot, settings));
     }
     function groupByKey(moment2, days, format) {
       const groups = /* @__PURE__ */ new Map();
@@ -2434,7 +2456,7 @@ var require_backfill = __commonJS({
       }
       return groups;
     }
-    async function computePlan(env, { write, calendar = null }) {
+    async function computePlan(env, { write: write2, calendar = null }) {
       const plan = {
         rows: [],
         totals: emptyTotals(),
@@ -2445,7 +2467,7 @@ var require_backfill = __commonJS({
         warning: BACKFILL_WARNING2
       };
       try {
-        const prepared = await snapshotModule.prepareSnapshot(env, { write });
+        const prepared = await snapshotModule.prepareSnapshot(env, { write: write2 });
         const read = prepared.read;
         plan.snapshot = snapshotModule.snapshotInfo(read);
         const snapshot = read.snapshot;
@@ -2457,7 +2479,7 @@ var require_backfill = __commonJS({
         );
         if (PERIODS2.every((period) => eligibleByPeriod.get(period).length === 0)) {
           plan.summary = selectionSummary2(plan, defaultSelection2(plan));
-          plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText3()}`;
+          plan.notice = `${NOTICE_PREFIX2}${noRenderableActivityToBackfillText3()}`;
           return plan;
         }
         const calendarConfig = calendar || readCalendarConfiguration2(env);
@@ -2542,7 +2564,7 @@ var require_backfill = __commonJS({
         plan.rows = [];
         plan.totals = emptyTotals();
         plan.summary = selectionSummary2(plan, defaultSelection2(plan));
-        plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN3}`;
+        plan.notice = `${NOTICE_PREFIX2}the backfill plan could not be prepared. ${TRY_AGAIN3}`;
         return plan;
       }
     }
@@ -2560,7 +2582,7 @@ var require_backfill = __commonJS({
       }
     }
     function contentForCreate(recognition, snapshot, settings, context) {
-      return `${renderBlock(recognition, snapshot, settings, { ...context, eol: "\n" })}
+      return `${renderBlock2(recognition, snapshot, settings, { ...context, eol: "\n" })}
 `;
     }
     async function executeBackfill(env, selection) {
@@ -2578,7 +2600,7 @@ var require_backfill = __commonJS({
         (Array.isArray(selection) ? selection : []).filter((period) => PERIODS2.includes(period))
       );
       if (selected.size === 0) {
-        result.notice = `${NOTICE_PREFIX}${nothingSelectedText2()}`;
+        result.notice = `${NOTICE_PREFIX2}${nothingSelectedText2()}`;
         return result;
       }
       try {
@@ -2587,7 +2609,7 @@ var require_backfill = __commonJS({
         result.snapshot = plan.snapshot;
         const read = await snapshotModule.readSnapshot(env);
         if (!read.snapshot) {
-          result.notice = `${NOTICE_PREFIX}${noBackfillSnapshotText2()}`;
+          result.notice = `${NOTICE_PREFIX2}${noBackfillSnapshotText2()}`;
           return result;
         }
         const snapshot = read.snapshot;
@@ -2636,7 +2658,7 @@ var require_backfill = __commonJS({
               const writeResult = await hoursBlock.write(env.vault, note.path, {
                 insertion,
                 existing: "keep",
-                render: (eol) => renderBlock(recognition, snapshot, settings, {
+                render: (eol) => renderBlock2(recognition, snapshot, settings, {
                   calendar,
                   now: calendar.now(),
                   eol
@@ -2660,7 +2682,7 @@ var require_backfill = __commonJS({
         }
       } catch (error) {
         logFailure3("running the backfill", error);
-        result.notice = `${NOTICE_PREFIX}the backfill could not be completed; nothing else was written. ` + TRY_AGAIN3;
+        result.notice = `${NOTICE_PREFIX2}the backfill could not be completed; nothing else was written. ` + TRY_AGAIN3;
         return result;
       }
       const counts = `created ${noteCount(result.created)}, modified ${noteCount(
@@ -2669,7 +2691,7 @@ var require_backfill = __commonJS({
       const failedClause = result.failed > 0 ? `; ${noteCount(result.failed)} could not be written` : "";
       const age = result.snapshot ? `snapshot ${snapshotModule.formatAge(result.snapshot.ageMs)}` : "no hours snapshot available";
       const retry = result.failed > 0 ? BACKFILL_FAILED_RETRY2 : "";
-      result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
+      result.notice = `${NOTICE_PREFIX2}backfill ${counts} (${age})${failedClause}.${retry}`;
       return result;
     }
     module2.exports = {
@@ -2694,7 +2716,7 @@ var require_refresh = __commonJS({
     } = (init_periods(), __toCommonJS(periods_exports));
     var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
     var { prepareSnapshot: prepareSnapshot2, formatAge: formatAge2, snapshotInfo: snapshotInfo2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var { decorateNote, NOTICE_PREFIX } = require_decorate();
+    var { decorateNote: decorateNote2, NOTICE_PREFIX: NOTICE_PREFIX2 } = (init_decorate(), __toCommonJS(decorate_exports));
     var {
       noPeriodsReady: noPeriodsReady2,
       withConsequence: withConsequence2,
@@ -2715,7 +2737,7 @@ var require_refresh = __commonJS({
         changed: false,
         snapshot: null,
         reason: "no-usable-period",
-        notice: `${NOTICE_PREFIX}${withConsequence2(noPeriodsReady2(), "nothing was written")}`,
+        notice: `${NOTICE_PREFIX2}${withConsequence2(noPeriodsReady2(), "nothing was written")}`,
         results: []
       };
     }
@@ -2763,7 +2785,7 @@ var require_refresh = __commonJS({
     function summary({ scope, read, total, results, written, skipped, failed }) {
       const refreshed = total - skipped - failed;
       const age = read.snapshot ? `snapshot ${formatAge2(read.ageMs)}` : "no hours snapshot available";
-      let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
+      let notice = `${NOTICE_PREFIX2}refreshed ${refreshed} ${plural(
         refreshed,
         "periodic note",
         "periodic notes"
@@ -2799,7 +2821,7 @@ var require_refresh = __commonJS({
       let failed = 0;
       for (const path of paths) {
         try {
-          const outcome2 = await decorateNote(env, path, "refresh", { prepared, calendar });
+          const outcome2 = await decorateNote2(env, path, "refresh", { prepared, calendar });
           const nothingToShow = outcome2.reason === "no-renderable-data";
           const success = outcome2.status === "written" || outcome2.status === "unchanged" || nothingToShow;
           if (outcome2.status === "written") written += 1;
@@ -3149,12 +3171,6 @@ var init_setup_health = __esm({
 });
 
 // src/example.ts
-var example_exports = {};
-__export(example_exports, {
-  EXAMPLE_NOW: () => EXAMPLE_NOW,
-  EXAMPLE_REFERENCE_DATES: () => EXAMPLE_REFERENCE_DATES,
-  exampleSnapshot: () => exampleSnapshot
-});
 function quarterHours(hours) {
   return Math.max(1, Math.round(hours * 4)) * QUARTER_HOUR_MS;
 }
@@ -3222,120 +3238,124 @@ var init_example = __esm({
   }
 });
 
-// src/preview.js
-var require_preview = __commonJS({
-  "src/preview.js"(exports2, module2) {
+// src/preview.ts
+var preview_exports = {};
+__export(preview_exports, {
+  PREVIEW_VIEWS: () => PREVIEW_VIEWS,
+  notePreview: () => notePreview,
+  notePreviews: () => notePreviews,
+  sectionSamples: () => sectionSamples
+});
+function viewLabel(period, view) {
+  return view === "example" ? "Example" : OWN_VIEW_LABELS[period][view];
+}
+function withSections(settings, period, sections) {
+  const periods = { ...settings.periods || {} };
+  periods[period] = { ...periods[period] || {}, sections };
+  return { ...settings, periods };
+}
+function withStillOn(settings, period, section) {
+  if (!section) return settings;
+  const sections = { ...((settings.periods || {})[period] || {}).sections || {}, [section]: true };
+  return withSections(settings, period, sections);
+}
+function renderExample(calendar, settings, period) {
+  const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], "YYYY-MM-DD", true);
+  const rendered = renderBlockBody(
+    { period, days: periodDaysAt(period, date) },
+    exampleSnapshot(),
+    settings,
+    { calendar, now: calendar.moment(EXAMPLE_NOW, "YYYY-MM-DDTHH:mm:ss", true) }
+  );
+  return { ...rendered, date };
+}
+function noteName(calendar, period, date) {
+  const config = calendar.periods[period];
+  if (!config.format.trim()) return { title: "", path: "" };
+  const path = periodNotePath(config.folder, config.format, date);
+  return { title: basenameOf(path).replace(/\.md$/i, ""), path };
+}
+function previewOf(calendar, settings, period, view, snapshot) {
+  const label = viewLabel(period, view);
+  if (view === "example") {
+    const { body: body2, sections: sections2, parts: parts2, date: date2 } = renderExample(calendar, settings, period);
+    return { period, view, label, available: true, ...noteName(calendar, period, date2), markdown: body2, sections: sections2, parts: parts2 };
+  }
+  if (!snapshot) {
+    return { period, view, label, available: false, title: "", path: "", markdown: "", sections: [], parts: {} };
+  }
+  const now = calendar.now();
+  const date = view === "last" ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
+  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+    calendar,
+    now
+  });
+  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+}
+async function notePreview(env, period, view, { stillOn = null } = {}) {
+  if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
+  if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
+  const calendar = readCalendarConfiguration(env);
+  const settings = withStillOn(env.settings(), period, stillOn);
+  const snapshot = view === "example" ? null : (await readSnapshot(env)).snapshot;
+  return previewOf(calendar, settings, period, view, snapshot);
+}
+async function notePreviews(env, period, { stillOn = null } = {}) {
+  if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
+  const calendar = readCalendarConfiguration(env);
+  const settings = withStillOn(env.settings(), period, stillOn);
+  const { snapshot } = await readSnapshot(env);
+  return Object.fromEntries(
+    PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)])
+  );
+}
+function sampleSettings(settings, period, section) {
+  const sections = {};
+  for (const name of applicableSections(period)) sections[name] = false;
+  sections[section] = true;
+  if (SECTION_ADD_ONS[section]) sections[SECTION_ADD_ONS[section]] = true;
+  const showShare = section === "shareChange" ? true : settings.showShare;
+  return withSections({ ...settings, heading: "", showShare }, period, sections);
+}
+function sampleText(body) {
+  const lines = body.split(/\r?\n/).filter((line) => line.trim() !== "");
+  if (lines.length === 0) return "";
+  if (!lines[0].startsWith("|")) return lines[0].replace(/\*\*/g, "");
+  const firstRow = lines.find((line, index) => index > 1 && line.startsWith("|"));
+  return firstRow ? `${lines[0]}
+${firstRow}` : lines[0];
+}
+function sectionSamples(env, periods = []) {
+  const calendar = readCalendarConfiguration(env);
+  const settings = env.settings();
+  const samples = {};
+  const order = [...periods.filter((period) => PERIODS.includes(period)), ...PERIODS];
+  for (const period of order) {
+    for (const section of applicableSections(period)) {
+      if (samples[section]) continue;
+      const { body } = renderExample(calendar, sampleSettings(settings, period, section), period);
+      samples[section] = { period, text: sampleText(body) };
+    }
+  }
+  return samples;
+}
+var PREVIEW_VIEWS, OWN_VIEW_LABELS;
+var init_preview = __esm({
+  "src/preview.ts"() {
     "use strict";
-    var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var { readSnapshot: readSnapshot2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var { UNIT_BY_PERIOD: UNIT_BY_PERIOD2, basenameOf: basenameOf2, periodDaysAt: periodDaysAt2, periodNotePath: periodNotePath2 } = (init_periods(), __toCommonJS(periods_exports));
-    var { SECTION_ADD_ONS: SECTION_ADD_ONS2, applicableSections, renderBlockBody } = require_render();
-    var { PERIODS: PERIODS2 } = (init_settings(), __toCommonJS(settings_exports));
-    var { EXAMPLE_REFERENCE_DATES: EXAMPLE_REFERENCE_DATES2, EXAMPLE_NOW: EXAMPLE_NOW2, exampleSnapshot: exampleSnapshot2 } = (init_example(), __toCommonJS(example_exports));
-    var PREVIEW_VIEWS = ["example", "last", "soFar"];
-    var OWN_VIEW_LABELS = {
+    init_calendar();
+    init_snapshot();
+    init_periods();
+    init_render();
+    init_settings();
+    init_example();
+    PREVIEW_VIEWS = ["example", "last", "soFar"];
+    OWN_VIEW_LABELS = {
       daily: { last: "Yesterday", soFar: "Today" },
       weekly: { last: "Last week", soFar: "This week so far" },
       monthly: { last: "Last month", soFar: "This month so far" },
       quarterly: { last: "Last quarter", soFar: "This quarter so far" },
       yearly: { last: "Last year", soFar: "This year so far" }
-    };
-    function viewLabel(period, view) {
-      return view === "example" ? "Example" : OWN_VIEW_LABELS[period][view];
-    }
-    function withSections(settings, period, sections) {
-      const periods = { ...settings.periods || {} };
-      periods[period] = { ...periods[period] || {}, sections };
-      return { ...settings, periods };
-    }
-    function withStillOn(settings, period, section) {
-      if (!section) return settings;
-      const sections = { ...((settings.periods || {})[period] || {}).sections || {}, [section]: true };
-      return withSections(settings, period, sections);
-    }
-    function renderExample(calendar, settings, period) {
-      const date = calendar.moment(EXAMPLE_REFERENCE_DATES2[period], "YYYY-MM-DD", true);
-      const rendered = renderBlockBody(
-        { period, days: periodDaysAt2(period, date) },
-        exampleSnapshot2(),
-        settings,
-        { calendar, now: calendar.moment(EXAMPLE_NOW2, "YYYY-MM-DDTHH:mm:ss", true) }
-      );
-      return { ...rendered, date };
-    }
-    function noteName(calendar, period, date) {
-      const config = calendar.periods[period];
-      if (!config.format.trim()) return { title: "", path: "" };
-      const path = periodNotePath2(config.folder, config.format, date);
-      return { title: basenameOf2(path).replace(/\.md$/i, ""), path };
-    }
-    function previewOf(calendar, settings, period, view, snapshot) {
-      const label = viewLabel(period, view);
-      if (view === "example") {
-        const { body: body2, sections: sections2, parts: parts2, date: date2 } = renderExample(calendar, settings, period);
-        return { period, view, label, available: true, ...noteName(calendar, period, date2), markdown: body2, sections: sections2, parts: parts2 };
-      }
-      if (!snapshot) {
-        return { period, view, label, available: false, title: "", path: "", markdown: "", sections: [], parts: {} };
-      }
-      const now = calendar.now();
-      const date = view === "last" ? now.clone().subtract(1, UNIT_BY_PERIOD2[period]) : now.clone();
-      const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt2(period, date) }, snapshot, settings, {
-        calendar,
-        now
-      });
-      return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
-    }
-    async function notePreview(env, period, view, { stillOn = null } = {}) {
-      if (!PERIODS2.includes(period)) throw new Error(`unknown period ${period}`);
-      if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
-      const calendar = readCalendarConfiguration2(env);
-      const settings = withStillOn(env.settings(), period, stillOn);
-      const snapshot = view === "example" ? null : (await readSnapshot2(env)).snapshot;
-      return previewOf(calendar, settings, period, view, snapshot);
-    }
-    async function notePreviews(env, period, { stillOn = null } = {}) {
-      if (!PERIODS2.includes(period)) throw new Error(`unknown period ${period}`);
-      const calendar = readCalendarConfiguration2(env);
-      const settings = withStillOn(env.settings(), period, stillOn);
-      const { snapshot } = await readSnapshot2(env);
-      return Object.fromEntries(PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)]));
-    }
-    function sampleSettings(settings, period, section) {
-      const sections = {};
-      for (const name of applicableSections(period)) sections[name] = false;
-      sections[section] = true;
-      if (SECTION_ADD_ONS2[section]) sections[SECTION_ADD_ONS2[section]] = true;
-      const showShare = section === "shareChange" ? true : settings.showShare;
-      return withSections({ ...settings, heading: "", showShare }, period, sections);
-    }
-    function sampleText(body) {
-      const lines = body.split(/\r?\n/).filter((line) => line.trim() !== "");
-      if (lines.length === 0) return "";
-      if (!lines[0].startsWith("|")) return lines[0].replace(/\*\*/g, "");
-      const firstRow = lines.find((line, index) => index > 1 && line.startsWith("|"));
-      return firstRow ? `${lines[0]}
-${firstRow}` : lines[0];
-    }
-    function sectionSamples(env, periods = []) {
-      const calendar = readCalendarConfiguration2(env);
-      const settings = env.settings();
-      const samples = {};
-      const order = [...periods.filter((period) => PERIODS2.includes(period)), ...PERIODS2];
-      for (const period of order) {
-        for (const section of applicableSections(period)) {
-          if (samples[section]) continue;
-          const { body } = renderExample(calendar, sampleSettings(settings, period, section), period);
-          samples[section] = { period, text: sampleText(body) };
-        }
-      }
-      return samples;
-    }
-    module2.exports = {
-      PREVIEW_VIEWS,
-      notePreview,
-      notePreviews,
-      sectionSamples
     };
   }
 });
@@ -3517,15 +3537,15 @@ var require_engine = __commonJS({
     var periods = (init_periods(), __toCommonJS(periods_exports));
     var settingsModule = (init_settings(), __toCommonJS(settings_exports));
     var snapshotModule = (init_snapshot(), __toCommonJS(snapshot_exports));
-    var renderModule = require_render();
+    var renderModule = (init_render(), __toCommonJS(render_exports));
     var sectionsModule = (init_sections(), __toCommonJS(sections_exports));
     var discoverModule = (init_discover(), __toCommonJS(discover_exports));
     var backfillModule = require_backfill();
-    var { decorateNote } = require_decorate();
+    var { decorateNote: decorateNote2 } = (init_decorate(), __toCommonJS(decorate_exports));
     var refreshModule = require_refresh();
     var weekendModule = (init_weekend(), __toCommonJS(weekend_exports));
     var { setupHealth: setupHealth2 } = (init_setup_health(), __toCommonJS(setup_health_exports));
-    var previewModule = require_preview();
+    var previewModule = (init_preview(), __toCommonJS(preview_exports));
     var importModule = (init_import(), __toCommonJS(import_exports));
     var { DAY_NAMES: DAY_NAMES3 } = (init_weekdays(), __toCommonJS(weekdays_exports));
     function createEngine2(env) {
@@ -3546,10 +3566,10 @@ var require_engine = __commonJS({
           return snapshotModule.readSnapshot(env);
         },
         onNoteCreated(path) {
-          return decorateNote(env, path, "create");
+          return decorateNote2(env, path, "create");
         },
         refreshNote(path) {
-          return decorateNote(env, path, "refresh");
+          return decorateNote2(env, path, "refresh");
         },
         refreshToday() {
           return refreshModule.refreshToday(env);
@@ -4200,7 +4220,7 @@ var require_notes_page_view = __commonJS({
 var require_note_preview_view = __commonJS({
   "src/note-preview-view.js"(exports2, module2) {
     "use strict";
-    var { PERIODS: PERIODS2, PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2, PREVIEW_VIEWS, SECTION_LABELS: SECTION_LABELS2, periodsOn: periodsOn3 } = require_engine();
+    var { PERIODS: PERIODS2, PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2, PREVIEW_VIEWS: PREVIEW_VIEWS2, SECTION_LABELS: SECTION_LABELS2, periodsOn: periodsOn3 } = require_engine();
     var { card: card2, navBlock } = require_settings_frame_view();
     var { glow } = require_notes_page_view();
     var EASING = "cubic-bezier(.2,.8,.2,1)";
@@ -4435,7 +4455,7 @@ var require_note_preview_view = __commonJS({
         this.drawSwitch(
           this.viewBar,
           "view",
-          PREVIEW_VIEWS.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
+          PREVIEW_VIEWS2.filter((view) => previews[view].available).map((view) => [view, previews[view].label]),
           this.state.view,
           (key) => this.pickView(key)
         );

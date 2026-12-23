@@ -36,7 +36,7 @@ looked current while the plugin had stopped updating it.
 
 ### One strict line grammar
 
-The hours block module (`src/hours-block.js`) owns the one parser, and every
+The hours block module (`src/hours-block.ts`) owns the one parser, and every
 operation finds and places the block through it. The renderer only produces the
 block, marker strings included. A marker is accepted only when a line is exactly
 the marker token at column zero, after trimming trailing spaces and tabs.

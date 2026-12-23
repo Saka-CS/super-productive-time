@@ -55,7 +55,7 @@
  *                        Reads the settings and the snapshot afresh on every
  *                        call; never builds, detects or writes.
  * `notePreview(period, view, {stillOn})`
- *                        the note preview (src/preview.js): the hours block
+ *                        the note preview (src/preview.ts): the hours block
  *                        `period`'s note would get in `view` ('example',
  *                        'last' or 'soFar'), with its title, path, the
  *                        sections it shows and where each sits. Never writes.
@@ -167,15 +167,15 @@
 const periods = require('./periods.ts');
 const settingsModule = require('./settings.ts');
 const snapshotModule = require('./snapshot.ts');
-const renderModule = require('./render.js');
+const renderModule = require('./render.ts');
 const sectionsModule = require('./sections.ts');
 const discoverModule = require('./discover.ts');
 const backfillModule = require('./backfill.js');
-const { decorateNote } = require('./decorate.js');
+const { decorateNote } = require('./decorate.ts');
 const refreshModule = require('./refresh.js');
 const weekendModule = require('./weekend.ts');
 const { setupHealth } = require('./setup-health.ts');
-const previewModule = require('./preview.js');
+const previewModule = require('./preview.ts');
 const importModule = require('./import.ts');
 const { DAY_NAMES } = require('./weekdays.ts');
 

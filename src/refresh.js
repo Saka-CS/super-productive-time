@@ -15,7 +15,7 @@ const {
 } = require('./periods.ts');
 const { readCalendarConfiguration } = require('./calendar.ts');
 const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.ts');
-const { decorateNote, NOTICE_PREFIX } = require('./decorate.js');
+const { decorateNote, NOTICE_PREFIX } = require('./decorate.ts');
 const {
   noPeriodsReady,
   withConsequence,

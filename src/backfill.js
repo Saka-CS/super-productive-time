@@ -14,9 +14,9 @@ const periods = require('./periods.ts');
 const { readCalendarConfiguration } = require('./calendar.ts');
 const snapshotModule = require('./snapshot.ts');
 const { DAY_KEY, isPlainObject } = require('./backups.ts');
-const { renderBlock, hasRenderableActivity } = require('./render.js');
-const hoursBlock = require('./hours-block.js');
-const { NOTICE_PREFIX } = require('./decorate.js');
+const { renderBlock, hasRenderableActivity } = require('./render.ts');
+const hoursBlock = require('./hours-block.ts');
+const { NOTICE_PREFIX } = require('./decorate.ts');
 const { PERIOD_SHORT_LABELS } = require('./settings.ts');
 const {
   describeReason,
