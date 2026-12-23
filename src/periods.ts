@@ -7,7 +7,9 @@
 //
 // A note is a periodic note only when
 //   1. its path sits inside that period's configured folder, and
-//   2. its basename round-trips through that period's configured moment format.
+//   2. its basename round-trips through that period's configured moment format;
+//      for a daily note whose format puts part of the date in folders, its
+//      whole path below the Daily folder does.
 // The longest (most specific) matching folder wins.
 
 import type moment from 'moment';
@@ -27,7 +29,8 @@ export type PeriodReason =
   | 'disabled-in-settings'
   | 'empty-folder'
   | 'empty-format'
-  | 'iso-weekly-format';
+  | 'iso-weekly-format'
+  | 'partial-date-format';
 
 /** One period's configuration with the usable-period rule applied. */
 export interface PeriodEntry {
@@ -58,7 +61,10 @@ export interface PeriodRow {
 export interface RecognizedNote {
   recognized: true;
   period: Period;
-  /** the note's title, which names the period */
+  /**
+   * what names the period: the note's title, or its path below the Daily
+   * folder when the format spreads the date over folders
+   */
   key: string;
   format: string;
   folder: string;
@@ -81,6 +87,8 @@ export interface UnrecognizedNote {
     period: Period;
     format?: string | null;
     reason?: PeriodReason | null;
+    /** true when the format reads the note's path, not only its title */
+    readsPath?: boolean;
   };
 }
 
@@ -143,9 +151,10 @@ function removeEscapedCharacters(format: string): string {
 /**
  * Only the last `/` segment of a format names the file, because a filename
  * cannot contain a slash. Recognition reads that segment, as the tools that
- * create periodic notes do.
+ * create periodic notes do; only Daily formats may also need their folders
+ * (`readPeriodKey`).
  */
-export function effectiveFormat(format: string): string {
+function effectiveFormat(format: string): string {
   const value = String(format || '');
   return value.split('/').pop() || value;
 }
@@ -164,27 +173,64 @@ function isAmbiguousWeeklyFormat(format: string, period: Period): boolean {
   );
 }
 
-/**
- * The date a period key names. Returns null when the key does not parse.
- */
-function parsePeriodKey(
+/** The date `text` names when it round-trips through `pattern`, or null. */
+function parseExactly(
   moment: PrivateDates['moment'],
-  key: string,
+  text: string,
+  pattern: string,
+): moment.Moment | null {
+  const parsed = moment(text, pattern, true);
+  return parsed.isValid() && parsed.format(pattern) === text ? parsed : null;
+}
+
+/** The date a note's title names in one period's format, or null. */
+function parseTitle(
+  moment: PrivateDates['moment'],
+  title: string,
   period: Period,
   format: string,
 ): moment.Moment | null {
   const pattern = effectiveFormat(format);
   if (!pattern) return null;
+  if (!isAmbiguousWeeklyFormat(pattern, period)) return parseExactly(moment, title, pattern);
 
-  const parsed = moment(key, pattern, true);
-  if (!parsed.isValid()) return null;
+  if (!moment(title, pattern, true).isValid()) return null;
+  const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
+  const parsed = moment(title, stripped, false);
+  return parsed.format(pattern) === title ? parsed : null;
+}
 
-  if (isAmbiguousWeeklyFormat(pattern, period)) {
-    const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
-    return moment(key, stripped, false);
-  }
+/** A format's slashes as they end up in a note's path: single, none at the ends. */
+function pathFormat(format: string): string {
+  return format.replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
+}
 
-  return parsed;
+/**
+ * Two days that share no year, month or day of the month. Neither is the first
+ * of its month or in January, which moment fills in for a missing part, and one
+ * is not in its quarter's first month, which moment fills in for a quarter.
+ */
+const PROBE_DAYS = [
+  [2019, 9, 14],
+  [2022, 11, 25],
+];
+
+/**
+ * Whether `format` names a full date: moment reads the same day back from what
+ * the format writes. Asking moment covers every way to write a date (`L`,
+ * `DDDD`, `Do`, ...) without a list of tokens.
+ */
+function namesFullDate({ englishMoment }: PrivateDates, format: string): boolean {
+  return PROBE_DAYS.every((day) => {
+    const date = englishMoment(day);
+    const parsed = englishMoment(date.format(format), format, true);
+    return parsed.isValid() && parsed.isSame(date, 'day');
+  });
+}
+
+/** Whether a Daily format needs its date folders: its filename alone is not a full date. */
+function spreadsDateOverFolders(dates: PrivateDates, entry: PeriodEntry): boolean {
+  return entry.period === 'daily' && !namesFullDate(dates, effectiveFormat(entry.format));
 }
 
 /**
@@ -200,8 +246,8 @@ function usesIsoWeekTokens(format: string): boolean {
 /**
  * Applies the usable-period rule to every period: a period is usable when it
  * is on, its folder is set and its format is set (for weekly, without ISO week
- * tokens). An empty folder never means
- * the whole vault. Returns one entry per period, in period order, with
+ * tokens; for daily, naming a full date). An empty folder never means the whole
+ * vault. Returns one entry per period, in period order, with
  * `usable` and the stable `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
  * format while the Daily folder is missing.
@@ -217,6 +263,9 @@ function periodEntries(calendar: CalendarConfiguration): PeriodEntry[] {
     else if (!folder) reason = 'empty-folder';
     else if (!format.trim()) reason = 'empty-format';
     else if (period === 'weekly' && usesIsoWeekTokens(format)) reason = 'iso-weekly-format';
+    else if (period === 'daily' && !namesFullDate(calendar, pathFormat(format))) {
+      reason = 'partial-date-format';
+    }
 
     return { period, format, folder, usable: reason === null, reason };
   });
@@ -227,35 +276,66 @@ export function usablePeriods(calendar: CalendarConfiguration): PeriodEntry[] {
   return periodEntries(calendar).filter((entry) => entry.usable);
 }
 
-/** Whether a basename round-trips through one period's configured format. */
-function matchesFormat(moment: PrivateDates['moment'], entry: PeriodEntry, key: string): boolean {
-  if (!entry.format) return false;
-  const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
-  return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
+/** `path` without its `.md`. */
+function withoutExtension(path: string): string {
+  return path.replace(/\.md$/i, '');
 }
 
 /**
- * The one period whose filename format a note's basename matches, usable or
- * not. Zero or several matching periods are ambiguous and return null.
+ * The date `entry`'s format reads from a note, and the key that names it.
+ * A daily note is read from `datedPath`, its path below the Daily folder, as
+ * Obsidian's core Daily notes does; failing that from its title, but only when
+ * the filename part of the format names a full date. Every other period is
+ * read from the title alone.
  */
-function singleInferredPeriod(
-  env: EngineEnv,
-  calendar: CalendarConfiguration,
-  path: string,
-): PeriodEntry | null {
-  const key = basenameOf(path).replace(/\.md$/i, '');
-  const matches = periodEntries(calendar).filter((entry) =>
-    matchesFormat(calendar.moment, entry, key),
-  );
+function readPeriodKey(
+  dates: PrivateDates,
+  entry: PeriodEntry,
+  datedPath: string,
+): { key: string; date: moment.Moment } | null {
+  const title = datedPath.slice(datedPath.lastIndexOf('/') + 1);
+  if (!spreadsDateOverFolders(dates, entry)) {
+    // The title of a note whose whole path matches is that same full date.
+    const date = parseTitle(dates.moment, title, entry.period, entry.format);
+    return date && { key: title, date };
+  }
+  const date = parseExactly(dates.moment, datedPath, pathFormat(entry.format));
+  return date && { key: datedPath, date };
+}
+
+/**
+ * Whether a note reads as one of `entry`'s, wherever it sits: as many trailing
+ * parts of its path as the format has are compared.
+ */
+function matchesFormat(dates: PrivateDates, entry: PeriodEntry, path: string): boolean {
+  if (!entry.format) return false;
+  const parts = pathFormat(entry.format).split('/').length;
+  const trailing = withoutExtension(path).split('/').slice(-parts).join('/');
+  return readPeriodKey(dates, entry, trailing) !== null;
+}
+
+/**
+ * The one period whose filename format a note matches, usable or not. Zero or
+ * several matching periods are ambiguous and return null.
+ */
+function singleInferredPeriod(calendar: CalendarConfiguration, path: string): PeriodEntry | null {
+  const matches = periodEntries(calendar).filter((entry) => matchesFormat(calendar, entry, path));
   return matches.length === 1 ? matches[0]! : null;
 }
 
 /** Diagnosis for a note inside exactly one period's folder but with a wrong title. */
-function titleFormatDiagnostics(candidates: PeriodEntry[]): { period: Period; format: string } | null {
+function titleFormatDiagnostics(
+  dates: PrivateDates,
+  candidates: PeriodEntry[],
+): UnrecognizedNote['diagnostics'] | null {
   if (candidates.length !== 1) return null;
   const entry = candidates[0]!;
   if (!entry.format) return null;
-  return { period: entry.period, format: entry.format };
+  return {
+    period: entry.period,
+    format: entry.format,
+    ...(spreadsDateOverFolders(dates, entry) ? { readsPath: true } : {}),
+  };
 }
 
 /**
@@ -333,9 +413,9 @@ export function recognizeNote(
     return { recognized: false, reason: 'not-a-markdown-note' };
   }
 
-  // A title that names one period that is not usable is reported as that
+  // A note that reads as one period that is not usable is reported as that
   // period's problem, wherever the note sits and whatever else is usable.
-  const inferred = singleInferredPeriod(env, calendar, normalized);
+  const inferred = singleInferredPeriod(calendar, normalized);
   const notUsable = inferred && !inferred.usable ? inferred : null;
   const usable = usablePeriods(calendar);
   if (notUsable || usable.length === 0) {
@@ -354,7 +434,6 @@ export function recognizeNote(
     };
   }
 
-  const key = basenameOf(normalized).replace(/\.md$/i, '');
   const candidates = usable
     .filter((entry) => isInsideFolder(normalized, entry.folder))
     .sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
@@ -367,14 +446,18 @@ export function recognizeNote(
     };
   }
 
-  const moment = calendar.moment;
   for (const entry of candidates) {
-    const parsed = parsePeriodKey(moment, key, entry.period, entry.format);
-    if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
+    const read = readPeriodKey(
+      calendar,
+      entry,
+      withoutExtension(normalized.slice(entry.folder.length + 1)),
+    );
+    if (!read) continue;
 
+    const { key, date } = read;
     const unit = UNIT_BY_PERIOD[entry.period];
-    const start = parsed.clone().startOf(unit);
-    const end = parsed.clone().endOf(unit);
+    const start = date.clone().startOf(unit);
+    const end = date.clone().endOf(unit);
     return {
       recognized: true,
       period: entry.period,
@@ -383,14 +466,20 @@ export function recognizeNote(
       folder: entry.folder,
       startDate: formatDayKey(start),
       endDate: formatDayKey(end),
-      days: rangeDays(parsed, unit),
+      days: rangeDays(date, unit),
     };
   }
 
-  const titleDiagnostics = titleFormatDiagnostics(candidates);
+  const titleDiagnostics = titleFormatDiagnostics(calendar, candidates);
   return {
     recognized: false,
     reason: 'title-does-not-match-format',
     ...(titleDiagnostics ? { diagnostics: titleDiagnostics } : {}),
   };
+}
+
+/** What a notice calls the note at `path`: its period key, or its title when it has none. */
+export function noteNameOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
+  const recognition = recognizeNote(env, path, calendar);
+  return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }

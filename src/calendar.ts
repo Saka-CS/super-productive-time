@@ -20,13 +20,18 @@ interface PeriodConfiguration {
   format: string;
 }
 
-/** The operation's dates, both in the plugin's private locale. */
+/** The operation's dates, in the plugin's private locale unless said otherwise. */
 export interface PrivateDates {
   /**
    * moment in the plugin's private locale: every period key, span and week
    * goes through it, never through the shared locale
    */
   moment: (input?: moment.MomentInput, format?: string, strict?: boolean) => moment.Moment;
+  /**
+   * the same in English, for questions about a format itself: moment cannot
+   * read back some languages' month names, whatever the format
+   */
+  englishMoment: PrivateDates['moment'];
   /** the clock in the private locale */
   now: () => moment.Moment;
 }
@@ -96,9 +101,9 @@ function privateDates(env: EngineEnv, weekStart: number): PrivateDates {
   const lib = env.moment;
   const language = typeof env.language === 'function' ? env.language() : 'en';
   const locale = privateLocale(lib, language, weekStart);
-  const dates: PrivateDates['moment'] = (input, format, strict) =>
-    format === undefined ? lib(input).locale(locale) : lib(input, format, locale, strict);
-  return { moment: dates, now: () => env.now().clone().locale(locale) };
+  const datesIn = (name: string): PrivateDates['moment'] => (input, format, strict) =>
+    format === undefined ? lib(input).locale(name) : lib(input, format, name, strict);
+  return { moment: datesIn(locale), englishMoment: datesIn('en'), now: () => env.now().clone().locale(locale) };
 }
 
 /**

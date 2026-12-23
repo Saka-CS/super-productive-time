@@ -19,6 +19,9 @@ lives in its own settings.
 
 - Each of the five periods has an on/off switch, a folder and a filename format. A period is
   usable only when it is on and its folder is set; an empty folder never means the whole vault.
+  A Daily format must also name a full date (year, month and day). Its folder part may hold some
+  of it, as in `YYYY/MM/DD`: like Obsidian's core Daily notes, the plugin then reads the date from
+  the note's path below the Daily folder. The other periods are read from the filename only (#96).
   A fresh install has the standard formats filled in, every folder empty, and only daily and
   weekly switched on, so nothing is written until a folder is chosen.
 - There is one series per period. Calendar Plus's second daily series is not carried over.

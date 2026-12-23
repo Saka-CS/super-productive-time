@@ -43,6 +43,7 @@ interface RecognitionRefusal {
     period?: Period;
     reason?: string | null;
     format?: string | null;
+    readsPath?: boolean;
   } | null;
 }
 
@@ -236,6 +237,10 @@ const REASONS: Record<string, (context: { label: string }) => { cause: string; f
   'iso-weekly-format': ({ label }) => ({
     cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
     fix: 'Use gggg for the year and ww for the week',
+  }),
+  'partial-date-format': ({ label }) => ({
+    cause: `the ${label} filename format does not name a full date (year, month and day)`,
+    fix: `Put the year, month and day in the ${label} filename format`,
   }),
 };
 
@@ -452,8 +457,9 @@ export function recognitionText(recognition: RecognitionRefusal): string {
     case 'title-does-not-match-format':
       if (label && diagnostics.format) {
         return (
-          `this note's title doesn't match the ${label} ` +
-          `filename format (${diagnostics.format}). Rename the note to match that format or ` +
+          `this note's ${diagnostics.readsPath ? 'path' : 'title'} doesn't match the ${label} ` +
+          `filename format (${diagnostics.format}). ` +
+          `${diagnostics.readsPath ? 'Move or rename' : 'Rename'} the note to match that format or ` +
           `change the format in Super Productive Time settings; ${written}.`
         );
       }

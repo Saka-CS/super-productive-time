@@ -29,7 +29,7 @@ The plugin is not in Obsidian's community plugin list yet, so you copy it in by 
 
 Open **Settings → Super Productive Time**.
 
-1. On the **Notes** page, switch on each kind of note you use and choose its folder. Check that the filename format matches your note titles.
+1. On the **Notes** page, switch on each kind of note you use and choose its folder. Check that the filename format matches your note titles. A daily format may put part of the date in folders, such as `YYYY/MM/DD`, but it must include the year, month and day.
 2. On the **General** page, set the first day of your week.
 3. Look at the setup health card at the top of **General**. It names anything that is missing and has a button to fix it.
 
@@ -75,7 +75,7 @@ All devices must use the same config folder name. If you uninstall the plugin, t
 
 ## Common problems
 
-**No hours appear in a note.** Check that this kind of note is switched on, that the note is in the folder you chose, and that its title matches the filename format. A period with no tracked hours gets a block only if it has tasks done or focus sessions and that section is on.
+**No hours appear in a note.** Check that this kind of note is switched on, that the note is in the folder you chose, and that its title matches the filename format (for a daily format such as `YYYY/MM/DD`, its folders must match too). A period with no tracked hours gets a block only if it has tasks done or focus sessions and that section is on.
 
 **The phone shows no hours.** The snapshot file has not reached it. See [Sync and phones](#sync-and-phones).
 

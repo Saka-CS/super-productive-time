@@ -9,7 +9,7 @@ import {
   recognizeNote,
   normalizePath,
   periodNotePath,
-  basenameOf,
+  noteNameOf,
 } from './periods.ts';
 import type { PeriodEntry } from './periods.ts';
 import { readCalendarConfiguration } from './calendar.ts';
@@ -67,6 +67,8 @@ interface RefreshTally {
   written: number;
   skipped: number;
   failed: number;
+  /** what to call the notes that failed */
+  failedNames: string[];
 }
 
 function plural(count: number, singular: string, many: string): string {
@@ -158,6 +160,7 @@ function summary({
   written,
   skipped,
   failed,
+  failedNames,
 }: RefreshTally): Omit<RefreshOutcome, 'action' | 'snapshot'> {
   const refreshed = total - skipped - failed;
   const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : 'no hours snapshot available';
@@ -170,11 +173,8 @@ function summary({
   if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause(skipped)}`;
 
   if (failed > 0) {
-    const labels = results
-      .filter((result) => result.failed)
-      .map((result) => basenameOf(result.path).replace(/\.md$/i, ''));
     notice += `; ${failed} ${plural(failed, 'note', 'notes')} could not be refreshed`;
-    if (labels.length > 0) notice += `: ${labels.join(', ')}`;
+    if (failedNames.length > 0) notice += `: ${failedNames.join(', ')}`;
     notice += '. Refresh those notes individually for details.';
   } else {
     notice += '.';
@@ -257,6 +257,9 @@ async function refreshPaths(
     written,
     skipped,
     failed,
+    failedNames: results
+      .filter((result) => result.failed)
+      .map((result) => noteNameOf(env, result.path, calendar)),
   });
 
   return {

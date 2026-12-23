@@ -44,7 +44,15 @@ exactly one project; work with no explicit project belongs to the inbox project.
 quarterly, yearly. Use "period", not "periodicity" or "interval".
 
 **Periodic note** — A note that represents exactly one period. A note is a periodic note only if it
-lives in that period's configured folder *and* its title parses as that period's key.
+lives in that period's configured folder *and* its title parses as that period's key. A daily note's
+key may instead be spread over its date folders and title.
+
+**Date folder** — A folder below the Daily folder that the filename format names from the date, such
+as `2025` and `03` in `2025/03/04`. Only daily notes are read from their date folders. A daily note
+whose title is a full date is recognised wherever it sits below the Daily folder.
+
+**Full date** — A name that fixes one calendar day on its own: `2025-03-04` or `2025/03/04`, but not
+`03-04` or `04`. A Daily filename format must name a full date.
 
 **Period key** — The name that identifies a period: `2026-12-13`, `2026-W51`, `2026-12`,
 `2026-Q4`, `2026`. A key is unambiguous only together with its period. It is written in the

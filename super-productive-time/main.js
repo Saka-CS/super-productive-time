@@ -359,6 +359,10 @@ var REASONS = {
   "iso-weekly-format": ({ label }) => ({
     cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
     fix: "Use gggg for the year and ww for the week"
+  }),
+  "partial-date-format": ({ label }) => ({
+    cause: `the ${label} filename format does not name a full date (year, month and day)`,
+    fix: `Put the year, month and day in the ${label} filename format`
   })
 };
 function unknownReason({ label }) {
@@ -472,7 +476,7 @@ function recognitionText(recognition) {
       return `this note isn't a periodic note: it isn't inside a configured periodic-notes folder. Move it into a configured folder or set its folder in Super Productive Time settings; ${written}.`;
     case "title-does-not-match-format":
       if (label && diagnostics.format) {
-        return `this note's title doesn't match the ${label} filename format (${diagnostics.format}). Rename the note to match that format or change the format in Super Productive Time settings; ${written}.`;
+        return `this note's ${diagnostics.readsPath ? "path" : "title"} doesn't match the ${label} filename format (${diagnostics.format}). ${diagnostics.readsPath ? "Move or rename" : "Rename"} the note to match that format or change the format in Super Productive Time settings; ${written}.`;
       }
       return `this note isn't a periodic note: its title doesn't match the configured filename format. Rename the note to match the format or change it in Super Productive Time settings; ${written}.`;
     default:
@@ -680,8 +684,8 @@ function privateDates(env, weekStart) {
   const lib = env.moment;
   const language = typeof env.language === "function" ? env.language() : "en";
   const locale = privateLocale(lib, language, weekStart);
-  const dates = (input, format, strict) => format === void 0 ? lib(input).locale(locale) : lib(input, format, locale, strict);
-  return { moment: dates, now: () => env.now().clone().locale(locale) };
+  const datesIn = (name) => (input, format, strict) => format === void 0 ? lib(input).locale(name) : lib(input, format, name, strict);
+  return { moment: datesIn(locale), englishMoment: datesIn("en"), now: () => env.now().clone().locale(locale) };
 }
 function readCalendarConfiguration(env) {
   const settings = env.settings();
@@ -734,16 +738,35 @@ function isAmbiguousWeeklyFormat(format, period) {
   const clean = removeEscapedCharacters(format);
   return /w{1,2}/i.test(clean) && (/M{1,4}/.test(clean) || /D{1,4}/.test(clean));
 }
-function parsePeriodKey(moment2, key, period, format) {
+function parseExactly(moment2, text, pattern) {
+  const parsed = moment2(text, pattern, true);
+  return parsed.isValid() && parsed.format(pattern) === text ? parsed : null;
+}
+function parseTitle(moment2, title, period, format) {
   const pattern = effectiveFormat(format);
   if (!pattern) return null;
-  const parsed = moment2(key, pattern, true);
-  if (!parsed.isValid()) return null;
-  if (isAmbiguousWeeklyFormat(pattern, period)) {
-    const stripped = pattern.replace(/M{1,4}/g, "").replace(/D{1,4}/g, "");
-    return moment2(key, stripped, false);
-  }
-  return parsed;
+  if (!isAmbiguousWeeklyFormat(pattern, period)) return parseExactly(moment2, title, pattern);
+  if (!moment2(title, pattern, true).isValid()) return null;
+  const stripped = pattern.replace(/M{1,4}/g, "").replace(/D{1,4}/g, "");
+  const parsed = moment2(title, stripped, false);
+  return parsed.format(pattern) === title ? parsed : null;
+}
+function pathFormat(format) {
+  return format.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+}
+var PROBE_DAYS = [
+  [2019, 9, 14],
+  [2022, 11, 25]
+];
+function namesFullDate({ englishMoment }, format) {
+  return PROBE_DAYS.every((day) => {
+    const date = englishMoment(day);
+    const parsed = englishMoment(date.format(format), format, true);
+    return parsed.isValid() && parsed.isSame(date, "day");
+  });
+}
+function spreadsDateOverFolders(dates, entry) {
+  return entry.period === "daily" && !namesFullDate(dates, effectiveFormat(entry.format));
 }
 function usesIsoWeekTokens(format) {
   return /[GWE]/.test(removeEscapedCharacters(effectiveFormat(format)));
@@ -758,29 +781,46 @@ function periodEntries(calendar) {
     else if (!folder) reason = "empty-folder";
     else if (!format.trim()) reason = "empty-format";
     else if (period === "weekly" && usesIsoWeekTokens(format)) reason = "iso-weekly-format";
+    else if (period === "daily" && !namesFullDate(calendar, pathFormat(format))) {
+      reason = "partial-date-format";
+    }
     return { period, format, folder, usable: reason === null, reason };
   });
 }
 function usablePeriods(calendar) {
   return periodEntries(calendar).filter((entry) => entry.usable);
 }
-function matchesFormat(moment2, entry, key) {
-  if (!entry.format) return false;
-  const parsed = parsePeriodKey(moment2, key, entry.period, entry.format);
-  return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
+function withoutExtension(path) {
+  return path.replace(/\.md$/i, "");
 }
-function singleInferredPeriod(env, calendar, path) {
-  const key = basenameOf(path).replace(/\.md$/i, "");
-  const matches = periodEntries(calendar).filter(
-    (entry) => matchesFormat(calendar.moment, entry, key)
-  );
+function readPeriodKey(dates, entry, datedPath) {
+  const title = datedPath.slice(datedPath.lastIndexOf("/") + 1);
+  if (!spreadsDateOverFolders(dates, entry)) {
+    const date2 = parseTitle(dates.moment, title, entry.period, entry.format);
+    return date2 && { key: title, date: date2 };
+  }
+  const date = parseExactly(dates.moment, datedPath, pathFormat(entry.format));
+  return date && { key: datedPath, date };
+}
+function matchesFormat(dates, entry, path) {
+  if (!entry.format) return false;
+  const parts = pathFormat(entry.format).split("/").length;
+  const trailing = withoutExtension(path).split("/").slice(-parts).join("/");
+  return readPeriodKey(dates, entry, trailing) !== null;
+}
+function singleInferredPeriod(calendar, path) {
+  const matches = periodEntries(calendar).filter((entry) => matchesFormat(calendar, entry, path));
   return matches.length === 1 ? matches[0] : null;
 }
-function titleFormatDiagnostics(candidates) {
+function titleFormatDiagnostics(dates, candidates) {
   if (candidates.length !== 1) return null;
   const entry = candidates[0];
   if (!entry.format) return null;
-  return { period: entry.period, format: entry.format };
+  return {
+    period: entry.period,
+    format: entry.format,
+    ...spreadsDateOverFolders(dates, entry) ? { readsPath: true } : {}
+  };
 }
 function statusRow(entry) {
   const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
@@ -822,7 +862,7 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
   if (!/\.md$/i.test(normalized)) {
     return { recognized: false, reason: "not-a-markdown-note" };
   }
-  const inferred = singleInferredPeriod(env, calendar, normalized);
+  const inferred = singleInferredPeriod(calendar, normalized);
   const notUsable = inferred && !inferred.usable ? inferred : null;
   const usable = usablePeriods(calendar);
   if (notUsable || usable.length === 0) {
@@ -838,7 +878,6 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
       } : {}
     };
   }
-  const key = basenameOf(normalized).replace(/\.md$/i, "");
   const candidates = usable.filter((entry) => isInsideFolder(normalized, entry.folder)).sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
   if (candidates.length === 0) {
     return {
@@ -847,13 +886,17 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
       ...inferred ? { diagnostics: { period: inferred.period } } : {}
     };
   }
-  const moment2 = calendar.moment;
   for (const entry of candidates) {
-    const parsed = parsePeriodKey(moment2, key, entry.period, entry.format);
-    if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
+    const read = readPeriodKey(
+      calendar,
+      entry,
+      withoutExtension(normalized.slice(entry.folder.length + 1))
+    );
+    if (!read) continue;
+    const { key, date } = read;
     const unit = UNIT_BY_PERIOD[entry.period];
-    const start = parsed.clone().startOf(unit);
-    const end = parsed.clone().endOf(unit);
+    const start = date.clone().startOf(unit);
+    const end = date.clone().endOf(unit);
     return {
       recognized: true,
       period: entry.period,
@@ -862,15 +905,19 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
       folder: entry.folder,
       startDate: formatDayKey(start),
       endDate: formatDayKey(end),
-      days: rangeDays(parsed, unit)
+      days: rangeDays(date, unit)
     };
   }
-  const titleDiagnostics = titleFormatDiagnostics(candidates);
+  const titleDiagnostics = titleFormatDiagnostics(calendar, candidates);
   return {
     recognized: false,
     reason: "title-does-not-match-format",
     ...titleDiagnostics ? { diagnostics: titleDiagnostics } : {}
   };
+}
+function noteNameOf(env, path, calendar) {
+  const recognition = recognizeNote(env, path, calendar);
+  return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }
 
 // src/discover.ts
@@ -2491,7 +2538,8 @@ function summary({
   results,
   written,
   skipped,
-  failed
+  failed,
+  failedNames
 }) {
   const refreshed = total - skipped - failed;
   const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : "no hours snapshot available";
@@ -2502,9 +2550,8 @@ function summary({
   )}${scope} (${age})`;
   if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause(skipped)}`;
   if (failed > 0) {
-    const labels = results.filter((result) => result.failed).map((result) => basenameOf(result.path).replace(/\.md$/i, ""));
     notice += `; ${failed} ${plural(failed, "note", "notes")} could not be refreshed`;
-    if (labels.length > 0) notice += `: ${labels.join(", ")}`;
+    if (failedNames.length > 0) notice += `: ${failedNames.join(", ")}`;
     notice += ". Refresh those notes individually for details.";
   } else {
     notice += ".";
@@ -2565,7 +2612,8 @@ async function refreshPaths(env, calendar, paths, scope) {
     results,
     written,
     skipped,
-    failed
+    failed,
+    failedNames: results.filter((result) => result.failed).map((result) => noteNameOf(env, result.path, calendar))
   });
   return {
     action: "refresh",
