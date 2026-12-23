@@ -248,10 +248,15 @@ for (const insertion of ['after-frontmatter', 'end']) {
     );
   });
 
-  test(`${insertion}: a fence opened inside the hours block is named instead of a missing end marker`, async () => {
+  test(`${insertion}: an unclosed fence that covers one of the two markers is named instead of a missing marker`, async () => {
     await assertRefused(
       `Intro.\n\n${START}\n\`\`\`\nstale\n${END}\n`,
       unclosedFence(4),
+      insertingAt(insertion),
+    );
+    await assertRefused(
+      `${END}\n\n\`\`\`\n${START}\nstale\n`,
+      unclosedFence(3),
       insertingAt(insertion),
     );
   });
@@ -304,6 +309,18 @@ test('create is silent about an unclosed fence in a note that is not periodic', 
 
   assert.equal(outcome.status, 'skipped');
   assert.equal(outcome.notice, null);
+});
+
+test('refresh says a note is not periodic before it says anything about its markers', async () => {
+  const path = 'Projects/Readme.md';
+  const content = `${START}\nstale\n`;
+  const harness = makeEnv('', { files: { [path]: content } });
+
+  const outcome = await harness.engine.refreshNote(path);
+
+  assert.equal(outcome.status, 'skipped');
+  assert.match(outcome.notice, /periodic note/);
+  assert.equal(harness.readFile(path), content);
 });
 
 test('refresh all and backfill leave a note with an unclosed fence alone and count it', async () => {

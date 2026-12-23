@@ -1827,6 +1827,12 @@ function convertEol(text, eol) {
 function containsMarkerToken(text) {
   return text.includes(MARKERS.start) || text.includes(MARKERS.end);
 }
+function markerKind(text) {
+  const trimmed = trimTrailingSpace(text);
+  if (trimmed === MARKERS.start) return "start";
+  if (trimmed === MARKERS.end) return "end";
+  return null;
+}
 function stripBom(text) {
   return text.startsWith(BOM) ? text.slice(BOM.length) : text;
 }
@@ -1909,9 +1915,9 @@ function parseMarkers(content, insertion) {
         fence = null;
       } else if (containsMarkerToken(candidate)) {
         skipped.push({ line: index + 1, region: "fence" });
-        const covered = trimTrailingSpace(candidate);
-        if (covered === MARKERS.start) fence.coversStart = true;
-        if (covered === MARKERS.end) fence.coversEnd = true;
+        const marker2 = markerKind(candidate);
+        if (marker2 === "start") fence.coversStart = true;
+        if (marker2 === "end") fence.coversEnd = true;
       }
       continue;
     }
@@ -1923,12 +1929,12 @@ function parseMarkers(content, insertion) {
       fence = { ...opened, line: index + 1, coversStart: false, coversEnd: false };
       continue;
     }
-    const trimmed = trimTrailingSpace(candidate);
-    if (trimmed === MARKERS.start) {
+    const marker = markerKind(candidate);
+    if (marker === "start") {
       starts.push({ line: index + 1, index });
       continue;
     }
-    if (trimmed === MARKERS.end) {
+    if (marker === "end") {
       ends.push({ line: index + 1, index });
       continue;
     }
@@ -1962,8 +1968,12 @@ function parseMarkers(content, insertion) {
       line: ends[0].line
     });
   }
-  if (fence && (starts.length === 0 && fence.coversStart || ends.length === 0 && fence.coversEnd || starts.length === 0 && ends.length === 0 && insertion === "end")) {
-    return done("malformed", { reason: "unclosed-fence", line: fence.line });
+  if (fence) {
+    const coversMissingMarker = starts.length === 0 && fence.coversStart || ends.length === 0 && fence.coversEnd;
+    const newBlockWouldBeCode = starts.length === 0 && ends.length === 0 && insertion === "end";
+    if (coversMissingMarker || newBlockWouldBeCode) {
+      return done("malformed", { reason: "unclosed-fence", line: fence.line });
+    }
   }
   if (starts.length === 1) {
     return done("malformed", { reason: "missing-end-marker", line: starts[0].line });

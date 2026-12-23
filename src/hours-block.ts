@@ -62,7 +62,7 @@ interface Line {
   text: string;
 }
 
-/** An open code fence. */
+/** The run of backticks or tildes that opens a code fence. */
 interface Fence {
   char: string;
   length: number;
@@ -175,6 +175,14 @@ function convertEol(text: string, eol: string): string {
 
 function containsMarkerToken(text: string): boolean {
   return text.includes(MARKERS.start) || text.includes(MARKERS.end);
+}
+
+/** Which marker a line is: exactly the token, after trailing spaces and tabs. */
+function markerKind(text: string): 'start' | 'end' | null {
+  const trimmed = trimTrailingSpace(text);
+  if (trimmed === MARKERS.start) return 'start';
+  if (trimmed === MARKERS.end) return 'end';
+  return null;
 }
 
 function stripBom(text: string): string {
@@ -297,9 +305,9 @@ function parseMarkers(content: string, insertion: Insertion): ParsedMarkers {
         fence = null;
       } else if (containsMarkerToken(candidate)) {
         skipped.push({ line: index + 1, region: 'fence' });
-        const covered = trimTrailingSpace(candidate);
-        if (covered === MARKERS.start) fence.coversStart = true;
-        if (covered === MARKERS.end) fence.coversEnd = true;
+        const marker = markerKind(candidate);
+        if (marker === 'start') fence.coversStart = true;
+        if (marker === 'end') fence.coversEnd = true;
       }
       continue;
     }
@@ -315,12 +323,12 @@ function parseMarkers(content: string, insertion: Insertion): ParsedMarkers {
       continue;
     }
 
-    const trimmed = trimTrailingSpace(candidate);
-    if (trimmed === MARKERS.start) {
+    const marker = markerKind(candidate);
+    if (marker === 'start') {
       starts.push({ line: index + 1, index });
       continue;
     }
-    if (trimmed === MARKERS.end) {
+    if (marker === 'end') {
       ends.push({ line: index + 1, index });
       continue;
     }
@@ -364,18 +372,18 @@ function parseMarkers(content: string, insertion: Insertion): ParsedMarkers {
     });
   }
 
-  // The fence is still open at the end of the note. Closing it is the repair
-  // when it covers a marker the note is missing: that may be the real block,
-  // and a second one would make the note ambiguous once the fence is closed.
-  // Without markers it matters only at the end of the note, where a new block
-  // would be code, so the next refresh would not find it and would add another.
-  if (
-    fence &&
-    ((starts.length === 0 && fence.coversStart) ||
-      (ends.length === 0 && fence.coversEnd) ||
-      (starts.length === 0 && ends.length === 0 && insertion === 'end'))
-  ) {
-    return done('malformed', { reason: 'unclosed-fence', line: fence.line });
+  // The fence is still open at the end of the note.
+  if (fence) {
+    // The covered marker may be the real block's. A second block would make the
+    // note ambiguous once the fence is closed.
+    const coversMissingMarker =
+      (starts.length === 0 && fence.coversStart) || (ends.length === 0 && fence.coversEnd);
+    // The next refresh would not find such a block and would add another.
+    const newBlockWouldBeCode =
+      starts.length === 0 && ends.length === 0 && insertion === 'end';
+    if (coversMissingMarker || newBlockWouldBeCode) {
+      return done('malformed', { reason: 'unclosed-fence', line: fence.line });
+    }
   }
 
   if (starts.length === 1) {

@@ -83,6 +83,8 @@ All devices must use the same config folder name. If you uninstall the plugin, t
 
 **The plugin says the hours markers need repair.** The block must have one start marker and one end marker, in that order. Fix the line named in the message, then refresh the note.
 
+**The plugin says a code fence is not closed.** Everything after that fence counts as code, so an hours block there would not work. Close the fence on the line named in the message, then refresh the note.
+
 **Backups are not found on Windows or macOS.** Automatic detection there is unverified. It has only been tested on Linux. Enter the folder under **Backups directory** instead.
 
 ## Safety
