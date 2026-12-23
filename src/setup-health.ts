@@ -1,28 +1,92 @@
-'use strict';
-
 // Setup health (#69): whether the plugin can do its job, as the read-only view
 // model the settings tab's General page draws. It combines the status, the
 // backups status and the period status into one headline, the snapshot and
 // backups facts, each period's state and every problem with the action that
 // fixes it. Reading it never builds a snapshot, saves a detected folder or writes.
 //
-// Actions are ids the view maps to engine calls or navigation:
-//   {id: 'rebuild'}                    rebuild the hours snapshot now
-//   {id: 'detect'}                     detect the backups folder
-//   {id: 'set-folder', period}         go to Notes, that period's folder box
-//   {id: 'set-format', period}         go to Notes, that period's format box
-//   {id: 'turn-on'}                    go to Notes to turn a period on
-// Rebuild and detect are only offered where the device has a filesystem.
+// Actions are ids the view maps to engine calls or navigation.
 
-const periods = require('./periods.js');
-const snapshotModule = require('./snapshot.js');
-const discoverModule = require('./discover.js');
-const { PERIOD_LABELS } = require('./settings.ts');
-const { describeReason, safeBackupCause } = require('./diagnosis.ts');
+import * as periods from './periods.ts';
+import type { PeriodReason, PeriodStatus } from './periods.ts';
+import * as snapshotModule from './snapshot.ts';
+import type { SnapshotRead } from './snapshot.ts';
+import * as discoverModule from './discover.ts';
+import type { BackupsStatus } from './discover.ts';
+import type { EngineEnv } from './env.ts';
+import { PERIOD_LABELS } from './settings.ts';
+import type { Period } from './settings.ts';
+import { describeReason, safeBackupCause } from './diagnosis.ts';
 
-const RANK = { ok: 0, warn: 1, error: 2 };
+export type HealthKind = 'ok' | 'warn' | 'error';
 
-const ACTION_LABELS = {
+/** Rebuild and detect are only offered where the device has a filesystem. */
+export type HealthAction =
+  /** rebuild the hours snapshot now */
+  | { id: 'rebuild'; label: string }
+  /** detect the backups folder */
+  | { id: 'detect'; label: string }
+  /** go to Notes, that period's folder box */
+  | { id: 'set-folder'; label: string; period: Period }
+  /** go to Notes, that period's format box */
+  | { id: 'set-format'; label: string; period: Period }
+  /** go to Notes to turn a period on */
+  | { id: 'turn-on'; label: string };
+
+/** Something that keeps notes from being written, and what fixes it. */
+export interface HealthProblem {
+  kind: 'warn' | 'error';
+  text: string;
+  /** null when nothing in the settings fixes it */
+  action: HealthAction | null;
+}
+
+export interface SnapshotHealth {
+  /** where the snapshot file lives, as shown to the person */
+  path: string;
+  available: boolean;
+  /** null when the snapshot is available */
+  reason: SnapshotRead['reason'];
+  ageMs: number | null;
+  built: string;
+  trackedDays: number;
+  activityDays: number;
+  kind: HealthKind;
+}
+
+export interface BackupsHealth {
+  kind: HealthKind;
+  available: boolean;
+  directory: string | null;
+  source: BackupsStatus['source'] | null;
+  value: string;
+  detail: string;
+}
+
+/** A period that is on but cannot be written. */
+type PeriodWarning = { period: Period; label: string; kind: 'warn'; text: string } & (
+  | { state: 'no-folder' }
+  | { state: 'bad-format'; reason: PeriodReason | null }
+);
+
+export type PeriodHealth =
+  | { period: Period; label: string; state: 'set-up'; kind: 'ok'; text: string }
+  | { period: Period; label: string; state: 'off'; kind: 'off'; text: string }
+  | PeriodWarning;
+
+export interface SetupHealth {
+  kind: HealthKind;
+  headline: string;
+  snapshot: SnapshotHealth;
+  backups: BackupsHealth;
+  periods: PeriodHealth[];
+  problems: HealthProblem[];
+  canRebuild: boolean;
+  canDetect: boolean;
+}
+
+const RANK: Record<HealthKind, number> = { ok: 0, warn: 1, error: 2 };
+
+const ACTION_LABELS: Record<HealthAction['id'], string> = {
   rebuild: 'Rebuild',
   detect: 'Detect',
   'set-folder': 'Set folder',
@@ -30,12 +94,16 @@ const ACTION_LABELS = {
   'turn-on': 'Turn one on',
 };
 
-function action(id, extra = {}) {
-  return { id, label: ACTION_LABELS[id], ...extra };
+function action(id: 'rebuild' | 'detect' | 'turn-on'): HealthAction {
+  return { id, label: ACTION_LABELS[id] };
+}
+
+function periodAction(id: 'set-folder' | 'set-format', period: Period): HealthAction {
+  return { id, label: ACTION_LABELS[id], period };
 }
 
 /** Whether this device can reach the filesystem: rebuild and detect need it. */
-function hasFilesystem(env) {
+function hasFilesystem(env: EngineEnv): boolean {
   try {
     if (typeof env.isDesktop === 'function') return env.isDesktop() === true;
     return typeof env.backups === 'function' && env.backups() !== null;
@@ -45,14 +113,14 @@ function hasFilesystem(env) {
 }
 
 /** "Snapshot built 12 minutes ago", from the shared age wording. */
-function builtText(ageMs) {
+function builtText(ageMs: number | null): string {
   const age = snapshotModule.formatAge(ageMs);
   if (age === 'age unknown') return 'Snapshot age unknown';
   if (age === 'just now') return 'Snapshot built just now';
   return `Snapshot built ${age.replace(/ old$/, ' ago')}`;
 }
 
-function snapshotFacts(env, read) {
+function snapshotFacts(env: EngineEnv, read: SnapshotRead): Omit<SnapshotHealth, 'kind'> {
   const snapshot = read.snapshot;
   return {
     path: env.snapshotFile.path,
@@ -65,7 +133,7 @@ function snapshotFacts(env, read) {
   };
 }
 
-function periodState(row) {
+function periodState(row: PeriodStatus): PeriodHealth {
   const base = { period: row.period, label: PERIOD_LABELS[row.period] };
   if (row.usable) return { ...base, state: 'set-up', kind: 'ok', text: 'Set up' };
   if (row.reason === 'disabled-in-settings')
@@ -76,12 +144,12 @@ function periodState(row) {
   return { ...base, state: 'bad-format', kind: 'warn', text: 'Check format', reason: row.reason };
 }
 
-function periodProblem(entry) {
+function periodProblem(entry: PeriodWarning): HealthProblem {
   if (entry.state === 'no-folder') {
     return {
       kind: 'warn',
       text: `${entry.label} are on but have no folder, so none is written.`,
-      action: action('set-folder', { period: entry.period }),
+      action: periodAction('set-folder', entry.period),
     };
   }
   const { cause, hintHere } = describeReason(entry.reason, { period: entry.period });
@@ -91,7 +159,7 @@ function periodProblem(entry) {
   return {
     kind: 'warn',
     text: `${entry.label} are on but none is written: ${cause}.${advice}`,
-    action: action('set-format', { period: entry.period }),
+    action: periodAction('set-format', entry.period),
   };
 }
 
@@ -100,7 +168,11 @@ function periodProblem(entry) {
  * next refresh, so it only needs attention; anywhere else nothing is written.
  * Rebuild is offered only where backups were found to build it from.
  */
-function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
+function missingSnapshotProblem(
+  snapshot: Omit<SnapshotHealth, 'kind'>,
+  filesystem: boolean,
+  backupsAvailable: boolean,
+): HealthProblem | null {
   if (snapshot.available) return null;
   const what =
     snapshot.reason === 'no-snapshot'
@@ -130,7 +202,7 @@ function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
 }
 
 /** Why detection found nothing, as safe prose; the usual case reads as one phrase. */
-function notFoundCause(backups) {
+function notFoundCause(backups: BackupsStatus | null): string {
   const cause = backups ? safeBackupCause(backups, null) : null;
   if (!cause) return '';
   if (cause === 'in the known locations') return ` ${cause}`;
@@ -138,14 +210,14 @@ function notFoundCause(backups) {
 }
 
 /** How the backups line describes a source that cannot be used. */
-function backupsMissingDetail(backups) {
+function backupsMissingDetail(backups: BackupsStatus | null): string {
   if (backups && backups.directory) return 'Set manually, cannot be used';
   if (backups && backups.reason === 'no-readable-backup')
     return 'No readable backup in the usual places';
   return 'Not in the usual places';
 }
 
-async function readBackups(env) {
+async function readBackups(env: EngineEnv): Promise<BackupsStatus | null> {
   try {
     return await discoverModule.backupsStatus(env);
   } catch {
@@ -153,7 +225,7 @@ async function readBackups(env) {
   }
 }
 
-async function setupHealth(env) {
+export async function setupHealth(env: EngineEnv): Promise<SetupHealth> {
   const filesystem = hasFilesystem(env);
   const [read, backups] = await Promise.all([
     snapshotModule.readSnapshot(env),
@@ -161,12 +233,12 @@ async function setupHealth(env) {
   ]);
   const snapshot = snapshotFacts(env, read);
   const periodStates = periods.periodStatus(env).map(periodState);
-  const problems = [];
+  const problems: HealthProblem[] = [];
 
   // Backups: only a desktop reads them. Without them an existing snapshot
   // keeps serving notes but goes stale; with no snapshot either, nothing can
   // be written.
-  let backupsFacts;
+  let backupsFacts: BackupsHealth;
   if (!filesystem) {
     backupsFacts = {
       kind: 'ok',
@@ -210,7 +282,6 @@ async function setupHealth(env) {
 
   const snapshotProblem = missingSnapshotProblem(snapshot, filesystem, backupsFacts.available);
   if (snapshotProblem) problems.push(snapshotProblem);
-  snapshot.kind = snapshotProblem ? snapshotProblem.kind : 'ok';
 
   for (const entry of periodStates.filter((item) => item.kind === 'warn')) {
     problems.push(periodProblem(entry));
@@ -223,7 +294,7 @@ async function setupHealth(env) {
     });
   }
 
-  const kind = problems.reduce(
+  const kind = problems.reduce<HealthKind>(
     (worst, item) => (RANK[item.kind] > RANK[worst] ? item.kind : worst),
     'ok',
   );
@@ -238,7 +309,7 @@ async function setupHealth(env) {
   return {
     kind,
     headline,
-    snapshot,
+    snapshot: { ...snapshot, kind: snapshotProblem ? snapshotProblem.kind : 'ok' },
     backups: backupsFacts,
     periods: periodStates,
     problems,
@@ -246,5 +317,3 @@ async function setupHealth(env) {
     canDetect: filesystem,
   };
 }
-
-module.exports = { setupHealth };

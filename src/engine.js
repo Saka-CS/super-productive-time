@@ -41,7 +41,7 @@
  *                        the section switches that period's shape can carry,
  *                        in block order. The settings tab offers exactly these.
  * `setupHealth()`        read-only setup health for the settings tab's
- *                        General page (src/setup-health.js): {kind ('ok' |
+ *                        General page (src/setup-health.ts): {kind ('ok' |
  *                        'warn' | 'error'), headline, snapshot, backups,
  *                        periods, problems, canRebuild, canDetect}. Each
  *                        problem is {kind, text, action} with an action id
@@ -71,7 +71,7 @@
  *                        why that grid box cannot be ticked now, as its hint,
  *                        or null when it can.
  * `importSources()`      the import sources offered now, as {id, label}
- *                        (src/import.js): those whose saved settings can be
+ *                        (src/import.ts): those whose saved settings can be
  *                        read and hold something to import.
  * `importPlan(id)`       reads that source afresh: {title, changes ({label,
  *                        from, to}), notes, message, values}. `message` is set
@@ -164,19 +164,19 @@
  *                         rest and never throw.
  */
 
-const periods = require('./periods.js');
+const periods = require('./periods.ts');
 const settingsModule = require('./settings.ts');
-const snapshotModule = require('./snapshot.js');
+const snapshotModule = require('./snapshot.ts');
 const renderModule = require('./render.js');
 const sectionsModule = require('./sections.ts');
-const discoverModule = require('./discover.js');
+const discoverModule = require('./discover.ts');
 const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
 const refreshModule = require('./refresh.js');
-const weekendModule = require('./weekend.js');
-const { setupHealth } = require('./setup-health.js');
+const weekendModule = require('./weekend.ts');
+const { setupHealth } = require('./setup-health.ts');
 const previewModule = require('./preview.js');
-const importModule = require('./import.js');
+const importModule = require('./import.ts');
 const { DAY_NAMES } = require('./weekdays.ts');
 
 function createEngine(env) {

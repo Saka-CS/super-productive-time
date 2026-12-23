@@ -387,8 +387,8 @@ function noSnapshotDesktopText() {
 function noRenderableActivityToBackfillText() {
   return causeHint(NO_RENDERABLE_ACTIVITY_TO_BACKFILL);
 }
-function noRenderableActivityText(key, action) {
-  return causeHint(NO_RENDERABLE_ACTIVITY(key, action));
+function noRenderableActivityText(key, action2) {
+  return causeHint(NO_RENDERABLE_ACTIVITY(key, action2));
 }
 function noRenderableActivitySkippedClause(count) {
   return NO_RENDERABLE_ACTIVITY_SKIPPED(count).cause;
@@ -526,8 +526,8 @@ var init_diagnosis = __esm({
       cause: "there are no tracked hours or enabled activity to backfill",
       hint: "Track time in Super Productivity, or turn on Focus or Tasks done for a period that has them, then try again."
     };
-    NO_RENDERABLE_ACTIVITY = (key, action) => ({
-      cause: `${key} has no tracked hours or enabled details; ${action === "create" ? "nothing was added" : "left the note unchanged"}`,
+    NO_RENDERABLE_ACTIVITY = (key, action2) => ({
+      cause: `${key} has no tracked hours or enabled details; ${action2 === "create" ? "nothing was added" : "left the note unchanged"}`,
       hint: null
     });
     NO_RENDERABLE_ACTIVITY_SKIPPED = (count) => ({
@@ -807,225 +807,444 @@ var init_calendar = __esm({
   }
 });
 
-// src/periods.js
-var require_periods = __commonJS({
-  "src/periods.js"(exports2, module2) {
+// src/periods.ts
+var periods_exports = {};
+__export(periods_exports, {
+  UNIT_BY_PERIOD: () => UNIT_BY_PERIOD,
+  basenameOf: () => basenameOf,
+  effectiveFormat: () => effectiveFormat,
+  normalizeFolder: () => normalizeFolder,
+  normalizePath: () => normalizePath,
+  notePathOf: () => notePathOf,
+  parentOf: () => parentOf,
+  periodDaysAt: () => periodDaysAt,
+  periodNotePath: () => periodNotePath,
+  periodRow: () => periodRow,
+  periodStatus: () => periodStatus,
+  recognizeNote: () => recognizeNote,
+  usablePeriods: () => usablePeriods
+});
+function normalizePath(path) {
+  return String(path || "").replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\.\//, "").replace(/^\//, "").replace(/\/$/, "");
+}
+function normalizeFolder(folder) {
+  return normalizePath(folder).replace(/^\/+|\/+$/g, "");
+}
+function notePathOf(folder, key) {
+  return normalizePath(`${normalizeFolder(folder)}/${key}.md`);
+}
+function periodNotePath(folder, format, date) {
+  return notePathOf(folder, date.format(format));
+}
+function basenameOf(path) {
+  const normalized = normalizePath(path);
+  const index = normalized.lastIndexOf("/");
+  return index === -1 ? normalized : normalized.slice(index + 1);
+}
+function parentOf(path) {
+  const normalized = normalizePath(path);
+  const index = normalized.lastIndexOf("/");
+  return index === -1 ? "" : normalized.slice(0, index);
+}
+function isInsideFolder(path, folder) {
+  return path.startsWith(`${folder}/`);
+}
+function removeEscapedCharacters(format) {
+  return String(format || "").replace(/\[[^\]]*\]/g, "");
+}
+function effectiveFormat(format) {
+  const value = String(format || "");
+  return value.split("/").pop() || value;
+}
+function isAmbiguousWeeklyFormat(format, period) {
+  if (period !== "weekly") return false;
+  const clean = removeEscapedCharacters(format);
+  return /w{1,2}/i.test(clean) && (/M{1,4}/.test(clean) || /D{1,4}/.test(clean));
+}
+function parsePeriodKey(moment2, key, period, format) {
+  const pattern = effectiveFormat(format);
+  if (!pattern) return null;
+  const parsed = moment2(key, pattern, true);
+  if (!parsed.isValid()) return null;
+  if (isAmbiguousWeeklyFormat(pattern, period)) {
+    const stripped = pattern.replace(/M{1,4}/g, "").replace(/D{1,4}/g, "");
+    return moment2(key, stripped, false);
+  }
+  return parsed;
+}
+function usesIsoWeekTokens(format) {
+  return /[GWE]/.test(removeEscapedCharacters(effectiveFormat(format)));
+}
+function periodEntries(calendar) {
+  return PERIODS.map((period) => {
+    const raw = calendar.periods[period];
+    const format = raw.format;
+    const folder = normalizeFolder(raw.folder);
+    let reason = null;
+    if (!raw.enabled) reason = "disabled-in-settings";
+    else if (!folder) reason = "empty-folder";
+    else if (!format.trim()) reason = "empty-format";
+    else if (period === "weekly" && usesIsoWeekTokens(format)) reason = "iso-weekly-format";
+    return { period, format, folder, usable: reason === null, reason };
+  });
+}
+function usablePeriods(calendar) {
+  return periodEntries(calendar).filter((entry) => entry.usable);
+}
+function matchesFormat(moment2, entry, key) {
+  if (!entry.format) return false;
+  const parsed = parsePeriodKey(moment2, key, entry.period, entry.format);
+  return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
+}
+function singleInferredPeriod(env, calendar, path) {
+  const key = basenameOf(path).replace(/\.md$/i, "");
+  const matches = periodEntries(calendar).filter(
+    (entry) => matchesFormat(calendar.moment, entry, key)
+  );
+  return matches.length === 1 ? matches[0] : null;
+}
+function titleFormatDiagnostics(candidates) {
+  if (candidates.length !== 1) return null;
+  const entry = candidates[0];
+  if (!entry.format) return null;
+  return { period: entry.period, format: entry.format };
+}
+function statusRow(entry) {
+  const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
+  if (!entry.reason) return { ...row, reasonText: null };
+  return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
+}
+function periodStatus(env, calendar = readCalendarConfiguration(env)) {
+  return periodEntries(calendar).map(statusRow);
+}
+function periodRow(env, period) {
+  const calendar = readCalendarConfiguration(env);
+  const entry = periodEntries(calendar).find((candidate) => candidate.period === period);
+  if (entry.reason === "disabled-in-settings") return { line: "Off", warn: false, folderWarn: false };
+  if (entry.reason === "empty-folder") {
+    return { line: "Set a folder, or no note is written.", warn: true, folderWarn: true };
+  }
+  if (entry.reason) {
+    return { line: describeReason(entry.reason, { period }).causeSentence, warn: true, folderWarn: false };
+  }
+  const path = periodNotePath(entry.folder, entry.format, calendar.now());
+  return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
+}
+function rangeDays(parsed, unit) {
+  const start = parsed.clone().startOf(unit);
+  const end = parsed.clone().endOf(unit);
+  const days = [];
+  const cursor = start.clone();
+  while (cursor.isSameOrBefore(end, "day")) {
+    days.push(formatDayKey(cursor));
+    cursor.add(1, "day");
+  }
+  return days;
+}
+function periodDaysAt(period, date) {
+  return rangeDays(date, UNIT_BY_PERIOD[period]);
+}
+function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
+  const normalized = normalizePath(path);
+  if (!/\.md$/i.test(normalized)) {
+    return { recognized: false, reason: "not-a-markdown-note" };
+  }
+  const inferred = singleInferredPeriod(env, calendar, normalized);
+  const notUsable = inferred && !inferred.usable ? inferred : null;
+  const usable = usablePeriods(calendar);
+  if (notUsable || usable.length === 0) {
+    return {
+      recognized: false,
+      reason: "no-usable-period",
+      ...notUsable ? {
+        diagnostics: {
+          period: notUsable.period,
+          format: notUsable.format || null,
+          reason: notUsable.reason
+        }
+      } : {}
+    };
+  }
+  const key = basenameOf(normalized).replace(/\.md$/i, "");
+  const candidates = usable.filter((entry) => isInsideFolder(normalized, entry.folder)).sort((a, b) => b.folder.length - a.folder.length || PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
+  if (candidates.length === 0) {
+    return {
+      recognized: false,
+      reason: "not-in-period-folder",
+      ...inferred ? { diagnostics: { period: inferred.period } } : {}
+    };
+  }
+  const moment2 = calendar.moment;
+  for (const entry of candidates) {
+    const parsed = parsePeriodKey(moment2, key, entry.period, entry.format);
+    if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
+    const unit = UNIT_BY_PERIOD[entry.period];
+    const start = parsed.clone().startOf(unit);
+    const end = parsed.clone().endOf(unit);
+    return {
+      recognized: true,
+      period: entry.period,
+      key,
+      format: entry.format,
+      folder: entry.folder,
+      startDate: formatDayKey(start),
+      endDate: formatDayKey(end),
+      days: rangeDays(parsed, unit)
+    };
+  }
+  const titleDiagnostics = titleFormatDiagnostics(candidates);
+  return {
+    recognized: false,
+    reason: "title-does-not-match-format",
+    ...titleDiagnostics ? { diagnostics: titleDiagnostics } : {}
+  };
+}
+var UNIT_BY_PERIOD;
+var init_periods = __esm({
+  "src/periods.ts"() {
     "use strict";
-    var { PERIODS: PERIODS2 } = (init_settings(), __toCommonJS(settings_exports));
-    var { causeHint: causeHint2, describeReason: describeReason2 } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    var { formatDayKey: formatDayKey2 } = (init_backups(), __toCommonJS(backups_exports));
-    var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var UNIT_BY_PERIOD = {
+    init_settings();
+    init_diagnosis();
+    init_backups();
+    init_calendar();
+    UNIT_BY_PERIOD = {
       daily: "day",
       weekly: "week",
       monthly: "month",
       quarterly: "quarter",
       yearly: "year"
     };
-    function normalizePath2(path) {
-      return String(path || "").replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\.\//, "").replace(/^\//, "").replace(/\/$/, "");
-    }
-    function normalizeFolder(folder) {
-      return normalizePath2(folder).replace(/^\/+|\/+$/g, "");
-    }
-    function notePathOf(folder, key) {
-      return normalizePath2(`${normalizeFolder(folder)}/${key}.md`);
-    }
-    function periodNotePath(folder, format, date) {
-      return notePathOf(folder, date.format(format));
-    }
-    function basenameOf(path) {
-      const normalized = normalizePath2(path);
-      const index = normalized.lastIndexOf("/");
-      return index === -1 ? normalized : normalized.slice(index + 1);
-    }
-    function parentOf(path) {
-      const normalized = normalizePath2(path);
-      const index = normalized.lastIndexOf("/");
-      return index === -1 ? "" : normalized.slice(0, index);
-    }
-    function isInsideFolder(path, folder) {
-      return path.startsWith(`${folder}/`);
-    }
-    function removeEscapedCharacters(format) {
-      return String(format || "").replace(/\[[^\]]*\]/g, "");
-    }
-    function effectiveFormat(format) {
-      const value = String(format || "");
-      return value.split("/").pop() || value;
-    }
-    function isAmbiguousWeeklyFormat(format, period) {
-      if (period !== "weekly") return false;
-      const clean = removeEscapedCharacters(format);
-      return /w{1,2}/i.test(clean) && (/M{1,4}/.test(clean) || /D{1,4}/.test(clean));
-    }
-    function parsePeriodKey(moment2, key, period, format) {
-      const pattern = effectiveFormat(format);
-      if (!pattern) return null;
-      const parsed = moment2(key, pattern, true);
-      if (!parsed.isValid()) return null;
-      if (isAmbiguousWeeklyFormat(pattern, period)) {
-        const stripped = pattern.replace(/M{1,4}/g, "").replace(/D{1,4}/g, "");
-        return moment2(key, stripped, false);
-      }
-      return parsed;
-    }
-    function usesIsoWeekTokens(format) {
-      return /[GWE]/.test(removeEscapedCharacters(effectiveFormat(format)));
-    }
-    function periodEntries(calendar) {
-      return PERIODS2.map((period) => {
-        const raw = calendar.periods[period];
-        const format = raw.format;
-        const folder = normalizeFolder(raw.folder);
-        let reason = null;
-        if (!raw.enabled) reason = "disabled-in-settings";
-        else if (!folder) reason = "empty-folder";
-        else if (!format.trim()) reason = "empty-format";
-        else if (period === "weekly" && usesIsoWeekTokens(format)) reason = "iso-weekly-format";
-        return { period, format, folder, usable: reason === null, reason };
-      });
-    }
-    function usablePeriods(calendar) {
-      return periodEntries(calendar).filter((entry) => entry.usable);
-    }
-    function matchesFormat(moment2, entry, key) {
-      if (!entry.format) return false;
-      const parsed = parsePeriodKey(moment2, key, entry.period, entry.format);
-      return Boolean(parsed && parsed.format(effectiveFormat(entry.format)) === key);
-    }
-    function singleInferredPeriod(env, calendar, path) {
-      const key = basenameOf(path).replace(/\.md$/i, "");
-      const matches = periodEntries(calendar).filter(
-        (entry) => matchesFormat(calendar.moment, entry, key)
-      );
-      return matches.length === 1 ? matches[0] : null;
-    }
-    function titleFormatDiagnostics(candidates) {
-      if (candidates.length !== 1) return null;
-      const [entry] = candidates;
-      if (!entry.format) return null;
-      return { period: entry.period, format: entry.format };
-    }
-    function statusRow(entry) {
-      const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
-      if (!entry.reason) return { ...row, reasonText: null };
-      return { ...row, reasonText: causeHint2(describeReason2(entry.reason, { period: entry.period })) };
-    }
-    function periodStatus(env, calendar = readCalendarConfiguration2(env)) {
-      return periodEntries(calendar).map(statusRow);
-    }
-    function periodRow(env, period) {
-      const calendar = readCalendarConfiguration2(env);
-      const entry = periodEntries(calendar).find((candidate) => candidate.period === period);
-      if (entry.reason === "disabled-in-settings") return { line: "Off", warn: false, folderWarn: false };
-      if (entry.reason === "empty-folder") {
-        return { line: "Set a folder, or no note is written.", warn: true, folderWarn: true };
-      }
-      if (entry.reason) {
-        return { line: describeReason2(entry.reason, { period }).causeSentence, warn: true, folderWarn: false };
-      }
-      const path = periodNotePath(entry.folder, entry.format, calendar.now());
-      return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
-    }
-    function rangeDays(parsed, unit) {
-      const start = parsed.clone().startOf(unit);
-      const end = parsed.clone().endOf(unit);
-      const days = [];
-      const cursor = start.clone();
-      while (cursor.isSameOrBefore(end, "day")) {
-        days.push(formatDayKey2(cursor));
-        cursor.add(1, "day");
-      }
-      return days;
-    }
-    function periodDaysAt(period, date) {
-      return rangeDays(date, UNIT_BY_PERIOD[period]);
-    }
-    function recognizeNote(env, path, calendar = readCalendarConfiguration2(env)) {
-      const normalized = normalizePath2(path);
-      if (!/\.md$/i.test(normalized)) {
-        return { recognized: false, reason: "not-a-markdown-note" };
-      }
-      const inferred = singleInferredPeriod(env, calendar, normalized);
-      const notUsable = inferred && !inferred.usable ? inferred : null;
-      const usable = usablePeriods(calendar);
-      if (notUsable || usable.length === 0) {
-        return {
-          recognized: false,
-          reason: "no-usable-period",
-          ...notUsable ? {
-            diagnostics: {
-              period: notUsable.period,
-              format: notUsable.format || null,
-              reason: notUsable.reason
-            }
-          } : {}
-        };
-      }
-      const key = basenameOf(normalized).replace(/\.md$/i, "");
-      const candidates = usable.filter((entry) => isInsideFolder(normalized, entry.folder)).sort((a, b) => b.folder.length - a.folder.length || PERIODS2.indexOf(a.period) - PERIODS2.indexOf(b.period));
-      if (candidates.length === 0) {
-        return {
-          recognized: false,
-          reason: "not-in-period-folder",
-          ...inferred ? { diagnostics: { period: inferred.period } } : {}
-        };
-      }
-      const moment2 = calendar.moment;
-      for (const entry of candidates) {
-        const parsed = parsePeriodKey(moment2, key, entry.period, entry.format);
-        if (!parsed || parsed.format(effectiveFormat(entry.format)) !== key) continue;
-        const unit = UNIT_BY_PERIOD[entry.period];
-        const start = parsed.clone().startOf(unit);
-        const end = parsed.clone().endOf(unit);
-        return {
-          recognized: true,
-          period: entry.period,
-          key,
-          format: entry.format,
-          folder: entry.folder,
-          startDate: formatDayKey2(start),
-          endDate: formatDayKey2(end),
-          days: rangeDays(parsed, unit)
-        };
-      }
-      const titleDiagnostics = titleFormatDiagnostics(candidates);
-      return {
-        recognized: false,
-        reason: "title-does-not-match-format",
-        ...titleDiagnostics ? { diagnostics: titleDiagnostics } : {}
-      };
-    }
-    module2.exports = {
-      UNIT_BY_PERIOD,
-      normalizePath: normalizePath2,
-      normalizeFolder,
-      notePathOf,
-      periodNotePath,
-      basenameOf,
-      parentOf,
-      effectiveFormat,
-      usablePeriods,
-      periodStatus,
-      periodRow,
-      recognizeNote,
-      periodDaysAt
-    };
   }
 });
 
-// src/discover.js
-var require_discover = __commonJS({
-  "src/discover.js"(exports2, module2) {
+// src/discover.ts
+var discover_exports = {};
+__export(discover_exports, {
+  backupsStatus: () => backupsStatus,
+  candidateDirectories: () => candidateDirectories,
+  directoryCapability: () => directoryCapability,
+  discoverBackups: () => discoverBackups,
+  discoveryOf: () => discoveryOf,
+  joinPath: () => joinPath
+});
+function joinPath(platform, ...segments) {
+  const separator = platform === "win32" ? "\\" : "/";
+  const parts = segments.filter((segment) => typeof segment === "string" && segment.length > 0).map(
+    (segment, index) => index === 0 ? segment.replace(/[\\/]+$/, "") : segment.replace(/^[\\/]+/, "").replace(/[\\/]+$/, "")
+  ).filter((segment) => segment.length > 0);
+  return parts.join(separator);
+}
+function homePath(profile, ...segments) {
+  return joinPath(profile.platform, profile.home, ...segments);
+}
+function windowsAppData(profile, variable, fallbackSegments) {
+  const env = profile.env || {};
+  const raw = env[variable];
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return value || homePath(profile, ...fallbackSegments);
+}
+function candidateDirectories(profile) {
+  const platform = profile.platform;
+  const candidates = [];
+  if (platform === "win32") {
+    const roaming = windowsAppData(profile, "APPDATA", ["AppData", "Roaming"]);
+    const local = windowsAppData(profile, "LOCALAPPDATA", ["AppData", "Local"]);
+    candidates.push({ path: joinPath(platform, roaming, ...CONFIG_SEGMENTS), source: "windows-roaming" });
+    candidates.push({
+      path: joinPath(platform, local, ...WINDOWS_MSIX_SEGMENTS),
+      source: "windows-msix"
+    });
+    return candidates;
+  }
+  if (platform === "darwin") {
+    candidates.push({ path: homePath(profile, ...MACOS_SEGMENTS), source: "macos-application-support" });
+    return candidates;
+  }
+  candidates.push({ path: homePath(profile, ...FLATPAK_SEGMENTS), source: "flatpak" });
+  const env = profile.env || {};
+  const xdg = typeof env.XDG_CONFIG_HOME === "string" ? env.XDG_CONFIG_HOME.trim() : "";
+  const configHome = xdg || homePath(profile, ".config");
+  candidates.push({ path: joinPath(platform, configHome, ...CONFIG_SEGMENTS), source: xdg ? "xdg-config" : "dot-config" });
+  if (xdg) {
+    candidates.push({ path: homePath(profile, ".config", ...CONFIG_SEGMENTS), source: "dot-config" });
+  }
+  candidates.push({ path: homePath(profile, ...SNAP_SEGMENTS), source: "snap" });
+  const seen = /* @__PURE__ */ new Set();
+  return candidates.filter((candidate) => {
+    if (seen.has(candidate.path)) return false;
+    seen.add(candidate.path);
+    return true;
+  });
+}
+function candidateFailure(path, source, reason, count = 0) {
+  return {
+    path,
+    source,
+    valid: false,
+    count,
+    newest: null,
+    mtimeMs: null,
+    reason,
+    reasonText: candidateReasonText(reason)
+  };
+}
+function directoryCapability(profile, directory) {
+  return {
+    list: async () => profile.listDir(directory),
+    read: async (name) => profile.readFile(directory, name),
+    stat: typeof profile.stat === "function" ? async (name) => profile.stat(directory, name) : void 0
+  };
+}
+async function scanCandidate(profile, candidate) {
+  let names;
+  try {
+    names = await profile.listDir(candidate.path);
+  } catch (error) {
+    const reason = error && error.code === "ENOENT" ? "not-found" : "unreadable";
+    return candidateFailure(candidate.path, candidate.source, reason);
+  }
+  const count = backupFiles(names).length;
+  if (count === 0) {
+    return candidateFailure(candidate.path, candidate.source, "no-backups");
+  }
+  const newest = await readNewestReadable({
+    ...directoryCapability(profile, candidate.path),
+    list: async () => names
+  });
+  if (!newest) {
+    return candidateFailure(candidate.path, candidate.source, "no-readable-backup", count);
+  }
+  return {
+    path: candidate.path,
+    source: candidate.source,
+    valid: true,
+    count,
+    newest: newest.name,
+    mtimeMs: newest.mtimeMs,
+    reason: null,
+    reasonText: null
+  };
+}
+function newer(a, b) {
+  if (a.mtimeMs !== null && b.mtimeMs !== null && a.mtimeMs !== b.mtimeMs) {
+    return b.mtimeMs - a.mtimeMs;
+  }
+  if (a.newest !== b.newest) return a.newest < b.newest ? 1 : -1;
+  return (b.mtimeMs || 0) - (a.mtimeMs || 0);
+}
+function discoveryOf(env) {
+  try {
+    const discovery = typeof env.discovery === "function" ? env.discovery() : null;
+    if (!discovery || typeof discovery.listDir !== "function") return null;
+    return discovery;
+  } catch {
+    return null;
+  }
+}
+function failure(reason, candidates = []) {
+  return {
+    ok: false,
+    directory: null,
+    candidates,
+    source: "auto",
+    reason,
+    reasonText: discoveryReasonText(reason)
+  };
+}
+async function discoverBackups(env) {
+  const profile = discoveryOf(env);
+  if (!profile) return failure("no-filesystem");
+  let candidates;
+  try {
+    candidates = candidateDirectories(profile);
+  } catch {
+    return failure("discovery-failed");
+  }
+  if (candidates.length === 0) return failure("no-candidates");
+  const scanned = [];
+  for (const candidate of candidates) {
+    try {
+      scanned.push(await scanCandidate(profile, candidate));
+    } catch {
+      scanned.push(candidateFailure(candidate.path, candidate.source, "unreadable"));
+    }
+  }
+  const [best] = scanned.filter((candidate) => candidate.valid).sort(newer);
+  if (!best) {
+    if (scanned.some((candidate) => candidate.reason === "no-readable-backup")) {
+      return failure("no-readable-backup", scanned);
+    }
+    const unreadable = scanned.some((candidate) => candidate.reason === "unreadable");
+    return {
+      ...failure("no-backups-found", scanned),
+      reasonText: discoveryReasonText("no-backups-found", { unreadable })
+    };
+  }
+  return {
+    ok: true,
+    directory: best.path,
+    candidates: scanned,
+    source: "auto",
+    reason: null,
+    reasonText: null
+  };
+}
+function manualBackupsDir(env) {
+  try {
+    const settings = typeof env.settings === "function" ? env.settings() : null;
+    return String(settings && settings.backupsDir || "").trim();
+  } catch {
+    return "";
+  }
+}
+async function backupsStatus(env) {
+  const manual = manualBackupsDir(env);
+  if (!manual) return discoverBackups(env);
+  const profile = discoveryOf(env);
+  if (!profile) {
+    return {
+      ok: true,
+      directory: manual,
+      candidates: [],
+      source: "setting",
+      reason: null,
+      reasonText: null
+    };
+  }
+  let scanned;
+  try {
+    scanned = await scanCandidate(profile, { path: manual, source: "manual" });
+  } catch {
+    scanned = candidateFailure(manual, "manual", "unreadable");
+  }
+  if (scanned.valid) {
+    return {
+      ok: true,
+      directory: manual,
+      candidates: [scanned],
+      source: "setting",
+      reason: null,
+      reasonText: null
+    };
+  }
+  const reason = scanned.reason === "unreadable" ? "backups-unreadable" : "no-readable-backup";
+  const reasonText = backupsStatusReasonText(scanned.reason);
+  return {
+    ok: false,
+    directory: manual,
+    candidates: [scanned],
+    source: "setting",
+    reason,
+    reasonText
+  };
+}
+var FLATPAK_SEGMENTS, SNAP_SEGMENTS, CONFIG_SEGMENTS, MACOS_SEGMENTS, WINDOWS_MSIX_SEGMENTS;
+var init_discover = __esm({
+  "src/discover.ts"() {
     "use strict";
-    var { backupFiles: backupFiles2, readNewestReadable: readNewestReadable2 } = (init_backups(), __toCommonJS(backups_exports));
-    var {
-      discoveryReasonText: discoveryReasonText2,
-      candidateReasonText: candidateReasonText2,
-      backupsStatusReasonText: backupsStatusReasonText2
-    } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    var FLATPAK_SEGMENTS = [
+    init_backups();
+    init_diagnosis();
+    FLATPAK_SEGMENTS = [
       ".var",
       "app",
       "com.super_productivity.SuperProductivity",
@@ -1033,7 +1252,7 @@ var require_discover = __commonJS({
       "superProductivity",
       "backups"
     ];
-    var SNAP_SEGMENTS = [
+    SNAP_SEGMENTS = [
       "snap",
       "super-productivity",
       "common",
@@ -1041,9 +1260,9 @@ var require_discover = __commonJS({
       "superProductivity",
       "backups"
     ];
-    var CONFIG_SEGMENTS = ["superProductivity", "backups"];
-    var MACOS_SEGMENTS = ["Library", "Application Support", "superProductivity", "backups"];
-    var WINDOWS_MSIX_SEGMENTS = [
+    CONFIG_SEGMENTS = ["superProductivity", "backups"];
+    MACOS_SEGMENTS = ["Library", "Application Support", "superProductivity", "backups"];
+    WINDOWS_MSIX_SEGMENTS = [
       "Packages",
       "53707johannesjo.SuperProductivity_ch45amy23cdv6",
       "LocalCache",
@@ -1051,415 +1270,190 @@ var require_discover = __commonJS({
       "superProductivity",
       "backups"
     ];
-    function joinPath(platform, ...segments) {
-      const separator = platform === "win32" ? "\\" : "/";
-      const parts = segments.filter((segment) => typeof segment === "string" && segment.length > 0).map(
-        (segment, index) => index === 0 ? segment.replace(/[\\/]+$/, "") : segment.replace(/^[\\/]+/, "").replace(/[\\/]+$/, "")
-      ).filter((segment) => segment.length > 0);
-      return parts.join(separator);
-    }
-    function homePath(profile, ...segments) {
-      return joinPath(profile.platform, profile.home, ...segments);
-    }
-    function windowsAppData(profile, variable, fallbackSegments) {
-      const env = profile.env || {};
-      const value = typeof env[variable] === "string" ? env[variable].trim() : "";
-      return value || homePath(profile, ...fallbackSegments);
-    }
-    function candidateDirectories(profile) {
-      const platform = profile.platform;
-      const candidates = [];
-      if (platform === "win32") {
-        const roaming = windowsAppData(profile, "APPDATA", ["AppData", "Roaming"]);
-        const local = windowsAppData(profile, "LOCALAPPDATA", ["AppData", "Local"]);
-        candidates.push({ path: joinPath(platform, roaming, ...CONFIG_SEGMENTS), source: "windows-roaming" });
-        candidates.push({
-          path: joinPath(platform, local, ...WINDOWS_MSIX_SEGMENTS),
-          source: "windows-msix"
-        });
-        return candidates;
-      }
-      if (platform === "darwin") {
-        candidates.push({ path: homePath(profile, ...MACOS_SEGMENTS), source: "macos-application-support" });
-        return candidates;
-      }
-      candidates.push({ path: homePath(profile, ...FLATPAK_SEGMENTS), source: "flatpak" });
-      const env = profile.env || {};
-      const xdg = typeof env.XDG_CONFIG_HOME === "string" ? env.XDG_CONFIG_HOME.trim() : "";
-      const configHome = xdg || homePath(profile, ".config");
-      candidates.push({ path: joinPath(platform, configHome, ...CONFIG_SEGMENTS), source: xdg ? "xdg-config" : "dot-config" });
-      if (xdg) {
-        candidates.push({ path: homePath(profile, ".config", ...CONFIG_SEGMENTS), source: "dot-config" });
-      }
-      candidates.push({ path: homePath(profile, ...SNAP_SEGMENTS), source: "snap" });
-      const seen = /* @__PURE__ */ new Set();
-      return candidates.filter((candidate) => {
-        if (seen.has(candidate.path)) return false;
-        seen.add(candidate.path);
-        return true;
-      });
-    }
-    function candidateFailure(path, source, reason, count = 0) {
-      return {
-        path,
-        source,
-        valid: false,
-        count,
-        newest: null,
-        mtimeMs: null,
-        reason,
-        reasonText: candidateReasonText2(reason)
-      };
-    }
-    function directoryCapability(profile, directory) {
-      return {
-        list: async () => profile.listDir(directory),
-        read: async (name) => profile.readFile(directory, name),
-        stat: typeof profile.stat === "function" ? async (name) => profile.stat(directory, name) : void 0
-      };
-    }
-    async function scanCandidate(profile, candidate) {
-      let names;
-      try {
-        names = await profile.listDir(candidate.path);
-      } catch (error) {
-        const reason = error && error.code === "ENOENT" ? "not-found" : "unreadable";
-        return candidateFailure(candidate.path, candidate.source, reason);
-      }
-      const count = backupFiles2(names).length;
-      if (count === 0) {
-        return candidateFailure(candidate.path, candidate.source, "no-backups");
-      }
-      const newest = await readNewestReadable2({
-        ...directoryCapability(profile, candidate.path),
-        list: async () => names
-      });
-      if (!newest) {
-        return candidateFailure(candidate.path, candidate.source, "no-readable-backup", count);
-      }
-      return {
-        path: candidate.path,
-        source: candidate.source,
-        valid: true,
-        count,
-        newest: newest.name,
-        mtimeMs: newest.mtimeMs,
-        reason: null,
-        reasonText: null
-      };
-    }
-    function newer(a, b) {
-      if (a.mtimeMs !== null && b.mtimeMs !== null && a.mtimeMs !== b.mtimeMs) {
-        return b.mtimeMs - a.mtimeMs;
-      }
-      if (a.newest !== b.newest) return a.newest < b.newest ? 1 : -1;
-      return (b.mtimeMs || 0) - (a.mtimeMs || 0);
-    }
-    function discoveryOf(env) {
-      try {
-        const discovery = typeof env.discovery === "function" ? env.discovery() : null;
-        if (!discovery || typeof discovery.listDir !== "function") return null;
-        return discovery;
-      } catch {
-        return null;
-      }
-    }
-    function failure(reason, candidates = []) {
-      return {
-        ok: false,
-        directory: null,
-        candidates,
-        source: "auto",
-        reason,
-        reasonText: discoveryReasonText2(reason)
-      };
-    }
-    async function discoverBackups(env) {
-      const profile = discoveryOf(env);
-      if (!profile) return failure("no-filesystem");
-      let candidates;
-      try {
-        candidates = candidateDirectories(profile);
-      } catch {
-        return failure("discovery-failed");
-      }
-      if (candidates.length === 0) return failure("no-candidates");
-      const scanned = [];
-      for (const candidate of candidates) {
-        try {
-          scanned.push(await scanCandidate(profile, candidate));
-        } catch {
-          scanned.push(candidateFailure(candidate.path, candidate.source, "unreadable"));
-        }
-      }
-      const valid = scanned.filter((candidate) => candidate.valid).sort(newer);
-      if (valid.length === 0) {
-        if (scanned.some((candidate) => candidate.reason === "no-readable-backup")) {
-          return failure("no-readable-backup", scanned);
-        }
-        const unreadable = scanned.some((candidate) => candidate.reason === "unreadable");
-        return {
-          ...failure("no-backups-found", scanned),
-          reasonText: discoveryReasonText2("no-backups-found", { unreadable })
-        };
-      }
-      return {
-        ok: true,
-        directory: valid[0].path,
-        candidates: scanned,
-        source: "auto",
-        reason: null,
-        reasonText: null
-      };
-    }
-    function manualBackupsDir(env) {
-      try {
-        const settings = typeof env.settings === "function" ? env.settings() : null;
-        return String(settings && settings.backupsDir || "").trim();
-      } catch {
-        return "";
-      }
-    }
-    async function backupsStatus(env) {
-      const manual = manualBackupsDir(env);
-      if (!manual) return discoverBackups(env);
-      const profile = discoveryOf(env);
-      if (!profile) {
-        return {
-          ok: true,
-          directory: manual,
-          candidates: [],
-          source: "setting",
-          reason: null,
-          reasonText: null
-        };
-      }
-      let scanned;
-      try {
-        scanned = await scanCandidate(profile, { path: manual, source: "manual" });
-      } catch {
-        scanned = candidateFailure(manual, "manual", "unreadable");
-      }
-      if (scanned.valid) {
-        return {
-          ok: true,
-          directory: manual,
-          candidates: [scanned],
-          source: "setting",
-          reason: null,
-          reasonText: null
-        };
-      }
-      const reason = scanned.reason === "unreadable" ? "backups-unreadable" : "no-readable-backup";
-      const reasonText = backupsStatusReasonText2(scanned.reason);
-      return {
-        ok: false,
-        directory: manual,
-        candidates: [scanned],
-        source: "setting",
-        reason,
-        reasonText
-      };
-    }
-    module2.exports = {
-      candidateDirectories,
-      discoverBackups,
-      backupsStatus,
-      discoveryOf,
-      directoryCapability,
-      joinPath
-    };
   }
 });
 
-// src/snapshot.js
-var require_snapshot = __commonJS({
-  "src/snapshot.js"(exports2, module2) {
-    "use strict";
-    var {
-      DAY_KEY: DAY_KEY2,
-      isPlainObject: isPlainObject2,
-      positiveCount: positiveCount2,
-      aggregate: aggregate2,
-      aggregateActivity: aggregateActivity2,
-      formatSnapshotTimestamp: formatSnapshotTimestamp2,
-      readNewestReadable: readNewestReadable2
-    } = (init_backups(), __toCommonJS(backups_exports));
-    var { discoveryOf, directoryCapability, backupsStatus } = require_discover();
-    var { logFailure: logFailure3 } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    function serialize(snapshot) {
-      return `${JSON.stringify(snapshot, null, 2)}
+// src/snapshot.ts
+var snapshot_exports = {};
+__export(snapshot_exports, {
+  activityDayCount: () => activityDayCount,
+  dayTotalMs: () => dayTotalMs,
+  formatAge: () => formatAge,
+  prepareSnapshot: () => prepareSnapshot,
+  readSnapshot: () => readSnapshot,
+  rebuildSnapshot: () => rebuildSnapshot,
+  resolveCapability: () => resolveCapability,
+  serialize: () => serialize,
+  snapshotInfo: () => snapshotInfo,
+  trackedDayCount: () => trackedDayCount
+});
+function serialize(snapshot) {
+  return `${JSON.stringify(snapshot, null, 2)}
 `;
+}
+function validSnapshot(value) {
+  return isPlainObject(value) && typeof value.generatedAt === "string" && isPlainObject(value.days);
+}
+async function resolveCapability(env) {
+  if (typeof env.isDesktop === "function" && !env.isDesktop()) {
+    return { capability: null, reason: "no-filesystem" };
+  }
+  const discovery = discoveryOf(env);
+  if (discovery) {
+    let source;
+    try {
+      source = await backupsStatus(env);
+    } catch {
+      return { capability: null, reason: "discovery-failed" };
     }
-    function validSnapshot(value) {
-      return value && typeof value === "object" && typeof value.generatedAt === "string" && isPlainObject2(value.days);
+    if (!source.ok) {
+      return { capability: null, reason: source.reason || "no-backups-found" };
     }
-    async function resolveCapability(env) {
-      if (typeof env.isDesktop === "function" && !env.isDesktop()) {
-        return { capability: null, reason: "no-filesystem" };
-      }
-      const discovery = discoveryOf(env);
-      if (discovery) {
-        let source;
-        try {
-          source = await backupsStatus(env);
-        } catch {
-          return { capability: null, reason: "discovery-failed" };
-        }
-        if (!source.ok) {
-          return { capability: null, reason: source.reason || "no-backups-found" };
-        }
-        return { capability: directoryCapability(discovery, source.directory), reason: null };
-      }
-      const legacy = typeof env.backups === "function" ? env.backups() : null;
-      if (!legacy) return { capability: null, reason: "no-filesystem" };
-      return { capability: legacy, reason: null };
+    return { capability: directoryCapability(discovery, source.directory), reason: null };
+  }
+  const legacy = typeof env.backups === "function" ? env.backups() : null;
+  if (!legacy) return { capability: null, reason: "no-filesystem" };
+  return { capability: legacy, reason: null };
+}
+function failedBuild(reason, path) {
+  return { ok: false, reason, snapshot: null, path, ageMs: null };
+}
+async function buildWith(env, capability, { write }) {
+  const path = env.snapshotFile.path;
+  let readable;
+  try {
+    readable = await readNewestReadable(capability);
+  } catch {
+    return failedBuild("backups-unreadable", path);
+  }
+  if (!readable) {
+    return failedBuild("no-readable-backup", path);
+  }
+  const snapshot = {
+    generatedAt: formatSnapshotTimestamp(env.now()),
+    sourceBackup: readable.name,
+    days: aggregate(readable.backup),
+    activity: aggregateActivity(readable.backup, env.moment)
+  };
+  if (write === false) {
+    return { ok: true, reason: null, snapshot, path, ageMs: 0 };
+  }
+  try {
+    await env.snapshotFile.write(serialize(snapshot));
+  } catch (error) {
+    logFailure("writing the hours snapshot", error);
+    return failedBuild("snapshot-write-failed", path);
+  }
+  return { ok: true, reason: null, snapshot, path, ageMs: 0 };
+}
+async function prepareSnapshot(env, options = {}) {
+  const write = options.write !== false;
+  let capability = null;
+  let build;
+  try {
+    const resolved = await resolveCapability(env);
+    capability = resolved.capability;
+    build = capability ? await buildWith(env, capability, { write }) : failedBuild(resolved.reason || "no-filesystem", env.snapshotFile.path);
+  } catch (error) {
+    logFailure("building the hours snapshot", error);
+    capability = null;
+    build = failedBuild("snapshot-build-failed", env.snapshotFile.path);
+  }
+  let read;
+  try {
+    read = await readSnapshot(env);
+  } catch {
+    read = { snapshot: null, reason: "snapshot-unreadable", ageMs: null };
+  }
+  if (!write && build.ok && build.snapshot) {
+    read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
+  }
+  return { capability, build, read };
+}
+async function rebuildSnapshot(env, options = {}) {
+  return (await prepareSnapshot(env, options)).build;
+}
+async function readSnapshot(env) {
+  let raw;
+  try {
+    raw = await env.snapshotFile.read();
+  } catch {
+    return { snapshot: null, reason: "snapshot-unreadable", ageMs: null };
+  }
+  if (raw === null || raw === void 0) {
+    return { snapshot: null, reason: "no-snapshot", ageMs: null };
+  }
+  let snapshot;
+  try {
+    snapshot = JSON.parse(String(raw).replace(/^\uFEFF/, ""));
+  } catch {
+    return { snapshot: null, reason: "invalid-snapshot", ageMs: null };
+  }
+  if (!validSnapshot(snapshot)) {
+    return { snapshot: null, reason: "invalid-snapshot", ageMs: null };
+  }
+  const generated = env.moment(snapshot.generatedAt);
+  const ageMs = generated.isValid() ? Math.max(0, env.now().diff(generated)) : null;
+  return { snapshot, reason: null, ageMs };
+}
+function dayTotalMs(projects) {
+  if (!isPlainObject(projects)) return 0;
+  let total = 0;
+  for (const value of Object.values(projects)) {
+    const ms = Number(value);
+    if (Number.isFinite(ms) && ms > 0) total += ms;
+  }
+  return total;
+}
+function snapshotInfo(read) {
+  if (!read || !read.snapshot) return null;
+  return {
+    generatedAt: read.snapshot.generatedAt,
+    sourceBackup: read.snapshot.sourceBackup,
+    ageMs: read.ageMs
+  };
+}
+function trackedDayCount(snapshot) {
+  const days = snapshot && snapshot.days;
+  if (!isPlainObject(days)) return 0;
+  let count = 0;
+  for (const projects of Object.values(days)) {
+    if (dayTotalMs(projects) > 0) count += 1;
+  }
+  return count;
+}
+function activityDayCount(snapshot) {
+  const activity = snapshot && snapshot.activity;
+  if (!snapshot || !isPlainObject(activity)) return trackedDayCount(snapshot);
+  const days = /* @__PURE__ */ new Set();
+  const tracked = isPlainObject(snapshot.days) ? snapshot.days : {};
+  for (const [day, projects] of Object.entries(tracked)) {
+    if (DAY_KEY.test(day) && dayTotalMs(projects) > 0) days.add(day);
+  }
+  for (const [day, counts] of Object.entries(activity)) {
+    if (!DAY_KEY.test(day) || !isPlainObject(counts)) continue;
+    if (positiveCount(counts.focusSessions) > 0 || positiveCount(counts.tasksDone) > 0) {
+      days.add(day);
     }
-    function failedBuild(reason, path) {
-      return { ok: false, reason, snapshot: null, path, ageMs: null };
-    }
-    async function buildWith(env, capability, { write }) {
-      const path = env.snapshotFile.path;
-      let readable;
-      try {
-        readable = await readNewestReadable2(capability);
-      } catch {
-        return failedBuild("backups-unreadable", path);
-      }
-      if (!readable) {
-        return failedBuild("no-readable-backup", path);
-      }
-      const snapshot = {
-        generatedAt: formatSnapshotTimestamp2(env.now()),
-        sourceBackup: readable.name,
-        days: aggregate2(readable.backup),
-        activity: aggregateActivity2(readable.backup, env.moment)
-      };
-      if (write === false) {
-        return { ok: true, reason: null, snapshot, path, ageMs: 0 };
-      }
-      try {
-        await env.snapshotFile.write(serialize(snapshot));
-      } catch (error) {
-        logFailure3("writing the hours snapshot", error);
-        return failedBuild("snapshot-write-failed", path);
-      }
-      return { ok: true, reason: null, snapshot, path, ageMs: 0 };
-    }
-    async function prepareSnapshot(env, options = {}) {
-      const write = options.write !== false;
-      let capability = null;
-      let build = null;
-      try {
-        const resolved = await resolveCapability(env);
-        capability = resolved.capability;
-        build = capability ? await buildWith(env, capability, { write }) : failedBuild(resolved.reason || "no-filesystem", env.snapshotFile.path);
-      } catch (error) {
-        logFailure3("building the hours snapshot", error);
-        capability = null;
-        build = failedBuild("snapshot-build-failed", env.snapshotFile.path);
-      }
-      let read;
-      try {
-        read = await readSnapshot(env);
-      } catch {
-        read = { snapshot: null, reason: "snapshot-unreadable", ageMs: null };
-      }
-      if (!write && build.ok && build.snapshot) {
-        read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
-      }
-      return { capability, build, read };
-    }
-    async function rebuildSnapshot(env, options = {}) {
-      return (await prepareSnapshot(env, options)).build;
-    }
-    async function readSnapshot(env) {
-      let raw;
-      try {
-        raw = await env.snapshotFile.read();
-      } catch {
-        return { snapshot: null, reason: "snapshot-unreadable", ageMs: null };
-      }
-      if (raw === null || raw === void 0) {
-        return { snapshot: null, reason: "no-snapshot", ageMs: null };
-      }
-      let snapshot;
-      try {
-        snapshot = JSON.parse(String(raw).replace(/^\uFEFF/, ""));
-      } catch {
-        return { snapshot: null, reason: "invalid-snapshot", ageMs: null };
-      }
-      if (!validSnapshot(snapshot)) {
-        return { snapshot: null, reason: "invalid-snapshot", ageMs: null };
-      }
-      const generated = env.moment(snapshot.generatedAt);
-      const ageMs = generated.isValid() ? Math.max(0, env.now().diff(generated)) : null;
-      return { snapshot, reason: null, ageMs };
-    }
-    function dayTotalMs(projects) {
-      if (!isPlainObject2(projects)) return 0;
-      let total = 0;
-      for (const value of Object.values(projects)) {
-        const ms = Number(value);
-        if (Number.isFinite(ms) && ms > 0) total += ms;
-      }
-      return total;
-    }
-    function snapshotInfo(read) {
-      if (!read || !read.snapshot) return null;
-      return {
-        generatedAt: read.snapshot.generatedAt,
-        sourceBackup: read.snapshot.sourceBackup,
-        ageMs: read.ageMs
-      };
-    }
-    function trackedDayCount(snapshot) {
-      const days = snapshot && snapshot.days;
-      if (!isPlainObject2(days)) return 0;
-      let count = 0;
-      for (const projects of Object.values(days)) {
-        if (dayTotalMs(projects) > 0) count += 1;
-      }
-      return count;
-    }
-    function activityDayCount(snapshot) {
-      const activity = snapshot && snapshot.activity;
-      if (!isPlainObject2(activity)) return trackedDayCount(snapshot);
-      const days = /* @__PURE__ */ new Set();
-      const tracked = isPlainObject2(snapshot.days) ? snapshot.days : {};
-      for (const [day, projects] of Object.entries(tracked)) {
-        if (DAY_KEY2.test(day) && dayTotalMs(projects) > 0) days.add(day);
-      }
-      for (const [day, counts] of Object.entries(activity)) {
-        if (!DAY_KEY2.test(day) || !isPlainObject2(counts)) continue;
-        if (positiveCount2(counts.focusSessions) > 0 || positiveCount2(counts.tasksDone) > 0) {
-          days.add(day);
-        }
-      }
-      return days.size;
-    }
-    function formatAge(ageMs) {
-      if (ageMs === null || ageMs === void 0 || !Number.isFinite(ageMs)) return "age unknown";
-      if (ageMs < 60 * 1e3) return "just now";
-      const minutes = Math.floor(ageMs / (60 * 1e3));
-      if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} old`;
-      const hours = Math.floor(minutes / 60);
-      if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} old`;
-      const days = Math.floor(hours / 24);
-      return `${days} day${days === 1 ? "" : "s"} old`;
-    }
-    module2.exports = {
-      serialize,
-      resolveCapability,
-      prepareSnapshot,
-      rebuildSnapshot,
-      readSnapshot,
-      dayTotalMs,
-      snapshotInfo,
-      trackedDayCount,
-      activityDayCount,
-      formatAge
-    };
+  }
+  return days.size;
+}
+function formatAge(ageMs) {
+  if (ageMs === null || ageMs === void 0 || !Number.isFinite(ageMs)) return "age unknown";
+  if (ageMs < 60 * 1e3) return "just now";
+  const minutes = Math.floor(ageMs / (60 * 1e3));
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} old`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} old`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} old`;
+}
+var init_snapshot = __esm({
+  "src/snapshot.ts"() {
+    "use strict";
+    init_backups();
+    init_discover();
+    init_diagnosis();
   }
 });
 
@@ -1467,7 +1461,7 @@ var require_snapshot = __commonJS({
 var require_render = __commonJS({
   "src/render.js"(exports2, module2) {
     "use strict";
-    var { dayTotalMs } = require_snapshot();
+    var { dayTotalMs: dayTotalMs2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
     var { formatDayKey: formatDayKey2, formatMonthKey: formatMonthKey2, isPlainObject: isPlainObject2, positiveCount: positiveCount2 } = (init_backups(), __toCommonJS(backups_exports));
     var { APPLICABLE_SECTIONS: APPLICABLE_SECTIONS2, SECTION_ADD_ONS: SECTION_ADD_ONS2, sectionDefaults: sectionDefaults2, sectionsOfKind: sectionsOfKind2 } = (init_sections(), __toCommonJS(sections_exports));
     var { hasWeekendShare: hasWeekendShare2 } = (init_weekdays(), __toCommonJS(weekdays_exports));
@@ -1513,7 +1507,7 @@ var require_render = __commonJS({
           if (!Number.isFinite(entryMs) || entryMs <= 0) continue;
           projectMs.set(title, (projectMs.get(title) || 0) + entryMs);
         }
-        const dayMs = dayTotalMs(projects2);
+        const dayMs = dayTotalMs2(projects2);
         if (dayMs > 0) {
           trackedDays += 1;
           totalMs += dayMs;
@@ -1610,7 +1604,7 @@ var require_render = __commonJS({
       let trackedMs = 0;
       let trackedDays = 0;
       for (const day of windowDays) {
-        const dayMs = dayTotalMs(days[day]);
+        const dayMs = dayTotalMs2(days[day]);
         if (dayMs > 0) {
           trackedMs += dayMs;
           trackedDays += 1;
@@ -2192,7 +2186,7 @@ var require_hours_block = __commonJS({
 var require_decorate = __commonJS({
   "src/decorate.js"(exports2, module2) {
     "use strict";
-    var { recognizeNote } = require_periods();
+    var { recognizeNote: recognizeNote2 } = (init_periods(), __toCommonJS(periods_exports));
     var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
     var {
       TRY_AGAIN: TRY_AGAIN3,
@@ -2202,7 +2196,7 @@ var require_decorate = __commonJS({
       noSnapshotDesktopText: noSnapshotDesktopText2,
       noRenderableActivityText: noRenderableActivityText2
     } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    var { prepareSnapshot, snapshotInfo, formatAge } = require_snapshot();
+    var { prepareSnapshot: prepareSnapshot2, snapshotInfo: snapshotInfo2, formatAge: formatAge2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
     var { renderBlock, hasRenderableActivity } = require_render();
     var hoursBlock = require_hours_block();
     var NOTICE_PREFIX = "Super Productive Time: ";
@@ -2235,9 +2229,9 @@ var require_decorate = __commonJS({
       const region = SKIPPED_REGION_TEXT[first.region] || first.region;
       return ` Marker-shaped text on line ${first.line} was ignored (${region}).`;
     }
-    function emptyOutcome(action) {
+    function emptyOutcome(action2) {
       return {
-        action,
+        action: action2,
         status: "skipped",
         period: null,
         key: null,
@@ -2248,7 +2242,7 @@ var require_decorate = __commonJS({
       };
     }
     function ageClause(read) {
-      return read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : "no hours snapshot available";
+      return read.snapshot ? `snapshot ${formatAge2(read.ageMs)}` : "no hours snapshot available";
     }
     function unchangedNotice(key, read) {
       return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
@@ -2259,18 +2253,18 @@ var require_decorate = __commonJS({
     function notFoundNotice() {
       return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
     }
-    async function decorateNote(env, path, action, { prepared = null, calendar = null } = {}) {
-      const outcome = emptyOutcome(action);
+    async function decorateNote(env, path, action2, { prepared = null, calendar = null } = {}) {
+      const outcome = emptyOutcome(action2);
       try {
         const calendarConfig = calendar || readCalendarConfiguration2(env);
         const content = await env.vault.read(path);
         if (typeof content !== "string") {
           outcome.reason = "note-not-found";
-          if (action === "refresh") outcome.notice = notFoundNotice();
+          if (action2 === "refresh") outcome.notice = notFoundNotice();
           return outcome;
         }
         const markers = hoursBlock.inspect(content);
-        if (action === "create") {
+        if (action2 === "create") {
           if (markers.state === "complete") {
             outcome.reason = "already-has-markers";
             return outcome;
@@ -2281,35 +2275,35 @@ var require_decorate = __commonJS({
           outcome.notice = markerNotice(markers);
           return outcome;
         }
-        const recognition = recognizeNote(env, path, calendarConfig);
+        const recognition = recognizeNote2(env, path, calendarConfig);
         if (!recognition.recognized) {
           outcome.reason = recognition.reason;
-          if (action === "refresh") {
+          if (action2 === "refresh") {
             outcome.notice = `${NOTICE_PREFIX}${recognitionText2(recognition)}`;
           }
           return outcome;
         }
         outcome.period = recognition.period;
         outcome.key = recognition.key;
-        const current = prepared && prepared.read ? prepared : await prepareSnapshot(env);
+        const current = prepared && prepared.read ? prepared : await prepareSnapshot2(env);
         const { capability, build, read } = current;
-        outcome.snapshot = snapshotInfo(read);
+        outcome.snapshot = snapshotInfo2(read);
         const noReadableBackup = Boolean(build) && build.reason === "no-readable-backup";
         if (!read.snapshot && (capability || noReadableBackup)) {
           outcome.status = "no-data";
           outcome.reason = build && build.reason || read.reason || "no-snapshot";
-          outcome.notice = action === "create" ? `${NOTICE_PREFIX}${noReadableBackupText2()}` : `${NOTICE_PREFIX}${noSnapshotDesktopText2()}`;
+          outcome.notice = action2 === "create" ? `${NOTICE_PREFIX}${noReadableBackupText2()}` : `${NOTICE_PREFIX}${noSnapshotDesktopText2()}`;
           return outcome;
         }
         const settings = env.settings();
         if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
           outcome.reason = "no-renderable-data";
-          outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText2(recognition.key, action)}`;
+          outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText2(recognition.key, action2)}`;
           return outcome;
         }
         const result = await hoursBlock.write(env.vault, path, {
           insertion: settings.insertion || "after-frontmatter",
-          existing: action === "create" ? "keep" : "replace",
+          existing: action2 === "create" ? "keep" : "replace",
           render: (eol) => renderBlock(recognition, read.snapshot, settings, {
             calendar: calendarConfig,
             now: calendarConfig.now(),
@@ -2338,7 +2332,7 @@ var require_decorate = __commonJS({
         }
         outcome.status = "written";
         outcome.changed = true;
-        const verb = action === "create" ? "added hours block to" : "refreshed hours block in";
+        const verb = action2 === "create" ? "added hours block to" : "refreshed hours block in";
         const skipped = result.markers.state === "none" ? skippedText(result.markers) : "";
         outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
         return outcome;
@@ -2362,9 +2356,9 @@ var require_backfill = __commonJS({
   "src/backfill.js"(exports2, module2) {
     "use strict";
     var { PERIODS: PERIODS2 } = (init_settings(), __toCommonJS(settings_exports));
-    var periods = require_periods();
+    var periods = (init_periods(), __toCommonJS(periods_exports));
     var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var snapshotModule = require_snapshot();
+    var snapshotModule = (init_snapshot(), __toCommonJS(snapshot_exports));
     var { DAY_KEY: DAY_KEY2, isPlainObject: isPlainObject2 } = (init_backups(), __toCommonJS(backups_exports));
     var { renderBlock, hasRenderableActivity } = require_render();
     var hoursBlock = require_hours_block();
@@ -2692,14 +2686,14 @@ var require_refresh = __commonJS({
   "src/refresh.js"(exports2, module2) {
     "use strict";
     var {
-      usablePeriods,
-      recognizeNote,
-      normalizePath: normalizePath2,
-      periodNotePath,
-      basenameOf
-    } = require_periods();
+      usablePeriods: usablePeriods2,
+      recognizeNote: recognizeNote2,
+      normalizePath: normalizePath3,
+      periodNotePath: periodNotePath2,
+      basenameOf: basenameOf2
+    } = (init_periods(), __toCommonJS(periods_exports));
     var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var { prepareSnapshot, formatAge, snapshotInfo } = require_snapshot();
+    var { prepareSnapshot: prepareSnapshot2, formatAge: formatAge2, snapshotInfo: snapshotInfo2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
     var { decorateNote, NOTICE_PREFIX } = require_decorate();
     var {
       noPeriodsReady: noPeriodsReady2,
@@ -2730,7 +2724,7 @@ var require_refresh = __commonJS({
       const paths = [];
       const seen = /* @__PURE__ */ new Set();
       for (const entry of usable) {
-        const path = periodNotePath(entry.folder, entry.format, today);
+        const path = periodNotePath2(entry.folder, entry.format, today);
         if (seen.has(path)) continue;
         seen.add(path);
         let exists = false;
@@ -2754,13 +2748,13 @@ var require_refresh = __commonJS({
           listed = [];
         }
         for (const path of listed) {
-          if (/\.md$/i.test(path)) found.add(normalizePath2(path));
+          if (/\.md$/i.test(path)) found.add(normalizePath3(path));
         }
       }
       const paths = [];
       for (const path of [...found].sort()) {
         try {
-          if (recognizeNote(env, path, calendar).recognized) paths.push(path);
+          if (recognizeNote2(env, path, calendar).recognized) paths.push(path);
         } catch {
         }
       }
@@ -2768,7 +2762,7 @@ var require_refresh = __commonJS({
     }
     function summary({ scope, read, total, results, written, skipped, failed }) {
       const refreshed = total - skipped - failed;
-      const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : "no hours snapshot available";
+      const age = read.snapshot ? `snapshot ${formatAge2(read.ageMs)}` : "no hours snapshot available";
       let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
         refreshed,
         "periodic note",
@@ -2776,7 +2770,7 @@ var require_refresh = __commonJS({
       )}${scope} (${age})`;
       if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause2(skipped)}`;
       if (failed > 0) {
-        const labels = results.filter((result) => result.failed).map((result) => basenameOf(result.path).replace(/\.md$/i, ""));
+        const labels = results.filter((result) => result.failed).map((result) => basenameOf2(result.path).replace(/\.md$/i, ""));
         notice += `; ${failed} ${plural(failed, "note", "notes")} could not be refreshed`;
         if (labels.length > 0) notice += `: ${labels.join(", ")}`;
         notice += ". Refresh those notes individually for details.";
@@ -2798,7 +2792,7 @@ var require_refresh = __commonJS({
       };
     }
     async function refreshPaths(env, calendar, paths, scope) {
-      const prepared = await prepareSnapshot(env);
+      const prepared = await prepareSnapshot2(env);
       const results = [];
       let written = 0;
       let skipped = 0;
@@ -2844,12 +2838,12 @@ var require_refresh = __commonJS({
       return {
         action: "refresh",
         ...outcome,
-        snapshot: snapshotInfo(prepared.read)
+        snapshot: snapshotInfo2(prepared.read)
       };
     }
     async function refreshToday(env) {
       const calendar = readCalendarConfiguration2(env);
-      const usable = usablePeriods(calendar);
+      const usable = usablePeriods2(calendar);
       if (usable.length === 0) return noPeriodOutcome();
       let paths;
       try {
@@ -2861,7 +2855,7 @@ var require_refresh = __commonJS({
     }
     async function refreshAll(env) {
       const calendar = readCalendarConfiguration2(env);
-      const usable = usablePeriods(calendar);
+      const usable = usablePeriods2(calendar);
       if (usable.length === 0) return noPeriodOutcome();
       let paths;
       try {
@@ -2878,265 +2872,279 @@ var require_refresh = __commonJS({
   }
 });
 
-// src/weekend.js
-var require_weekend = __commonJS({
-  "src/weekend.js"(exports2, module2) {
+// src/weekend.ts
+var weekend_exports = {};
+__export(weekend_exports, {
+  toggleWeekendDay: () => toggleWeekendDay,
+  weekOrder: () => weekOrder,
+  weekStripKey: () => weekStripKey,
+  weekendInWords: () => weekendInWords,
+  weekendStrip: () => weekendStrip
+});
+function listInWords(names) {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+function weekendInWords(order, weekendDays) {
+  if (weekendDays.length === 0) return "No weekend days";
+  if (weekendDays.length >= 7) return "Every day";
+  return listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES[day]));
+}
+function describe(order, weekendDays) {
+  return `${weekendInWords(order, weekendDays)}. Used for the weekend share.`;
+}
+function weekendStrip(env) {
+  const calendar = readCalendarConfiguration(env);
+  const { weekStart, weekendDays } = calendar;
+  const order = weekOrder(weekStart);
+  const sunday = calendar.moment(A_SUNDAY, "YYYY-MM-DD", true);
+  const isWeekend = (index) => index >= 0 && index < 7 && weekendDays.includes(order[index]);
+  const cells = order.map((day, index) => {
+    const date = sunday.clone().add(day, "days");
+    const weekend = isWeekend(index);
+    return {
+      day,
+      short: date.format("ddd"),
+      long: date.format("dddd"),
+      weekend,
+      joinsPrevious: weekend && isWeekend(index - 1),
+      joinsNext: weekend && isWeekend(index + 1)
+    };
+  });
+  const note = hasWeekendShare(weekendDays) ? null : NOTE;
+  return { cells, description: describe(order, weekendDays), note };
+}
+function toggleWeekendDay(weekendDays, day) {
+  const next = weekendDays.includes(day) ? weekendDays.filter((value) => value !== day) : [...weekendDays, day];
+  return next.sort((a, b) => a - b);
+}
+function weekStripKey(index, key, { rtl = false } = {}) {
+  const clamp = (value) => Math.min(6, Math.max(0, value));
+  const forward = rtl ? -1 : 1;
+  switch (key) {
+    case "ArrowRight":
+      return { focus: clamp(index + forward) };
+    case "ArrowLeft":
+      return { focus: clamp(index - forward) };
+    case "Home":
+      return { focus: 0 };
+    case "End":
+      return { focus: 6 };
+    case " ":
+    case "Enter":
+      return { toggle: true };
+    default:
+      return null;
+  }
+}
+var NOTE, A_SUNDAY, weekOrder;
+var init_weekend = __esm({
+  "src/weekend.ts"() {
     "use strict";
-    var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var { DAY_NAMES: DAY_NAMES3, hasWeekendShare: hasWeekendShare2 } = (init_weekdays(), __toCommonJS(weekdays_exports));
-    var NOTE = "Notes show no weekend share while the weekend is empty or has all seven days.";
-    var A_SUNDAY = "2026-12-13";
-    function listInWords(names) {
-      if (names.length <= 1) return names.join("");
-      return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-    }
-    function weekendInWords(order, weekendDays) {
-      if (weekendDays.length === 0) return "No weekend days";
-      if (weekendDays.length >= 7) return "Every day";
-      return listInWords(order.filter((day) => weekendDays.includes(day)).map((day) => DAY_NAMES3[day]));
-    }
-    var weekOrder = (weekStart) => Array.from({ length: 7 }, (_, index) => (weekStart + index) % 7);
-    function describe(order, weekendDays) {
-      return `${weekendInWords(order, weekendDays)}. Used for the weekend share.`;
-    }
-    function weekendStrip(env) {
-      const calendar = readCalendarConfiguration2(env);
-      const { weekStart, weekendDays } = calendar;
-      const order = weekOrder(weekStart);
-      const sunday = calendar.moment(A_SUNDAY, "YYYY-MM-DD", true);
-      const isWeekend = (index) => index >= 0 && index < 7 && weekendDays.includes(order[index]);
-      const cells = order.map((day, index) => {
-        const date = sunday.clone().add(day, "days");
-        const weekend = isWeekend(index);
-        return {
-          day,
-          short: date.format("ddd"),
-          long: date.format("dddd"),
-          weekend,
-          joinsPrevious: weekend && isWeekend(index - 1),
-          joinsNext: weekend && isWeekend(index + 1)
-        };
-      });
-      const note = hasWeekendShare2(weekendDays) ? null : NOTE;
-      return { cells, description: describe(order, weekendDays), note };
-    }
-    function toggleWeekendDay2(weekendDays, day) {
-      const next = weekendDays.includes(day) ? weekendDays.filter((value) => value !== day) : [...weekendDays, day];
-      return next.sort((a, b) => a - b);
-    }
-    function weekStripKey(index, key, { rtl = false } = {}) {
-      const clamp = (value) => Math.min(6, Math.max(0, value));
-      const forward = rtl ? -1 : 1;
-      switch (key) {
-        case "ArrowRight":
-          return { focus: clamp(index + forward) };
-        case "ArrowLeft":
-          return { focus: clamp(index - forward) };
-        case "Home":
-          return { focus: 0 };
-        case "End":
-          return { focus: 6 };
-        case " ":
-        case "Enter":
-          return { toggle: true };
-        default:
-          return null;
-      }
-    }
-    module2.exports = { weekendInWords, weekOrder, weekendStrip, toggleWeekendDay: toggleWeekendDay2, weekStripKey };
+    init_calendar();
+    init_weekdays();
+    NOTE = "Notes show no weekend share while the weekend is empty or has all seven days.";
+    A_SUNDAY = "2026-12-13";
+    weekOrder = (weekStart) => Array.from({ length: 7 }, (_, index) => (weekStart + index) % 7);
   }
 });
 
-// src/setup-health.js
-var require_setup_health = __commonJS({
-  "src/setup-health.js"(exports2, module2) {
+// src/setup-health.ts
+var setup_health_exports = {};
+__export(setup_health_exports, {
+  setupHealth: () => setupHealth
+});
+function action(id) {
+  return { id, label: ACTION_LABELS[id] };
+}
+function periodAction(id, period) {
+  return { id, label: ACTION_LABELS[id], period };
+}
+function hasFilesystem(env) {
+  try {
+    if (typeof env.isDesktop === "function") return env.isDesktop() === true;
+    return typeof env.backups === "function" && env.backups() !== null;
+  } catch {
+    return false;
+  }
+}
+function builtText(ageMs) {
+  const age = formatAge(ageMs);
+  if (age === "age unknown") return "Snapshot age unknown";
+  if (age === "just now") return "Snapshot built just now";
+  return `Snapshot built ${age.replace(/ old$/, " ago")}`;
+}
+function snapshotFacts(env, read) {
+  const snapshot = read.snapshot;
+  return {
+    path: env.snapshotFile.path,
+    available: Boolean(snapshot),
+    reason: snapshot ? null : read.reason || "no-snapshot",
+    ageMs: snapshot ? read.ageMs : null,
+    built: snapshot ? builtText(read.ageMs) : "No snapshot yet",
+    trackedDays: trackedDayCount(snapshot),
+    activityDays: activityDayCount(snapshot)
+  };
+}
+function periodState(row) {
+  const base = { period: row.period, label: PERIOD_LABELS[row.period] };
+  if (row.usable) return { ...base, state: "set-up", kind: "ok", text: "Set up" };
+  if (row.reason === "disabled-in-settings")
+    return { ...base, state: "off", kind: "off", text: "Off" };
+  if (row.reason === "empty-folder")
+    return { ...base, state: "no-folder", kind: "warn", text: "No folder" };
+  return { ...base, state: "bad-format", kind: "warn", text: "Check format", reason: row.reason };
+}
+function periodProblem(entry) {
+  if (entry.state === "no-folder") {
+    return {
+      kind: "warn",
+      text: `${entry.label} are on but have no folder, so none is written.`,
+      action: periodAction("set-folder", entry.period)
+    };
+  }
+  const { cause, hintHere } = describeReason(entry.reason, { period: entry.period });
+  const advice = entry.reason === "empty-format" ? "" : ` ${hintHere}`;
+  return {
+    kind: "warn",
+    text: `${entry.label} are on but none is written: ${cause}.${advice}`,
+    action: periodAction("set-format", entry.period)
+  };
+}
+function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
+  if (snapshot.available) return null;
+  const what = snapshot.reason === "no-snapshot" ? "There is no snapshot yet" : "The snapshot file could not be read";
+  if (!filesystem) {
+    return {
+      kind: "error",
+      text: `${what}, so no note gets an hours block. It arrives through plugin-folder sync.`,
+      action: null
+    };
+  }
+  if (backupsAvailable) {
+    return {
+      kind: "warn",
+      text: `${what}. Rebuild it now, or it is built when a note is refreshed.`,
+      action: action("rebuild")
+    };
+  }
+  return {
+    kind: "error",
+    text: `${what}, so no note gets an hours block.`,
+    action: null
+  };
+}
+function notFoundCause(backups) {
+  const cause = backups ? safeBackupCause(backups, null) : null;
+  if (!cause) return "";
+  if (cause === "in the known locations") return ` ${cause}`;
+  return ` (${cause})`;
+}
+function backupsMissingDetail(backups) {
+  if (backups && backups.directory) return "Set manually, cannot be used";
+  if (backups && backups.reason === "no-readable-backup")
+    return "No readable backup in the usual places";
+  return "Not in the usual places";
+}
+async function readBackups(env) {
+  try {
+    return await backupsStatus(env);
+  } catch {
+    return null;
+  }
+}
+async function setupHealth(env) {
+  const filesystem = hasFilesystem(env);
+  const [read, backups] = await Promise.all([
+    readSnapshot(env),
+    filesystem ? readBackups(env) : Promise.resolve(null)
+  ]);
+  const snapshot = snapshotFacts(env, read);
+  const periodStates = periodStatus(env).map(periodState);
+  const problems = [];
+  let backupsFacts;
+  if (!filesystem) {
+    backupsFacts = {
+      kind: "ok",
+      available: false,
+      directory: null,
+      source: null,
+      value: "Not used on this device",
+      detail: "The snapshot arrives through plugin-folder sync"
+    };
+  } else if (backups && backups.ok) {
+    backupsFacts = {
+      kind: "ok",
+      available: true,
+      directory: backups.directory,
+      source: backups.source,
+      value: backups.directory,
+      detail: backups.source === "setting" ? "Set manually" : "Detected automatically"
+    };
+  } else {
+    const kind2 = snapshot.available ? "warn" : "error";
+    const consequence = snapshot.available ? `so the snapshot (${formatAge(snapshot.ageMs)}) is not refreshed` : "so no snapshot can be built";
+    const directory = backups ? backups.directory : null;
+    const text = directory ? `The backups folder ${directory} could not be used (${safeBackupCause(
+      backups,
+      "the backups directory could not be used"
+    )}), ${consequence}.` : `No Super Productivity backups were found${notFoundCause(backups)}, ${consequence}.`;
+    backupsFacts = {
+      kind: kind2,
+      available: false,
+      directory,
+      source: backups ? backups.source : null,
+      value: directory || "Not found",
+      detail: backupsMissingDetail(backups)
+    };
+    problems.push({ kind: kind2, text, action: action("detect") });
+  }
+  const snapshotProblem = missingSnapshotProblem(snapshot, filesystem, backupsFacts.available);
+  if (snapshotProblem) problems.push(snapshotProblem);
+  for (const entry of periodStates.filter((item) => item.kind === "warn")) {
+    problems.push(periodProblem(entry));
+  }
+  if (periodStates.every((entry) => entry.state === "off")) {
+    problems.push({
+      kind: "warn",
+      text: "No period is turned on, so no note gets an hours block.",
+      action: action("turn-on")
+    });
+  }
+  const kind = problems.reduce(
+    (worst, item) => RANK[item.kind] > RANK[worst] ? item.kind : worst,
+    "ok"
+  );
+  const count = problems.length;
+  const headline = kind === "ok" ? "Everything is set up" : kind === "error" ? "Nothing is being written" : `${count} ${count === 1 ? "thing needs" : "things need"} attention`;
+  return {
+    kind,
+    headline,
+    snapshot: { ...snapshot, kind: snapshotProblem ? snapshotProblem.kind : "ok" },
+    backups: backupsFacts,
+    periods: periodStates,
+    problems,
+    canRebuild: filesystem,
+    canDetect: filesystem
+  };
+}
+var RANK, ACTION_LABELS;
+var init_setup_health = __esm({
+  "src/setup-health.ts"() {
     "use strict";
-    var periods = require_periods();
-    var snapshotModule = require_snapshot();
-    var discoverModule = require_discover();
-    var { PERIOD_LABELS: PERIOD_LABELS2 } = (init_settings(), __toCommonJS(settings_exports));
-    var { describeReason: describeReason2, safeBackupCause: safeBackupCause2 } = (init_diagnosis(), __toCommonJS(diagnosis_exports));
-    var RANK = { ok: 0, warn: 1, error: 2 };
-    var ACTION_LABELS = {
+    init_periods();
+    init_snapshot();
+    init_discover();
+    init_settings();
+    init_diagnosis();
+    RANK = { ok: 0, warn: 1, error: 2 };
+    ACTION_LABELS = {
       rebuild: "Rebuild",
       detect: "Detect",
       "set-folder": "Set folder",
       "set-format": "Set format",
       "turn-on": "Turn one on"
     };
-    function action(id, extra = {}) {
-      return { id, label: ACTION_LABELS[id], ...extra };
-    }
-    function hasFilesystem(env) {
-      try {
-        if (typeof env.isDesktop === "function") return env.isDesktop() === true;
-        return typeof env.backups === "function" && env.backups() !== null;
-      } catch {
-        return false;
-      }
-    }
-    function builtText(ageMs) {
-      const age = snapshotModule.formatAge(ageMs);
-      if (age === "age unknown") return "Snapshot age unknown";
-      if (age === "just now") return "Snapshot built just now";
-      return `Snapshot built ${age.replace(/ old$/, " ago")}`;
-    }
-    function snapshotFacts(env, read) {
-      const snapshot = read.snapshot;
-      return {
-        path: env.snapshotFile.path,
-        available: Boolean(snapshot),
-        reason: snapshot ? null : read.reason || "no-snapshot",
-        ageMs: snapshot ? read.ageMs : null,
-        built: snapshot ? builtText(read.ageMs) : "No snapshot yet",
-        trackedDays: snapshotModule.trackedDayCount(snapshot),
-        activityDays: snapshotModule.activityDayCount(snapshot)
-      };
-    }
-    function periodState(row) {
-      const base = { period: row.period, label: PERIOD_LABELS2[row.period] };
-      if (row.usable) return { ...base, state: "set-up", kind: "ok", text: "Set up" };
-      if (row.reason === "disabled-in-settings")
-        return { ...base, state: "off", kind: "off", text: "Off" };
-      if (row.reason === "empty-folder")
-        return { ...base, state: "no-folder", kind: "warn", text: "No folder" };
-      return { ...base, state: "bad-format", kind: "warn", text: "Check format", reason: row.reason };
-    }
-    function periodProblem(entry) {
-      if (entry.state === "no-folder") {
-        return {
-          kind: "warn",
-          text: `${entry.label} are on but have no folder, so none is written.`,
-          action: action("set-folder", { period: entry.period })
-        };
-      }
-      const { cause, hintHere } = describeReason2(entry.reason, { period: entry.period });
-      const advice = entry.reason === "empty-format" ? "" : ` ${hintHere}`;
-      return {
-        kind: "warn",
-        text: `${entry.label} are on but none is written: ${cause}.${advice}`,
-        action: action("set-format", { period: entry.period })
-      };
-    }
-    function missingSnapshotProblem(snapshot, filesystem, backupsAvailable) {
-      if (snapshot.available) return null;
-      const what = snapshot.reason === "no-snapshot" ? "There is no snapshot yet" : "The snapshot file could not be read";
-      if (!filesystem) {
-        return {
-          kind: "error",
-          text: `${what}, so no note gets an hours block. It arrives through plugin-folder sync.`,
-          action: null
-        };
-      }
-      if (backupsAvailable) {
-        return {
-          kind: "warn",
-          text: `${what}. Rebuild it now, or it is built when a note is refreshed.`,
-          action: action("rebuild")
-        };
-      }
-      return {
-        kind: "error",
-        text: `${what}, so no note gets an hours block.`,
-        action: null
-      };
-    }
-    function notFoundCause(backups) {
-      const cause = backups ? safeBackupCause2(backups, null) : null;
-      if (!cause) return "";
-      if (cause === "in the known locations") return ` ${cause}`;
-      return ` (${cause})`;
-    }
-    function backupsMissingDetail(backups) {
-      if (backups && backups.directory) return "Set manually, cannot be used";
-      if (backups && backups.reason === "no-readable-backup")
-        return "No readable backup in the usual places";
-      return "Not in the usual places";
-    }
-    async function readBackups(env) {
-      try {
-        return await discoverModule.backupsStatus(env);
-      } catch {
-        return null;
-      }
-    }
-    async function setupHealth(env) {
-      const filesystem = hasFilesystem(env);
-      const [read, backups] = await Promise.all([
-        snapshotModule.readSnapshot(env),
-        filesystem ? readBackups(env) : Promise.resolve(null)
-      ]);
-      const snapshot = snapshotFacts(env, read);
-      const periodStates = periods.periodStatus(env).map(periodState);
-      const problems = [];
-      let backupsFacts;
-      if (!filesystem) {
-        backupsFacts = {
-          kind: "ok",
-          available: false,
-          directory: null,
-          source: null,
-          value: "Not used on this device",
-          detail: "The snapshot arrives through plugin-folder sync"
-        };
-      } else if (backups && backups.ok) {
-        backupsFacts = {
-          kind: "ok",
-          available: true,
-          directory: backups.directory,
-          source: backups.source,
-          value: backups.directory,
-          detail: backups.source === "setting" ? "Set manually" : "Detected automatically"
-        };
-      } else {
-        const kind2 = snapshot.available ? "warn" : "error";
-        const consequence = snapshot.available ? `so the snapshot (${snapshotModule.formatAge(snapshot.ageMs)}) is not refreshed` : "so no snapshot can be built";
-        const directory = backups ? backups.directory : null;
-        const text = directory ? `The backups folder ${directory} could not be used (${safeBackupCause2(
-          backups,
-          "the backups directory could not be used"
-        )}), ${consequence}.` : `No Super Productivity backups were found${notFoundCause(backups)}, ${consequence}.`;
-        backupsFacts = {
-          kind: kind2,
-          available: false,
-          directory,
-          source: backups ? backups.source : null,
-          value: directory || "Not found",
-          detail: backupsMissingDetail(backups)
-        };
-        problems.push({ kind: kind2, text, action: action("detect") });
-      }
-      const snapshotProblem = missingSnapshotProblem(snapshot, filesystem, backupsFacts.available);
-      if (snapshotProblem) problems.push(snapshotProblem);
-      snapshot.kind = snapshotProblem ? snapshotProblem.kind : "ok";
-      for (const entry of periodStates.filter((item) => item.kind === "warn")) {
-        problems.push(periodProblem(entry));
-      }
-      if (periodStates.every((entry) => entry.state === "off")) {
-        problems.push({
-          kind: "warn",
-          text: "No period is turned on, so no note gets an hours block.",
-          action: action("turn-on")
-        });
-      }
-      const kind = problems.reduce(
-        (worst, item) => RANK[item.kind] > RANK[worst] ? item.kind : worst,
-        "ok"
-      );
-      const count = problems.length;
-      const headline = kind === "ok" ? "Everything is set up" : kind === "error" ? "Nothing is being written" : `${count} ${count === 1 ? "thing needs" : "things need"} attention`;
-      return {
-        kind,
-        headline,
-        snapshot,
-        backups: backupsFacts,
-        periods: periodStates,
-        problems,
-        canRebuild: filesystem,
-        canDetect: filesystem
-      };
-    }
-    module2.exports = { setupHealth };
   }
 });
 
@@ -3219,8 +3227,8 @@ var require_preview = __commonJS({
   "src/preview.js"(exports2, module2) {
     "use strict";
     var { readCalendarConfiguration: readCalendarConfiguration2 } = (init_calendar(), __toCommonJS(calendar_exports));
-    var { readSnapshot } = require_snapshot();
-    var { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = require_periods();
+    var { readSnapshot: readSnapshot2 } = (init_snapshot(), __toCommonJS(snapshot_exports));
+    var { UNIT_BY_PERIOD: UNIT_BY_PERIOD2, basenameOf: basenameOf2, periodDaysAt: periodDaysAt2, periodNotePath: periodNotePath2 } = (init_periods(), __toCommonJS(periods_exports));
     var { SECTION_ADD_ONS: SECTION_ADD_ONS2, applicableSections, renderBlockBody } = require_render();
     var { PERIODS: PERIODS2 } = (init_settings(), __toCommonJS(settings_exports));
     var { EXAMPLE_REFERENCE_DATES: EXAMPLE_REFERENCE_DATES2, EXAMPLE_NOW: EXAMPLE_NOW2, exampleSnapshot: exampleSnapshot2 } = (init_example(), __toCommonJS(example_exports));
@@ -3248,7 +3256,7 @@ var require_preview = __commonJS({
     function renderExample(calendar, settings, period) {
       const date = calendar.moment(EXAMPLE_REFERENCE_DATES2[period], "YYYY-MM-DD", true);
       const rendered = renderBlockBody(
-        { period, days: periodDaysAt(period, date) },
+        { period, days: periodDaysAt2(period, date) },
         exampleSnapshot2(),
         settings,
         { calendar, now: calendar.moment(EXAMPLE_NOW2, "YYYY-MM-DDTHH:mm:ss", true) }
@@ -3258,8 +3266,8 @@ var require_preview = __commonJS({
     function noteName(calendar, period, date) {
       const config = calendar.periods[period];
       if (!config.format.trim()) return { title: "", path: "" };
-      const path = periodNotePath(config.folder, config.format, date);
-      return { title: basenameOf(path).replace(/\.md$/i, ""), path };
+      const path = periodNotePath2(config.folder, config.format, date);
+      return { title: basenameOf2(path).replace(/\.md$/i, ""), path };
     }
     function previewOf(calendar, settings, period, view, snapshot) {
       const label = viewLabel(period, view);
@@ -3271,8 +3279,8 @@ var require_preview = __commonJS({
         return { period, view, label, available: false, title: "", path: "", markdown: "", sections: [], parts: {} };
       }
       const now = calendar.now();
-      const date = view === "last" ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-      const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
+      const date = view === "last" ? now.clone().subtract(1, UNIT_BY_PERIOD2[period]) : now.clone();
+      const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt2(period, date) }, snapshot, settings, {
         calendar,
         now
       });
@@ -3283,14 +3291,14 @@ var require_preview = __commonJS({
       if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
       const calendar = readCalendarConfiguration2(env);
       const settings = withStillOn(env.settings(), period, stillOn);
-      const snapshot = view === "example" ? null : (await readSnapshot(env)).snapshot;
+      const snapshot = view === "example" ? null : (await readSnapshot2(env)).snapshot;
       return previewOf(calendar, settings, period, view, snapshot);
     }
     async function notePreviews(env, period, { stillOn = null } = {}) {
       if (!PERIODS2.includes(period)) throw new Error(`unknown period ${period}`);
       const calendar = readCalendarConfiguration2(env);
       const settings = withStillOn(env.settings(), period, stillOn);
-      const { snapshot } = await readSnapshot(env);
+      const { snapshot } = await readSnapshot2(env);
       return Object.fromEntries(PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)]));
     }
     function sampleSettings(settings, period, section) {
@@ -3332,175 +3340,173 @@ ${firstRow}` : lines[0];
   }
 });
 
-// src/import.js
-var require_import = __commonJS({
-  "src/import.js"(exports2, module2) {
+// src/import.ts
+var import_exports = {};
+__export(import_exports, {
+  applyImport: () => applyImport,
+  importPlan: () => importPlan,
+  importSources: () => importSources
+});
+function textOf(value) {
+  if (value === void 0 || value === null) return "";
+  return typeof value === "string" ? value : void 0;
+}
+function offeredFor(period, folder, format) {
+  const offered = {};
+  const folderText = textOf(folder);
+  const formatText = textOf(format);
+  if (folderText !== void 0) offered.folder = normalizeFolder(folderText.trim());
+  if (formatText !== void 0) {
+    offered.format = formatText.trim() ? formatText : DEFAULT_FORMATS[period];
+  }
+  return offered;
+}
+function parseDailyNotes(saved) {
+  const { folder, format } = saved;
+  if (typeof folder !== "string" && typeof format !== "string") return null;
+  return { periods: { daily: offeredFor("daily", folder, format) } };
+}
+function parseWeekStart(value) {
+  const day = DAY_NAMES.findIndex((name) => name.toLowerCase() === value);
+  return day === -1 ? void 0 : day;
+}
+function parseWeekendDays(value) {
+  return Array.isArray(value) && value.every(isWeekday) ? normalizeWeekendDays(value) : void 0;
+}
+function periodsSwitchedOn(saved) {
+  const periods = {};
+  for (const period of PERIODS) {
+    const config = saved[period];
+    if (!isPlainObject(config) || config.enabled !== true) continue;
+    periods[period] = offeredFor(period, config.folder, config.format);
+  }
+  return periods;
+}
+function parsePeriodicNotes(saved) {
+  if (saved.calendarSets !== void 0) return null;
+  const periods = periodsSwitchedOn(saved);
+  return Object.keys(periods).length === 0 ? null : { periods };
+}
+function parseCalendarPlus(saved) {
+  const periods = periodsSwitchedOn(saved);
+  const weekStart = parseWeekStart(saved.weekStart);
+  const weekendDays = parseWeekendDays(saved.weekendDays);
+  const nothing = Object.keys(periods).length === 0 && weekStart === void 0 && !weekendDays;
+  return nothing ? null : { periods, weekStart, weekendDays };
+}
+function parseCalendar(saved) {
+  const { showWeeklyNote, weeklyNoteFolder: folder, weeklyNoteFormat: format } = saved;
+  const filled = (value) => typeof value === "string" && value.trim() !== "";
+  const periods = {};
+  if (showWeeklyNote === true || filled(folder) || filled(format)) {
+    periods.weekly = offeredFor("weekly", folder, format);
+  }
+  const weekStart = parseWeekStart(saved.weekStart);
+  const nothing = !periods.weekly && weekStart === void 0;
+  return nothing ? null : { periods, weekStart };
+}
+async function readSource(env, source) {
+  if (typeof env.readImportSource !== "function") return null;
+  try {
+    const text = await env.readImportSource(source.id);
+    if (typeof text !== "string") return null;
+    const saved = JSON.parse(text.replace(/^\ufeff/, ""));
+    if (!isPlainObject(saved)) return null;
+    return source.parse(saved);
+  } catch {
+    return null;
+  }
+}
+async function importSources(env) {
+  const found = await Promise.all(SOURCES.map((source) => readSource(env, source)));
+  return SOURCES.filter((_source, index) => found[index]).map(({ id, label }) => ({ id, label }));
+}
+function valuesOf(offer) {
+  const periods = {};
+  for (const [period, offered] of Object.entries(offer.periods)) {
+    const values2 = { enabled: true };
+    if (offered.folder) values2.folder = offered.folder;
+    if (offered.format !== void 0) values2.format = offered.format;
+    periods[period] = values2;
+  }
+  const values = { periods };
+  if (offer.weekStart !== void 0) values.weekStart = offer.weekStart;
+  if (offer.weekendDays) values.weekendDays = offer.weekendDays;
+  return values;
+}
+function changesOf(values, settings) {
+  const changes = [];
+  const add = (label, from, to) => {
+    if (from !== to) changes.push({ label, from, to });
+  };
+  for (const period of PERIODS) {
+    const next = values.periods[period];
+    if (!next) continue;
+    const current = settings.periods[period];
+    const name = PERIOD_SHORT_LABELS[period];
+    add(name, current.enabled ? "On" : "Off", "On");
+    if (next.folder !== void 0) {
+      add(`${name} folder`, normalizeFolder(current.folder) || "no folder", next.folder);
+    }
+    if (next.format !== void 0) {
+      add(`${name} filename format`, current.format || "no format", next.format);
+    }
+  }
+  const weekStart = normalizeWeekStart(settings.weekStart);
+  const newWeekStart = values.weekStart ?? weekStart;
+  add("First day of the week", DAY_NAMES[weekStart], DAY_NAMES[newWeekStart]);
+  if (values.weekendDays) {
+    const order = weekOrder(newWeekStart);
+    const current = normalizeWeekendDays(settings.weekendDays);
+    add("Weekend", weekendInWords(order, current), weekendInWords(order, values.weekendDays));
+  }
+  return changes;
+}
+function notesOf(offer, label) {
+  return PERIODS.filter((period) => offer.periods[period]?.folder === "").map(
+    (period) => `${label} keeps ${period} notes in the vault root, so the ${PERIOD_SHORT_LABELS[period]} folder here is left as it is.`
+  );
+}
+async function importPlan(env, id) {
+  const source = SOURCES.find((candidate) => candidate.id === id);
+  const offer = source ? await readSource(env, source) : null;
+  const label = source ? source.label : id;
+  const plan = { title: `Import from ${label}`, changes: [], notes: [], message: null, values: null };
+  if (!offer) {
+    plan.message = `There is nothing to import from ${label} now.`;
+    return plan;
+  }
+  plan.values = valuesOf(offer);
+  plan.changes = changesOf(plan.values, env.settings());
+  plan.notes = notesOf(offer, label);
+  if (plan.changes.length === 0) plan.message = `Your settings already match ${label}.`;
+  return plan;
+}
+function applyImport(env, plan) {
+  if (!plan.values) return;
+  const settings = env.settings();
+  const { periods, weekStart, weekendDays } = plan.values;
+  for (const [period, values] of Object.entries(periods)) {
+    Object.assign(settings.periods[period], values);
+  }
+  if (weekStart !== void 0) settings.weekStart = weekStart;
+  if (weekendDays) settings.weekendDays = [...weekendDays];
+}
+var SOURCES;
+var init_import = __esm({
+  "src/import.ts"() {
     "use strict";
-    var { PERIODS: PERIODS2, PERIOD_SHORT_LABELS: PERIOD_SHORT_LABELS2, DEFAULT_FORMATS: DEFAULT_FORMATS2 } = (init_settings(), __toCommonJS(settings_exports));
-    var { normalizeFolder } = require_periods();
-    var { weekendInWords, weekOrder } = require_weekend();
-    var {
-      DAY_NAMES: DAY_NAMES3,
-      isWeekday: isWeekday2,
-      normalizeWeekStart: normalizeWeekStart2,
-      normalizeWeekendDays: normalizeWeekendDays2
-    } = (init_weekdays(), __toCommonJS(weekdays_exports));
-    function textOf(value) {
-      if (value === void 0 || value === null) return "";
-      return typeof value === "string" ? value : void 0;
-    }
-    function offeredFor(period, folder, format) {
-      const offered = {};
-      const folderText = textOf(folder);
-      const formatText = textOf(format);
-      if (folderText !== void 0) offered.folder = normalizeFolder(folderText.trim());
-      if (formatText !== void 0) {
-        offered.format = formatText.trim() ? formatText : DEFAULT_FORMATS2[period];
-      }
-      return offered;
-    }
-    function parseDailyNotes(saved) {
-      const { folder, format } = saved;
-      if (typeof folder !== "string" && typeof format !== "string") return null;
-      return { periods: { daily: offeredFor("daily", folder, format) } };
-    }
-    function parseWeekStart(value) {
-      const day = DAY_NAMES3.findIndex((name) => name.toLowerCase() === value);
-      return day === -1 ? void 0 : day;
-    }
-    function parseWeekendDays(value) {
-      return Array.isArray(value) && value.every(isWeekday2) ? normalizeWeekendDays2(value) : void 0;
-    }
-    function periodsSwitchedOn(saved) {
-      const periods = {};
-      for (const period of PERIODS2) {
-        const config = saved[period];
-        if (!config || config.enabled !== true) continue;
-        periods[period] = offeredFor(period, config.folder, config.format);
-      }
-      return periods;
-    }
-    function parsePeriodicNotes(saved) {
-      if (saved.calendarSets !== void 0) return null;
-      const periods = periodsSwitchedOn(saved);
-      return Object.keys(periods).length === 0 ? null : { periods };
-    }
-    function parseCalendarPlus(saved) {
-      const periods = periodsSwitchedOn(saved);
-      const weekStart = parseWeekStart(saved.weekStart);
-      const weekendDays = parseWeekendDays(saved.weekendDays);
-      const nothing = Object.keys(periods).length === 0 && weekStart === void 0 && !weekendDays;
-      return nothing ? null : { periods, weekStart, weekendDays };
-    }
-    function parseCalendar(saved) {
-      const { showWeeklyNote, weeklyNoteFolder: folder, weeklyNoteFormat: format } = saved;
-      const filled = (value) => typeof value === "string" && value.trim() !== "";
-      const periods = {};
-      if (showWeeklyNote === true || filled(folder) || filled(format)) {
-        periods.weekly = offeredFor("weekly", folder, format);
-      }
-      const weekStart = parseWeekStart(saved.weekStart);
-      const nothing = !periods.weekly && weekStart === void 0;
-      return nothing ? null : { periods, weekStart };
-    }
-    var SOURCES = [
+    init_backups();
+    init_settings();
+    init_periods();
+    init_weekend();
+    init_weekdays();
+    SOURCES = [
       { id: "calendar-plus", label: "Calendar Plus", parse: parseCalendarPlus },
       { id: "periodic-notes", label: "Periodic Notes", parse: parsePeriodicNotes },
       { id: "daily-notes", label: "Daily notes", parse: parseDailyNotes },
       { id: "calendar", label: "Calendar", parse: parseCalendar }
     ];
-    async function readSource(env, source) {
-      if (typeof env.readImportSource !== "function") return null;
-      try {
-        const text = await env.readImportSource(source.id);
-        if (typeof text !== "string") return null;
-        const saved = JSON.parse(text.replace(/^\ufeff/, ""));
-        if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null;
-        return source.parse(saved);
-      } catch {
-        return null;
-      }
-    }
-    async function importSources(env) {
-      const found = await Promise.all(SOURCES.map((source) => readSource(env, source)));
-      return SOURCES.filter((_source, index) => found[index]).map(({ id, label }) => ({ id, label }));
-    }
-    function valuesOf(offer) {
-      const periods = {};
-      for (const [period, offered] of Object.entries(offer.periods)) {
-        const values2 = { enabled: true };
-        if (offered.folder) values2.folder = offered.folder;
-        if (offered.format !== void 0) values2.format = offered.format;
-        periods[period] = values2;
-      }
-      const values = { periods };
-      if (offer.weekStart !== void 0) values.weekStart = offer.weekStart;
-      if (offer.weekendDays) values.weekendDays = offer.weekendDays;
-      return values;
-    }
-    function changesOf(values, settings) {
-      const changes = [];
-      const add = (label, from, to) => {
-        if (from !== to) changes.push({ label, from, to });
-      };
-      for (const period of PERIODS2) {
-        const next = values.periods[period];
-        if (!next) continue;
-        const current = settings.periods[period];
-        const name = PERIOD_SHORT_LABELS2[period];
-        add(name, current.enabled ? "On" : "Off", "On");
-        if (next.folder !== void 0) {
-          add(`${name} folder`, normalizeFolder(current.folder) || "no folder", next.folder);
-        }
-        if (next.format !== void 0) {
-          add(`${name} filename format`, current.format || "no format", next.format);
-        }
-      }
-      const weekStart = normalizeWeekStart2(settings.weekStart);
-      const newWeekStart = values.weekStart ?? weekStart;
-      add("First day of the week", DAY_NAMES3[weekStart], DAY_NAMES3[newWeekStart]);
-      if (values.weekendDays) {
-        const order = weekOrder(newWeekStart);
-        const current = normalizeWeekendDays2(settings.weekendDays);
-        add("Weekend", weekendInWords(order, current), weekendInWords(order, values.weekendDays));
-      }
-      return changes;
-    }
-    function notesOf(offer, label) {
-      return PERIODS2.filter((period) => offer.periods[period]?.folder === "").map(
-        (period) => `${label} keeps ${period} notes in the vault root, so the ${PERIOD_SHORT_LABELS2[period]} folder here is left as it is.`
-      );
-    }
-    async function importPlan(env, id) {
-      const source = SOURCES.find((candidate) => candidate.id === id);
-      const offer = source ? await readSource(env, source) : null;
-      const label = source ? source.label : id;
-      const plan = { title: `Import from ${label}`, changes: [], notes: [], message: null, values: null };
-      if (!offer) {
-        plan.message = `There is nothing to import from ${label} now.`;
-        return plan;
-      }
-      plan.values = valuesOf(offer);
-      plan.changes = changesOf(plan.values, env.settings());
-      plan.notes = notesOf(offer, label);
-      if (plan.changes.length === 0) plan.message = `Your settings already match ${label}.`;
-      return plan;
-    }
-    function applyImport(env, plan) {
-      if (!plan.values) return;
-      const settings = env.settings();
-      const { periods, weekStart, weekendDays } = plan.values;
-      for (const [period, values] of Object.entries(periods)) {
-        Object.assign(settings.periods[period], values);
-      }
-      if (weekStart !== void 0) settings.weekStart = weekStart;
-      if (weekendDays) settings.weekendDays = [...weekendDays];
-    }
-    module2.exports = {
-      importSources,
-      importPlan,
-      applyImport
-    };
   }
 });
 
@@ -3508,19 +3514,19 @@ var require_import = __commonJS({
 var require_engine = __commonJS({
   "src/engine.js"(exports2, module2) {
     "use strict";
-    var periods = require_periods();
+    var periods = (init_periods(), __toCommonJS(periods_exports));
     var settingsModule = (init_settings(), __toCommonJS(settings_exports));
-    var snapshotModule = require_snapshot();
+    var snapshotModule = (init_snapshot(), __toCommonJS(snapshot_exports));
     var renderModule = require_render();
     var sectionsModule = (init_sections(), __toCommonJS(sections_exports));
-    var discoverModule = require_discover();
+    var discoverModule = (init_discover(), __toCommonJS(discover_exports));
     var backfillModule = require_backfill();
     var { decorateNote } = require_decorate();
     var refreshModule = require_refresh();
-    var weekendModule = require_weekend();
-    var { setupHealth } = require_setup_health();
+    var weekendModule = (init_weekend(), __toCommonJS(weekend_exports));
+    var { setupHealth: setupHealth2 } = (init_setup_health(), __toCommonJS(setup_health_exports));
     var previewModule = require_preview();
-    var importModule = require_import();
+    var importModule = (init_import(), __toCommonJS(import_exports));
     var { DAY_NAMES: DAY_NAMES3 } = (init_weekdays(), __toCommonJS(weekdays_exports));
     function createEngine2(env) {
       return {
@@ -3567,7 +3573,7 @@ var require_engine = __commonJS({
           return weekendModule.weekendStrip(env);
         },
         setupHealth() {
-          return setupHealth(env);
+          return setupHealth2(env);
         },
         notePreview(period, view, options) {
           return previewModule.notePreview(env, period, view, options);
@@ -3637,7 +3643,7 @@ var init_platform = __esm({
 var require_week_strip_view = __commonJS({
   "src/week-strip-view.js"(exports2, module2) {
     "use strict";
-    var { weekStripKey } = require_engine();
+    var { weekStripKey: weekStripKey2 } = require_engine();
     var WeekStripView2 = class {
       /**
        * @param {object} setting  the Obsidian `Setting` the strip lives in
@@ -3693,15 +3699,15 @@ var require_week_strip_view = __commonJS({
         return this.toggle(this.buttons[index].day, () => this.draw({ refocus: true }));
       }
       keydown(event, index) {
-        const action = weekStripKey(index, event.key, { rtl: isRightToLeft(this.strip) });
-        if (!action) return void 0;
+        const action2 = weekStripKey2(index, event.key, { rtl: isRightToLeft(this.strip) });
+        if (!action2) return void 0;
         event.preventDefault();
-        if (action.toggle) return this.toggleAt(index);
-        this.focus = action.focus;
+        if (action2.toggle) return this.toggleAt(index);
+        this.focus = action2.focus;
         this.buttons.forEach(
-          ({ button }, position) => button.setAttribute("tabindex", position === action.focus ? "0" : "-1")
+          ({ button }, position) => button.setAttribute("tabindex", position === action2.focus ? "0" : "-1")
         );
-        this.buttons[action.focus].button.focus();
+        this.buttons[action2.focus].button.focus();
         return void 0;
       }
     };
@@ -3938,18 +3944,18 @@ var require_setup_health_view = __commonJS({
       if (problems.length === 0) return;
       const list = el.createDiv({ cls: "spt-health-problems" });
       for (const problem of problems) {
-        const { action } = problem;
-        const under = action ? healthRow(list, `health:problem:${action.id}:${action.period || ""}`) : list;
+        const { action: action2 } = problem;
+        const under = action2 ? healthRow(list, `health:problem:${action2.id}:${action2.period || ""}`) : list;
         const row = under.createDiv({ cls: ["spt-health-problem", `is-${problem.kind}`] });
         icon(row, KIND_ICONS[problem.kind], setIcon2);
         row.createSpan({ cls: "spt-health-problem-text", text: problem.text });
-        if (action) {
+        if (action2) {
           const button = row.createEl("button", {
             cls: "spt-health-problem-button",
-            text: action.label,
+            text: action2.label,
             attr: { type: "button" }
           });
-          button.addEventListener("click", () => run(action));
+          button.addEventListener("click", () => run(action2));
         }
       }
     }
@@ -4011,7 +4017,7 @@ var require_notes_page_view = __commonJS({
       const showImportSources = drawPeriodRows(body, options);
       return { ...drawSectionsGrid(body, options), showImportSources };
     }
-    function drawImportRow(rows, { importSources = [], openImport }) {
+    function drawImportRow(rows, { importSources: importSources2 = [], openImport }) {
       let rowEl = null;
       const show = (sources) => {
         if (rowEl) rowEl.remove();
@@ -4026,7 +4032,7 @@ var require_notes_page_view = __commonJS({
         }, "import");
         rows.group.listEl.prepend(rowEl);
       };
-      show(importSources);
+      show(importSources2);
       return show;
     }
     function drawPeriodRows(body, options) {
@@ -4550,7 +4556,7 @@ var {
   Platform,
   TFile,
   TFolder,
-  normalizePath,
+  normalizePath: normalizePath2,
   moment,
   getLanguage,
   AbstractInputSuggest,
@@ -4563,7 +4569,7 @@ var {
   mergeSettings: mergeSettings2,
   selectionSummary,
   defaultSelection,
-  toggleWeekendDay,
+  toggleWeekendDay: toggleWeekendDay2,
   periodsOn: periodsOn2,
   DAY_NAMES: DAY_NAMES2
 } = require_engine();
@@ -4788,8 +4794,8 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
    */
   createSnapshotFile() {
     const adapter = this.app.vault.adapter;
-    const folder = normalizePath(this.manifest.dir);
-    const filePath = normalizePath(`${folder}/${SNAPSHOT_FILE_NAME}`);
+    const folder = normalizePath2(this.manifest.dir);
+    const filePath = normalizePath2(`${folder}/${SNAPSHOT_FILE_NAME}`);
     return {
       path: filePath,
       async read() {
@@ -4821,16 +4827,16 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     };
     return async (id) => {
       if (!Object.hasOwn(files, id)) return null;
-      const filePath = normalizePath(`${configDir}/${files[id]}`);
+      const filePath = normalizePath2(`${configDir}/${files[id]}`);
       if (!await adapter.exists(filePath)) return null;
       return adapter.read(filePath);
     };
   }
   createEnvironment() {
     const vault = this.app.vault;
-    const exists = async (path) => Boolean(vault.getAbstractFileByPath(normalizePath(path)));
+    const exists = async (path) => Boolean(vault.getAbstractFileByPath(normalizePath2(path)));
     const ensureFolder = async (folderPath) => {
-      const normalized = normalizePath(folderPath);
+      const normalized = normalizePath2(folderPath);
       if (!normalized) return;
       if (vault.getAbstractFileByPath(normalized) instanceof TFolder) return;
       const parent = normalized.split("/").slice(0, -1).join("/");
@@ -4842,12 +4848,12 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
     return {
       vault: {
         async read(path) {
-          const file = vault.getAbstractFileByPath(normalizePath(path));
+          const file = vault.getAbstractFileByPath(normalizePath2(path));
           if (!(file instanceof TFile)) return null;
           return vault.read(file);
         },
         async write(path, data) {
-          const normalized = normalizePath(path);
+          const normalized = normalizePath2(path);
           const existing = vault.getAbstractFileByPath(normalized);
           if (existing instanceof TFile) {
             await vault.modify(existing, data);
@@ -4861,7 +4867,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
         // let Obsidian run the read-transform-write atomically. A note that
         // vanished resolves to null; this never creates a file.
         async process(path, transform) {
-          const file = vault.getAbstractFileByPath(normalizePath(path));
+          const file = vault.getAbstractFileByPath(normalizePath2(path));
           if (!(file instanceof TFile)) return null;
           return vault.process(file, transform);
         },
@@ -4872,7 +4878,7 @@ module.exports = class SuperProductiveTimePlugin extends Plugin {
           await ensureFolder(path);
         },
         async list(prefix) {
-          const normalized = normalizePath(prefix || "");
+          const normalized = normalizePath2(prefix || "");
           return vault.getMarkdownFiles().map((file) => file.path).filter(
             (path) => normalized ? path.startsWith(`${normalized}/`) : true
           );
@@ -5068,12 +5074,12 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
     );
   }
   /** Does what a setup health action says: rebuild, detect, or go to a Notes control. */
-  runHealthAction(action) {
-    if (action.id === "rebuild") return this.rebuildFromSettings();
-    if (action.id === "detect") return this.detectBackups();
-    const field = { "set-folder": "folder", "set-format": "format", "turn-on": "enabled" }[action.id];
+  runHealthAction(action2) {
+    if (action2.id === "rebuild") return this.rebuildFromSettings();
+    if (action2.id === "detect") return this.detectBackups();
+    const field = { "set-folder": "folder", "set-format": "format", "turn-on": "enabled" }[action2.id];
     if (!field) return void 0;
-    this.pendingFocus = { period: action.period || "daily", field };
+    this.pendingFocus = { period: action2.period || "daily", field };
     this.showPage("notes");
     return void 0;
   }
@@ -5105,7 +5111,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       return;
     }
     drawSetupHealth(this.healthEl, health, {
-      run: (action) => this.runHealthAction(action),
+      run: (action2) => this.runHealthAction(action2),
       setIcon
     });
   }
@@ -5220,7 +5226,7 @@ var SuperProductiveTimeSettingTab = class extends PluginSettingTab {
       this.weekStrip = new WeekStripView(setting, {
         read: () => this.plugin.engine.weekendStrip(),
         toggle: (day, redraw) => this.persist(() => {
-          settings.weekendDays = toggleWeekendDay(settings.weekendDays, day);
+          settings.weekendDays = toggleWeekendDay2(settings.weekendDays, day);
           redraw();
         })
       });

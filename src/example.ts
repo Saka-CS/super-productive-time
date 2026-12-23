@@ -10,14 +10,7 @@
 
 import type { ActivityByDay, HoursByDay } from './backups.ts';
 import type { Period } from './settings.ts';
-
-/** The Example in the hours snapshot's own shape; no backup lies behind it. */
-export interface ExampleSnapshot {
-  generatedAt: string;
-  sourceBackup: null;
-  days: HoursByDay;
-  activity: ActivityByDay;
-}
+import type { HoursSnapshot } from './snapshot.ts';
 
 const PROJECTS = ['Writing', 'Client work', 'Learning', 'Admin'] as const;
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
@@ -42,7 +35,7 @@ export const EXAMPLE_NOW = '2025-12-31T12:00:00';
 const FIRST_DAY = Date.UTC(2024, 0, 1);
 const LAST_DAY = Date.UTC(2025, 11, 31);
 
-let cached: Readonly<ExampleSnapshot> | null = null;
+let cached: Readonly<HoursSnapshot> | null = null;
 
 /** Hours as milliseconds, rounded to whole quarter-hours, at least one. */
 function quarterHours(hours: number): number {
@@ -54,7 +47,7 @@ function dayKey(time: number): string {
 }
 
 /** Builds the Example snapshot once; later calls share the same frozen object. */
-export function exampleSnapshot(): Readonly<ExampleSnapshot> {
+export function exampleSnapshot(): Readonly<HoursSnapshot> {
   if (cached) return cached;
 
   // Park–Miller minimal standard generator, seed 42.

@@ -12,9 +12,9 @@ const {
   normalizePath,
   periodNotePath,
   basenameOf,
-} = require('./periods.js');
+} = require('./periods.ts');
 const { readCalendarConfiguration } = require('./calendar.ts');
-const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.js');
+const { prepareSnapshot, formatAge, snapshotInfo } = require('./snapshot.ts');
 const { decorateNote, NOTICE_PREFIX } = require('./decorate.js');
 const {
   noPeriodsReady,

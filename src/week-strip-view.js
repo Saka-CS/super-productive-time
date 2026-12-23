@@ -3,7 +3,7 @@
 // The settings tab's week strip (#49): the DOM and keyboard half of the
 // weekend picker. It draws what the engine's `weekendStrip()` returns and
 // forwards a toggle; order, joins, wording and key meanings all come from the
-// engine (weekend.js). Its look lives in styles.css (ADR-0003).
+// engine (weekend.ts). Its look lives in styles.css (ADR-0003).
 //
 // Part of the Obsidian adapter: it is handed an Obsidian `Setting` and uses
 // Obsidian's DOM helpers (`createDiv`, `createEl`, `empty`, `setText`), but it

@@ -9,8 +9,8 @@
 // clock, so it is independent of the person's own hours and of today.
 
 const { readCalendarConfiguration } = require('./calendar.ts');
-const { readSnapshot } = require('./snapshot.js');
-const { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = require('./periods.js');
+const { readSnapshot } = require('./snapshot.ts');
+const { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = require('./periods.ts');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = require('./render.js');
 const { PERIODS } = require('./settings.ts');
 const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = require('./example.ts');

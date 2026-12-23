@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createEngine, createDefaultSettings } = require('../src/engine.js');
-const periods = require('../src/periods.js');
 const {
   createEnv,
   fivePeriodConfig,
@@ -230,16 +229,36 @@ test('disabled backfill rows use the shared cause and hint for every reason', as
   }
 });
 
-test('an unknown backfill reason falls back to the generic row without the raw code', async () => {
-  const realPeriodStatus = periods.periodStatus;
-  periods.periodStatus = (env) =>
-    realPeriodStatus(env).map((entry) =>
-      entry.period === 'daily'
-        ? { ...entry, usable: false, reason: 'future-unknown-reason', reasonText: null }
-        : entry,
-    );
-
+/**
+ * Runs `scenario` with an engine whose planning gets `override`'s exports in
+ * place of the period module's own. An ES module's exports cannot be assigned,
+ * so its cache entry is replaced and the modules that call it load afresh.
+ */
+async function withPeriodModule(override, scenario) {
+  const target = require.resolve('../src/periods.ts');
+  const callers = ['../src/engine.js', '../src/backfill.js'].map((name) => require.resolve(name));
+  const real = require(target);
+  const cached = [target, ...callers].map((name) => [name, require.cache[name]]);
+  for (const name of callers) delete require.cache[name];
+  require.cache[target] = { ...require.cache[target], exports: { ...real, ...override(real) } };
   try {
+    await scenario(require('../src/engine.js'));
+  } finally {
+    for (const [name, entry] of cached) require.cache[name] = entry;
+  }
+}
+
+test('an unknown backfill reason falls back to the generic row without the raw code', async () => {
+  const unknownDailyReason = ({ periodStatus }) => ({
+    periodStatus: (env) =>
+      periodStatus(env).map((entry) =>
+        entry.period === 'daily'
+          ? { ...entry, usable: false, reason: 'future-unknown-reason', reasonText: null }
+          : entry,
+      ),
+  });
+
+  await withPeriodModule(unknownDailyReason, async (engineModule) => {
     const { env } = createEnv({
       now: NOW,
       calendar: fivePeriodConfig(),
@@ -247,7 +266,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
       snapshot: twoDaySnapshot(),
     });
 
-    const plan = await createEngine(env).planBackfill();
+    const plan = await engineModule.createEngine(env).planBackfill();
     const row = plan.rows.find((candidate) => candidate.period === 'daily');
 
     assert.equal(row.reason, 'future-unknown-reason');
@@ -257,9 +276,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
         'Check the period in Super Productive Time settings.',
     );
     assert.equal(row.reasonText.includes('future-unknown-reason'), false);
-  } finally {
-    periods.periodStatus = realPeriodStatus;
-  }
+  });
 });
 
 test('a plan with no tracked hours or enabled activity says how to create them', async () => {
