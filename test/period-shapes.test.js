@@ -10,7 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createEngine } = require('../src/engine.js');
-const { createDefaultSettings } = require('../src/settings.js');
+const { createDefaultSettings } = require('../src/settings.ts');
 const { createEnv, fivePeriodConfig } = require('./helpers.js');
 
 const MONTHLY_NOTE = '99 - Meta/01 - Periodic Notes/Monthly/2026-12.md';

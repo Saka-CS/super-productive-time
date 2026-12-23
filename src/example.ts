@@ -1,5 +1,3 @@
-'use strict';
-
 // The Example snapshot (glossary: Example): a made-up hours snapshot shipped
 // in the plugin, the same for everyone, so the note preview and the sample
 // lines can show every section whatever the person's own hours hold.
@@ -10,7 +8,18 @@
 // it never depends on a date library, the clock, the time zone or the locale.
 // Hours are whole quarter-hours.
 
-const PROJECTS = ['Writing', 'Client work', 'Learning', 'Admin'];
+import type { ActivityByDay, HoursByDay } from './backups.ts';
+import type { Period } from './settings.ts';
+
+/** The Example in the hours snapshot's own shape; no backup lies behind it. */
+export interface ExampleSnapshot {
+  generatedAt: string;
+  sourceBackup: null;
+  days: HoursByDay;
+  activity: ActivityByDay;
+}
+
+const PROJECTS = ['Writing', 'Client work', 'Learning', 'Admin'] as const;
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -19,7 +28,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * and for quarterly a day in the second quarter. Every Example period is long
  * over by the Example clock, so each shows a full period.
  */
-const EXAMPLE_REFERENCE_DATES = {
+export const EXAMPLE_REFERENCE_DATES: Record<Period, string> = {
   daily: '2025-06-18',
   weekly: '2025-06-18',
   monthly: '2025-06-18',
@@ -28,24 +37,24 @@ const EXAMPLE_REFERENCE_DATES = {
 };
 
 /** The Example's clock: the end of its data, after every reference period. */
-const EXAMPLE_NOW = '2025-12-31T12:00:00';
+export const EXAMPLE_NOW = '2025-12-31T12:00:00';
 
 const FIRST_DAY = Date.UTC(2024, 0, 1);
 const LAST_DAY = Date.UTC(2025, 11, 31);
 
-let cached = null;
+let cached: Readonly<ExampleSnapshot> | null = null;
 
 /** Hours as milliseconds, rounded to whole quarter-hours, at least one. */
-function quarterHours(hours) {
+function quarterHours(hours: number): number {
   return Math.max(1, Math.round(hours * 4)) * QUARTER_HOUR_MS;
 }
 
-function dayKey(time) {
+function dayKey(time: number): string {
   return new Date(time).toISOString().slice(0, 10);
 }
 
 /** Builds the Example snapshot once; later calls share the same frozen object. */
-function exampleSnapshot() {
+export function exampleSnapshot(): Readonly<ExampleSnapshot> {
   if (cached) return cached;
 
   // Park–Miller minimal standard generator, seed 42.
@@ -55,8 +64,8 @@ function exampleSnapshot() {
     return seed / 2147483647;
   };
 
-  const days = {};
-  const activity = {};
+  const days: HoursByDay = {};
+  const activity: ActivityByDay = {};
   for (let time = FIRST_DAY; time <= LAST_DAY; time += DAY_MS) {
     const key = dayKey(time);
     const weekday = new Date(time).getUTCDay();
@@ -89,9 +98,3 @@ function exampleSnapshot() {
   cached = Object.freeze({ generatedAt: EXAMPLE_NOW, sourceBackup: null, days, activity });
   return cached;
 }
-
-module.exports = {
-  EXAMPLE_REFERENCE_DATES,
-  EXAMPLE_NOW,
-  exampleSnapshot,
-};

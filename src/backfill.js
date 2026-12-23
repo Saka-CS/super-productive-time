@@ -9,15 +9,15 @@
 // rewriting a note that already has a complete hours block. A note backfill
 // creates holds only the hours block: no template is ever read or applied.
 
-const { PERIODS } = require('./settings.js');
+const { PERIODS } = require('./settings.ts');
 const periods = require('./periods.js');
-const { readCalendarConfiguration } = require('./calendar.js');
+const { readCalendarConfiguration } = require('./calendar.ts');
 const snapshotModule = require('./snapshot.js');
-const { DAY_KEY, isPlainObject } = require('./backups.js');
+const { DAY_KEY, isPlainObject } = require('./backups.ts');
 const { renderBlock, hasRenderableActivity } = require('./render.js');
 const hoursBlock = require('./hours-block.js');
 const { NOTICE_PREFIX } = require('./decorate.js');
-const { PERIOD_SHORT_LABELS } = require('./settings.js');
+const { PERIOD_SHORT_LABELS } = require('./settings.ts');
 const {
   describeReason,
   causeHint,
@@ -28,7 +28,7 @@ const {
   noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
   BACKFILL_WARNING,
-} = require('./diagnosis.js');
+} = require('./diagnosis.ts');
 
 /** `Creates 62 notes, modifies 20 notes` with singular/plural handled. */
 function noteCount(count) {

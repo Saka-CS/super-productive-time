@@ -5,107 +5,8 @@
  *
  * Everything that needs a judgement lives here. `main.js` is the only file
  * that imports `obsidian`, and it does nothing but translate Obsidian objects
- * into the environment described below and turn returned outcomes into
- * Notices.
- *
- * ===========================================================================
- * Environment contract
- * ===========================================================================
- *
- * `createEngine(env)` receives one object. Tests build the same object by hand.
- * Getters are functions because the values are live: the settings tab mutates
- * the plugin settings object in place, and the engine reads no other plugin.
- *
- * @typedef {Object} EngineEnv
- * @property {VaultAdapter} vault
- *   Vault paths are vault-relative, forward slashes, no leading slash.
- *   @property {(path: string) => Promise<string|null>} vault.read
- *     Resolves to the file's text, or null when the file does not exist.
- *   @property {(path: string, data: string) => Promise<void>} vault.write
- *     Replaces the file's content; creates the file when absent. Used for new
- *     notes, where there is no prior content to race against.
- *   @property {(path: string, transform: (data: string) => string|Promise<string>)
- *     => Promise<string|null>} vault.process
- *     Atomically rewrites an existing file: reads the latest text, applies
- *     `transform`, and writes the returned text. Resolves to the new text, or
- *     null when the file no longer exists. It never creates a file. Used for
- *     every existing-note write, so a concurrent change is re-checked against
- *     the latest bytes instead of overwriting them.
- *   @property {(path: string) => Promise<boolean>} vault.exists
- *   @property {(path: string) => Promise<void>} vault.createFolder
- *     Idempotent: creating an existing folder is not an error.
- *   @property {(prefix: string) => Promise<string[]>} vault.list
- *     All file paths under `prefix` (recursive). Reserved for backfill and
- *     bulk refresh; ticket 01 does not call it.
- *
- * @property {SnapshotFile} snapshotFile
- *   The hours snapshot's own file. The engine reads and writes the snapshot
- *   only through this capability and never through `vault`; the adapter alone
- *   decides where the file lives.
- *   @typedef {Object} SnapshotFile
- *   @property {string} path  where the file lives, as shown to the person
- *   @property {() => Promise<string|null>} read
- *     Resolves to the file's text, or null when the file does not exist.
- *   @property {(text: string) => Promise<void>} write
- *     Writes the whole file, creating any missing parent folder first.
- *
- * @property {() => BackupsCapability|null} backups
- *   Live capability for Super Productivity's backups directory. `null` means
- *   "this platform cannot reach the filesystem" (mobile) — the engine then
- *   never builds a snapshot and renders only from the existing snapshot file.
- *   @typedef {Object} BackupsCapability
- *   @property {() => Promise<string[]>} list   backup filenames, not paths
- *   @property {(name: string) => Promise<string>} read  raw JSON text
- *
- * @property {() => DiscoveryCapability|null} discovery
- *   Live local-profile capability for backup detection, or `null` when the
- *   platform cannot reach the filesystem (mobile). Optional: when absent the
- *   engine keeps using the pre-bound `backups` capability above, which is what
- *   tests and older adapters provide. The engine never reads `process`,
- *   `os.homedir()` or platform globals itself.
- *   @typedef {Object} DiscoveryCapability
- *   @property {'linux'|'darwin'|'win32'|string} platform
- *   @property {string} home  the person's home directory
- *   @property {Record<string, string|undefined>} env  environment-variable map
- *   @property {(directory: string) => Promise<string[]>} listDir
- *     entry names in an absolute directory; rejects when unreadable
- *   @property {(directory: string, name: string) => Promise<string>} [readFile]
- *   @property {(directory: string, name: string) => Promise<{mtimeMs: number}>} [stat]
- *     optional; mtime is only a tie-breaker when filenames cannot order
- *
- * @property {() => boolean} isDesktop
- *   Whether Obsidian runs as a desktop app (`Platform.isDesktopApp`). Shared
- *   rendering asks this before ever touching `backups`, so mobile never calls
- *   into a filesystem capability at all. Optional for older environments: when
- *   absent, `backups()` remains the signal.
- *
- * @property {(id: string) => Promise<string|null>} [readImportSource]
- *   The text of an import source's saved settings, by source id
- *   ('daily-notes'), or null when nothing is saved. Read-only: only the adapter
- *   knows where those files live, and they are never written. Only the import
- *   operations call it. Optional: when absent no source is offered.
- *
- * @property {() => object} settings
- *   The plugin's own settings (see settings.js), including each period's
- *   `{ enabled, folder, format }`. Read live on every operation; only
- *   `readCalendarConfiguration` (calendar.js) turns the period fields into the
- *   operation's calendar configuration.
- *
- * @property {() => string} language
- *   Obsidian's display language (e.g. `en`, `ar`, `zh-TW`). Period keys use its
- *   digits; an unknown language, or no getter at all, means `en`.
- *
- * @property {() => moment.Moment} now
- *   The clock, as the app's moment instance.
- *
- * @property {moment} moment
- *   The app's moment library (the one Obsidian exposes). calendar.js builds a
- *   private locale from the week-start setting and `language()`, and every
- *   period key, span and week goes through that. The shared locale is touched
- *   only when a private locale is first defined: moment's `defineLocale`
- *   switches the shared locale as a side effect, so calendar.js restores it at
- *   once, within that one synchronous call. It is never otherwise read or
- *   changed.
+ * into the environment `createEngine(env)` receives (`EngineEnv` in env.ts)
+ * and turn returned outcomes into Notices.
  *
  * ===========================================================================
  * Public operations
@@ -264,10 +165,10 @@
  */
 
 const periods = require('./periods.js');
-const settingsModule = require('./settings.js');
+const settingsModule = require('./settings.ts');
 const snapshotModule = require('./snapshot.js');
 const renderModule = require('./render.js');
-const sectionsModule = require('./sections.js');
+const sectionsModule = require('./sections.ts');
 const discoverModule = require('./discover.js');
 const backfillModule = require('./backfill.js');
 const { decorateNote } = require('./decorate.js');
@@ -276,7 +177,7 @@ const weekendModule = require('./weekend.js');
 const { setupHealth } = require('./setup-health.js');
 const previewModule = require('./preview.js');
 const importModule = require('./import.js');
-const { DAY_NAMES } = require('./weekdays.js');
+const { DAY_NAMES } = require('./weekdays.ts');
 
 function createEngine(env) {
   return {

@@ -15,12 +15,12 @@
 // real machine, so the other two are deliberately reported as candidates but
 // not claimed as verified.
 
-const { backupFiles, readNewestReadable } = require('./backups.js');
+const { backupFiles, readNewestReadable } = require('./backups.ts');
 const {
   discoveryReasonText,
   candidateReasonText,
   backupsStatusReasonText,
-} = require('./diagnosis.js');
+} = require('./diagnosis.ts');
 
 // Any JSON file in the backups directory is a candidate; a file named like
 // Super Productivity's automatic backups is the common case, not a rule.

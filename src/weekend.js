@@ -8,8 +8,8 @@
 // is empty or has all seven days. The adapter only draws this and calls the
 // helpers below; it decides nothing about order, joins or wording.
 
-const { readCalendarConfiguration } = require('./calendar.js');
-const { DAY_NAMES, hasWeekendShare } = require('./weekdays.js');
+const { readCalendarConfiguration } = require('./calendar.ts');
+const { DAY_NAMES, hasWeekendShare } = require('./weekdays.ts');
 
 const NOTE = 'Notes show no weekend share while the weekend is empty or has all seven days.';
 

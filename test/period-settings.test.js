@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createEngine } = require('../src/engine.js');
-const { createDefaultSettings } = require('../src/settings.js');
+const { createDefaultSettings } = require('../src/settings.ts');
 const { createEnv } = require('./helpers.js');
 
 const NOW = '2026-12-20T10:00:00+03:00';

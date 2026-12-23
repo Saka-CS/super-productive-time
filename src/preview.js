@@ -8,12 +8,12 @@
 // view renders the shipped Example snapshot at its fixed reference dates and
 // clock, so it is independent of the person's own hours and of today.
 
-const { readCalendarConfiguration } = require('./calendar.js');
+const { readCalendarConfiguration } = require('./calendar.ts');
 const { readSnapshot } = require('./snapshot.js');
 const { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath } = require('./periods.js');
 const { SECTION_ADD_ONS, applicableSections, renderBlockBody } = require('./render.js');
-const { PERIODS } = require('./settings.js');
-const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = require('./example.js');
+const { PERIODS } = require('./settings.ts');
+const { EXAMPLE_REFERENCE_DATES, EXAMPLE_NOW, exampleSnapshot } = require('./example.ts');
 
 /** The views of the note preview, in the order the data switch lists them. */
 const PREVIEW_VIEWS = ['example', 'last', 'soFar'];

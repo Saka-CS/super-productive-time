@@ -1,14 +1,14 @@
 'use strict';
 
 // Structural guard for ADR-0006: day keys, month keys and the snapshot
-// timestamp are formatted only by the helpers in src/backups.js, which switch
+// timestamp are formatted only by the helpers in src/backups.ts, which switch
 // to `en` at format time. Any other source that writes one of those patterns,
 // with `.format('YYYY-MM-DD')`, a constant, or anything else, would produce
 // native digits under a locale like `ar` and silently break hours lookups.
 //
 // The other permitted uses are a strict parse of a stored key,
 // `moment(key, 'YYYY-MM-DD', true)`, which reads Western digits under any
-// locale, and the default filename formats in settings.js: those name period
+// locale, and the default filename formats in settings.ts: those name period
 // keys, which deliberately follow the display language's digits (ADR-0009).
 
 const test = require('node:test');
@@ -98,12 +98,12 @@ test('the scan allows the helper, strict parses and comments', () => {
 
 test('no source file formats a day key, month key or snapshot timestamp outside the helper', () => {
   const files = sourceFiles();
-  assert.ok(files.includes('backups.js'), 'the helper module is scanned');
+  assert.ok(files.includes('backups.ts'), 'the helper module is scanned');
 
   const report = [];
   for (const name of files) {
     const source = fs.readFileSync(path.join(SOURCE_DIR, name), 'utf8');
-    for (const { line, text } of violations(source, { isHelperModule: name === 'backups.js' })) {
+    for (const { line, text } of violations(source, { isHelperModule: name === 'backups.ts' })) {
       report.push(`src/${name}:${line}: ${text}`);
     }
   }
@@ -111,12 +111,12 @@ test('no source file formats a day key, month key or snapshot timestamp outside 
     report,
     [],
     'format day keys with formatDayKey, month keys with formatMonthKey and the ' +
-      'snapshot timestamp with formatSnapshotTimestamp (src/backups.js, ADR-0006)',
+      'snapshot timestamp with formatSnapshotTimestamp (src/backups.ts, ADR-0006)',
   );
 });
 
 test('the helper module still formats all three patterns itself', () => {
-  const code = stripComments(fs.readFileSync(path.join(SOURCE_DIR, 'backups.js'), 'utf8'));
+  const code = stripComments(fs.readFileSync(path.join(SOURCE_DIR, 'backups.ts'), 'utf8'));
   for (const pattern of ['YYYY-MM-DD', 'YYYY-MM', 'YYYY-MM-DDTHH:mm:ssZ']) {
     assert.ok(code.includes(`formatInEn(date, '${pattern}')`), pattern);
   }

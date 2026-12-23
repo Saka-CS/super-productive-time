@@ -7,9 +7,9 @@
 // strings from here.
 
 const { dayTotalMs } = require('./snapshot.js');
-const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = require('./backups.js');
-const { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } = require('./sections.js');
-const { hasWeekendShare } = require('./weekdays.js');
+const { formatDayKey, formatMonthKey, isPlainObject, positiveCount } = require('./backups.ts');
+const { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionDefaults, sectionsOfKind } = require('./sections.ts');
+const { hasWeekendShare } = require('./weekdays.ts');
 
 const MARKERS = {
   start: '<!-- sp-hours:start -->',
@@ -86,7 +86,7 @@ function periodTotals(days, periodDays) {
   return { totalMs, trackedDays, projects, trackedByDay };
 }
 
-// The sections table (sections.js) says which period shapes can have each
+// The sections table (sections.ts) says which period shapes can have each
 // section; render honours it even when a settings file is edited by hand: a
 // daily note never grows a week table.
 
@@ -621,7 +621,7 @@ function hasRenderableActivity(period, periodDays, snapshot, settings) {
  * The canonical marker-delimited block for a recognition + snapshot.
  *
  * `context` is required:
- * - `calendar`: the operation's calendar configuration (calendar.js). The
+ * - `calendar`: the operation's calendar configuration (calendar.ts). The
  *   weekend and the private moment (weeks, months, change windows) come from it.
  * - `now`: the operation's clock reading, in the private locale.
  * - `eol`: the note's line ending (LF when absent).
