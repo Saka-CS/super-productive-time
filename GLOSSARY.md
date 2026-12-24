@@ -64,6 +64,11 @@ does not count as set up.
 `2026-Q4`, `2026`. A key is unambiguous only together with its period. It is written in the
 digits of the app's display language, so in Arabic the weekly key is `٢٠٢٦-W٥١`.
 
+**Note name** — The one name the plugin writes for a period, folders included: its filename format
+written on the period's first day. With `gggg-MM-[W]ww` and weeks starting on Monday, week 40 of
+2026 is `2026-09-W40`. A period can have other recognised names: `2026-10-W40` is read as the same
+week, because the week number decides.
+
 **Day key** — The name that identifies one calendar day, `2026-12-13`, always written in Western
 digits whatever the app's display language. Unlike a period key, it is never shown as a note title.
 

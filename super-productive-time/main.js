@@ -719,8 +719,14 @@ function normalizeFolder(folder) {
 function notePathOf(folder, key) {
   return normalizePath(`${normalizeFolder(folder)}/${normalizePath(key)}.md`);
 }
-function periodNotePath(folder, format, date) {
-  return notePathOf(folder, date.format(format));
+function firstDayOf(period, date) {
+  return date.clone().startOf(UNIT_BY_PERIOD[period]);
+}
+function periodNoteName(period, format, date) {
+  return firstDayOf(period, date).format(format);
+}
+function periodNotePath(period, folder, format, date) {
+  return notePathOf(folder, periodNoteName(period, format, date));
 }
 function basenameOf(path) {
   const normalized = normalizePath(path);
@@ -748,14 +754,24 @@ function parseExactly(moment2, text, pattern) {
   const parsed = moment2(text, pattern, true);
   return parsed.isValid() && parsed.format(pattern) === text ? parsed : null;
 }
+function fitsFormat(moment2, title, pattern) {
+  return moment2(title, pattern, true).isValid() || moment2(`2000 01 ${title}`, `YYYY MM ${pattern}`, true).isValid();
+}
+function namesWeekOf(date, title, pattern) {
+  const written = date.format(
+    pattern.replace(/\[[^\]]*\]|[gw]+|[A-Za-fh-vx-z]+/g, (part) => /^[[gw]/.test(part) ? part : "[\0]")
+  );
+  const literals = written.split("\0").map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${literals.join(".+")}$`).test(title);
+}
 function parseTitle(moment2, title, period, format) {
   const pattern = effectiveFormat(format);
   if (!pattern) return null;
   if (!isAmbiguousWeeklyFormat(pattern, period)) return parseExactly(moment2, title, pattern);
-  if (!moment2(title, pattern, true).isValid()) return null;
+  if (!fitsFormat(moment2, title, pattern)) return null;
   const stripped = pattern.replace(/M{1,4}/g, "").replace(/D{1,4}/g, "");
   const parsed = moment2(title, stripped, false);
-  return parsed.format(pattern) === title ? parsed : null;
+  return parsed.isValid() && namesWeekOf(parsed, title, pattern) ? parsed : null;
 }
 var PROBE_DAYS = [
   [2019, 9, 14],
@@ -873,7 +889,7 @@ function periodRow(env, period) {
     const line = entry.reason === "mismatching-format" ? `${causeSentence} ${hintHere}` : causeSentence;
     return { line, warn: true, folderWarn: false };
   }
-  const path = periodNotePath(entry.folder, entry.format, calendar.now());
+  const path = periodNotePath(period, entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 function rangeDays(parsed, unit) {
@@ -2271,17 +2287,16 @@ function candidateDays(snapshot) {
 function eligibleDays(period, days, snapshot, settings) {
   return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
 }
-function groupByKey(moment2, days, format) {
-  const groups = /* @__PURE__ */ new Map();
+function noteNames(calendar, period, days) {
+  const names = /* @__PURE__ */ new Map();
   for (const day of days) {
-    const date = moment2(day, "YYYY-MM-DD", true);
+    const date = calendar.moment(day, "YYYY-MM-DD", true);
     if (!date.isValid()) continue;
-    const key = date.format(format);
-    if (!key) continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(day);
+    const firstDay = formatDayKey(firstDayOf(period, date));
+    if (names.has(firstDay)) continue;
+    names.set(firstDay, periodNoteName(period, calendar.periods[period].format, date));
   }
-  return groups;
+  return [...names.values()];
 }
 async function computePlan(env, { write: write2, calendar = null }) {
   const plan = {
@@ -2317,7 +2332,6 @@ async function computePlan(env, { write: write2, calendar = null }) {
       const days = eligibleByPeriod.get(period);
       if (days.length === 0) continue;
       const status = statusByPeriod.get(period);
-      const options = calendarConfig.periods[period];
       const usable = status.usable;
       const row = {
         period,
@@ -2336,9 +2350,8 @@ async function computePlan(env, { write: write2, calendar = null }) {
         plan.rows.push(row);
         continue;
       }
-      const groups = groupByKey(calendarConfig.moment, days, options.format);
-      for (const key of groups.keys()) {
-        const path = notePathOf(options.folder, key);
+      for (const key of noteNames(calendarConfig, period, days)) {
+        const path = notePathOf(calendarConfig.periods[period].folder, key);
         const note = { key, path, state: "create", reason: null };
         const exists = await env.vault.exists(path);
         if (!exists) {
@@ -2546,7 +2559,7 @@ async function todayPaths(env, calendar, usable) {
   const paths = [];
   const seen = /* @__PURE__ */ new Set();
   for (const entry of usable) {
-    const path = periodNotePath(entry.folder, entry.format, today);
+    const path = periodNotePath(entry.period, entry.folder, entry.format, today);
     if (seen.has(path)) continue;
     seen.add(path);
     let exists = false;
@@ -3048,7 +3061,7 @@ function renderExample(calendar, settings, period) {
 function noteName(calendar, period, date) {
   const config = calendar.periods[period];
   if (!config.format.trim()) return { title: "", path: "" };
-  const path = periodNotePath(config.folder, config.format, date);
+  const path = periodNotePath(period, config.folder, config.format, date);
   return { title: withoutExtension(basenameOf(path)), path };
 }
 function previewOf(calendar, settings, period, view, snapshot) {

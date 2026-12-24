@@ -105,8 +105,8 @@ function renderExample(
 }
 
 /**
- * The note a period's reference date names, by the path a refresh writes:
- * its title and its path. Without a filename format no note is named.
+ * The note of the period holding `date`, by the path a refresh writes: its
+ * title and its path. Without a filename format no note is named.
  */
 function noteName(
   calendar: CalendarConfiguration,
@@ -115,7 +115,7 @@ function noteName(
 ): { title: string; path: string } {
   const config = calendar.periods[period];
   if (!config.format.trim()) return { title: '', path: '' };
-  const path = periodNotePath(config.folder, config.format, date);
+  const path = periodNotePath(period, config.folder, config.format, date);
   return { title: withoutExtension(basenameOf(path)), path };
 }
 

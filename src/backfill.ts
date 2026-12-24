@@ -12,10 +12,10 @@ import type { Period, PluginSettings } from './settings.ts';
 import * as periods from './periods.ts';
 import type { PeriodReason, UnrecognizedNote } from './periods.ts';
 import { readCalendarConfiguration } from './calendar.ts';
-import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
+import type { CalendarConfiguration } from './calendar.ts';
 import * as snapshotModule from './snapshot.ts';
 import type { SnapshotInfo, StoredSnapshot } from './snapshot.ts';
-import { DAY_KEY, isPlainObject } from './backups.ts';
+import { DAY_KEY, formatDayKey, isPlainObject } from './backups.ts';
 import { renderBlock, hasRenderableActivity } from './render.ts';
 import type { RenderContext, RenderedPeriod } from './render.ts';
 import * as hoursBlock from './hours-block.ts';
@@ -175,25 +175,20 @@ function eligibleDays(
 }
 
 /**
- * Groups eligible days by the period key the period's format puts in the
- * filename. Formatting through the same moment instance means the key can
- * never disagree with the note's name.
+ * The note names of the periods holding `days`, one per period, in order. Days
+ * are grouped by the period's first day, not by their formatted name: a format
+ * may write a period's days differently.
  */
-function groupByKey(
-  moment: PrivateDates['moment'],
-  days: string[],
-  format: string,
-): Map<string, string[]> {
-  const groups = new Map<string, string[]>();
+function noteNames(calendar: CalendarConfiguration, period: Period, days: string[]): string[] {
+  const names = new Map<string, string>();
   for (const day of days) {
-    const date = moment(day, 'YYYY-MM-DD', true);
+    const date = calendar.moment(day, 'YYYY-MM-DD', true);
     if (!date.isValid()) continue;
-    const key = date.format(format);
-    if (!key) continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(day);
+    const firstDay = formatDayKey(periods.firstDayOf(period, date));
+    if (names.has(firstDay)) continue;
+    names.set(firstDay, periods.periodNoteName(period, calendar.periods[period].format, date));
   }
-  return groups;
+  return [...names.values()];
 }
 
 /**
@@ -248,7 +243,6 @@ async function computePlan(
       if (days.length === 0) continue;
 
       const status = statusByPeriod.get(period)!;
-      const options = calendarConfig.periods[period];
       const usable = status.usable;
 
       const row: BackfillRow = {
@@ -273,9 +267,8 @@ async function computePlan(
         continue;
       }
 
-      const groups = groupByKey(calendarConfig.moment, days, options.format);
-      for (const key of groups.keys()) {
-        const path = periods.notePathOf(options.folder, key);
+      for (const key of noteNames(calendarConfig, period, days)) {
+        const path = periods.notePathOf(calendarConfig.periods[period].folder, key);
         const note: PlannedNote = { key, path, state: 'create', reason: null };
 
         const exists = await env.vault.exists(path);

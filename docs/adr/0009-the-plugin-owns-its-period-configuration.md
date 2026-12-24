@@ -27,6 +27,14 @@ lives in its own settings.
   as `YYYY-[W]ww`, `gggg/[W]ww` or `YYYY/MM`, counts as not set up (#92).
   A fresh install has the standard formats filled in, every folder empty, and only daily and
   weekly switched on, so nothing is written until a folder is chosen.
+- A note is named from the first day of its period, folders included, in the plugin's own work week
+  (#91). A format such as `gggg-MM-[W]ww` or `YYYY/MM/gggg-[W]ww` writes a period's days
+  differently, and this gives every period one name. `YYYY/gggg-[W]ww` therefore puts a week
+  spanning New Year in the old year's folder. A weekly title that also has a month or day is read
+  by its week number and week year. It must fit the whole format, but its month and day need not
+  belong to that week: `2026-09-W40` and `2026-10-W40` are both week 40.
+  This follows the stable Periodic Notes plugin (0.0.17), and Calendar and Calendar Plus also name
+  a week from its first day, so these tools choose the same note.
 - There is one series per period. Calendar Plus's second daily series is not carried over.
 - The first day of the week is a setting with the seven weekdays as choices, Monday by default.
   Week 1 of a year is the week containing 1 January. A weekly format that uses ISO week tokens
@@ -60,5 +68,7 @@ lives in its own settings.
   still another plugin's configuration.
 - **Live import from whichever periodic-notes plugin is installed.** Rejected: that is the same
   dependency again, spread over several plugins.
+- **Follow the Periodic Notes 1.0 beta for note names.** Rejected: it names a new note from today,
+  so one week can get two notes, and it reads `2026-09-W40` as the week of 31 August, not week 40.
 - **Keep per-period templates.** Rejected: backfill would fill the vault with copies of empty
   template boilerplate.

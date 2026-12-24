@@ -104,7 +104,7 @@ async function todayPaths(
   const seen = new Set<string>();
 
   for (const entry of usable) {
-    const path = periodNotePath(entry.folder, entry.format, today);
+    const path = periodNotePath(entry.period, entry.folder, entry.format, today);
     if (seen.has(path)) continue;
     seen.add(path);
 

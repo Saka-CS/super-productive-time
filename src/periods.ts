@@ -125,9 +125,26 @@ export function notePathOf(folder: string, key: string): string {
   return normalizePath(`${normalizeFolder(folder)}/${normalizePath(key)}.md`);
 }
 
-/** The vault path of the note `format` names for `date` in `folder`. */
-export function periodNotePath(folder: string, format: string, date: moment.Moment): string {
-  return notePathOf(folder, date.format(format));
+/**
+ * The first day of the `period` holding `date`, a moment in the calendar's
+ * private locale, whose week start decides where a week begins.
+ */
+export function firstDayOf(period: Period, date: moment.Moment): moment.Moment {
+  return date.clone().startOf(UNIT_BY_PERIOD[period]);
+}
+
+/**
+ * The note name (glossary: Note name) of the `period` holding `date`, folders
+ * included: `format` written on the period's first day, so that every day of
+ * the period gives the same name.
+ */
+export function periodNoteName(period: Period, format: string, date: moment.Moment): string {
+  return firstDayOf(period, date).format(format);
+}
+
+/** The vault path of the note named for the `period` holding `date` in `folder`. */
+export function periodNotePath(period: Period, folder: string, format: string, date: moment.Moment): string {
+  return notePathOf(folder, periodNoteName(period, format, date));
 }
 
 export function basenameOf(path: string): string {
@@ -168,7 +185,8 @@ function effectiveFormat(format: string): string {
 /**
  * A weekly format that names both a week and a month/day is ambiguous to
  * moment: it silently ignores the week tokens. Recognition re-parses with the
- * month/day tokens stripped, so the week tokens decide which week a note is.
+ * month/day tokens stripped, so the week tokens decide which week a note is;
+ * the month and day need not belong to that week.
  */
 function isAmbiguousWeeklyFormat(format: string, period: Period): boolean {
   if (period !== 'weekly') return false;
@@ -189,6 +207,31 @@ function parseExactly(
   return parsed.isValid() && parsed.format(pattern) === text ? parsed : null;
 }
 
+/**
+ * Whether `title` fits the whole of `pattern`. Moment takes a missing year or
+ * month from today, which turns down 29 February or the 31st at other times, so
+ * the title may also fit in January 2000. That is only a second try, because
+ * with a year given moment checks a weekday name against it.
+ */
+function fitsFormat(moment: PrivateDates['moment'], title: string, pattern: string): boolean {
+  return (
+    moment(title, pattern, true).isValid() ||
+    moment(`2000 01 ${title}`, `YYYY MM ${pattern}`, true).isValid()
+  );
+}
+
+/**
+ * Whether `title` has the week and week year of `date` where `pattern` puts
+ * them. Its other date parts may read anything.
+ */
+function namesWeekOf(date: moment.Moment, title: string, pattern: string): boolean {
+  const written = date.format(
+    pattern.replace(/\[[^\]]*\]|[gw]+|[A-Za-fh-vx-z]+/g, (part) => (/^[[gw]/.test(part) ? part : '[\0]')),
+  );
+  const literals = written.split('\0').map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${literals.join('.+')}$`).test(title);
+}
+
 /** The date a note's title names in one period's format, or null. */
 function parseTitle(
   moment: PrivateDates['moment'],
@@ -200,10 +243,10 @@ function parseTitle(
   if (!pattern) return null;
   if (!isAmbiguousWeeklyFormat(pattern, period)) return parseExactly(moment, title, pattern);
 
-  if (!moment(title, pattern, true).isValid()) return null;
+  if (!fitsFormat(moment, title, pattern)) return null;
   const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
   const parsed = moment(title, stripped, false);
-  return parsed.format(pattern) === title ? parsed : null;
+  return parsed.isValid() && namesWeekOf(parsed, title, pattern) ? parsed : null;
 }
 
 /**
@@ -236,9 +279,9 @@ function namesFullDate({ englishMoment }: PrivateDates, format: string): boolean
 
 /**
  * Whether a format's title names its own `period`: moment reads the same
- * period back from the title written on the period's first day. The title of
- * its last day may be one recognition does not accept (`gggg-MM-[W]ww` gives a
- * week in two months two titles), but must never read as another period.
+ * period back from the title written on the period's first day, its note name.
+ * The title of its last day, which another tool may write, may be one
+ * recognition does not accept, but must never read as another period.
  * Checked in English for the same reason as `namesFullDate`.
  */
 function namesOwnPeriod({ englishMoment }: PrivateDates, period: Period, format: string): boolean {
@@ -426,7 +469,7 @@ export function periodRow(env: EngineEnv, period: Period): PeriodRow {
     const line = entry.reason === 'mismatching-format' ? `${causeSentence} ${hintHere}` : causeSentence;
     return { line, warn: true, folderWarn: false };
   }
-  const path = periodNotePath(entry.folder, entry.format, calendar.now());
+  const path = periodNotePath(period, entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 
