@@ -90,7 +90,7 @@ test('another usable period\'s title inside a period folder is a title mismatch'
 
 test('a weekly format mixing week and month tokens is read by its week tokens', () => {
   const calendar = weeklyOnlyConfig();
-  calendar.weekly.format = 'YYYY-MM-[W]ww';
+  calendar.weekly.format = 'gggg-MM-[W]ww';
   const { env } = createEnv({ calendar });
 
   const result = createEngine(env).recognizeNote(

@@ -356,9 +356,10 @@ var REASONS = {
     cause: `no ${label} filename format is set`,
     fix: `Set a filename format for ${label}`
   }),
-  "iso-weekly-format": ({ label }) => ({
-    cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
-    fix: "Use gggg for the year and ww for the week"
+  "mismatching-format": ({ label, period, format }) => ({
+    cause: `the ${label.toLowerCase()} filename format${format ? ` "${format}"` : ""} can produce mismatching dates`,
+    fix: period ? `Use ${DEFAULT_FORMATS[period]}` : "Change the filename format",
+    alsoIn: `in the tool that creates your ${label.toLowerCase()} notes`
   }),
   "partial-date-format": ({ label }) => ({
     cause: `the ${label} filename format does not name a full date (year, month and day)`,
@@ -374,12 +375,12 @@ function unknownReason({ label }) {
 function describeReason(reason, context = {}) {
   const label = context.label || context.period && PERIOD_SHORT_LABELS[context.period] || "the period";
   const build = reason && REASONS[reason] || unknownReason;
-  const { cause, fix } = build({ label });
+  const { cause, fix, alsoIn } = build({ ...context, label });
   return {
     cause,
     causeSentence: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`,
-    hint: `${fix} ${IN_SETTINGS}.`,
-    hintHere: `${fix}.`
+    hint: `${fix} ${IN_SETTINGS}${alsoIn ? ` and ${alsoIn}` : ""}.`,
+    hintHere: `${fix}${alsoIn ? ` here and ${alsoIn}` : ""}.`
   };
 }
 function noPeriodsReady() {
@@ -460,7 +461,10 @@ function recognitionText(recognition) {
     case "no-usable-period": {
       if (label && diagnostics.reason) {
         return withConsequence(
-          describeReason(diagnostics.reason, { period: diagnostics.period }),
+          describeReason(diagnostics.reason, {
+            period: diagnostics.period,
+            format: diagnostics.format
+          }),
           written
         );
       }
@@ -768,13 +772,32 @@ function namesFullDate({ englishMoment }, format) {
     return parsed.isValid() && parsed.isSame(date, "day");
   });
 }
+function namesOwnPeriod({ englishMoment }, period, format) {
+  const unit = UNIT_BY_PERIOD[period];
+  return PROBE_DAYS.every((day) => {
+    const readBack = (date) => parseTitle(englishMoment, basenameOf(date.format(format)), period, format);
+    const first = englishMoment(day).startOf(unit);
+    const fromFirst = readBack(first);
+    const fromLast = readBack(first.clone().endOf(unit));
+    return fromFirst !== null && fromFirst.isSame(first, unit) && (fromLast === null || fromLast.isSame(first, unit));
+  });
+}
 function spreadsDateOverFolders(dates, entry) {
   return entry.period === "daily" && !namesFullDate(dates, effectiveFormat(entry.format));
 }
 function usesIsoWeekTokens(format) {
   return /[GWE]/.test(removeEscapedCharacters(effectiveFormat(format)));
 }
+var entriesByCalendar = /* @__PURE__ */ new WeakMap();
 function periodEntries(calendar) {
+  let entries = entriesByCalendar.get(calendar);
+  if (!entries) {
+    entries = readPeriodEntries(calendar);
+    entriesByCalendar.set(calendar, entries);
+  }
+  return entries;
+}
+function readPeriodEntries(calendar) {
   return PERIODS.map((period) => {
     const raw = calendar.periods[period];
     const format = raw.format;
@@ -783,9 +806,10 @@ function periodEntries(calendar) {
     if (!raw.enabled) reason = "disabled-in-settings";
     else if (!folder) reason = "empty-folder";
     else if (!format.trim()) reason = "empty-format";
-    else if (period === "weekly" && usesIsoWeekTokens(format)) reason = "iso-weekly-format";
-    else if (period === "daily" && !namesFullDate(calendar, pathFormat(format))) {
-      reason = "partial-date-format";
+    else if (period === "daily") {
+      if (!namesFullDate(calendar, pathFormat(format))) reason = "partial-date-format";
+    } else if (period === "weekly" && usesIsoWeekTokens(format) || !namesOwnPeriod(calendar, period, format)) {
+      reason = "mismatching-format";
     }
     return { period, format, folder, usable: reason === null, reason };
   });
@@ -827,9 +851,10 @@ function titleFormatDiagnostics(dates, candidates) {
   };
 }
 function statusRow(entry) {
-  const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
-  if (!entry.reason) return { ...row, reasonText: null };
-  return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
+  const { period, format, usable, reason } = entry;
+  const row = { period, format, usable, reason };
+  if (!reason) return { ...row, reasonText: null };
+  return { ...row, reasonText: causeHint(describeReason(reason, { period, format })) };
 }
 function periodStatus(env, calendar = readCalendarConfiguration(env)) {
   return periodEntries(calendar).map(statusRow);
@@ -842,7 +867,9 @@ function periodRow(env, period) {
     return { line: "Set a folder, or no note is written.", warn: true, folderWarn: true };
   }
   if (entry.reason) {
-    return { line: describeReason(entry.reason, { period }).causeSentence, warn: true, folderWarn: false };
+    const { causeSentence, hintHere } = describeReason(entry.reason, { period, format: entry.format });
+    const line = entry.reason === "mismatching-format" ? `${causeSentence} ${hintHere}` : causeSentence;
+    return { line, warn: true, folderWarn: false };
   }
   const path = periodNotePath(entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
@@ -2303,7 +2330,7 @@ async function computePlan(env, { write: write2, calendar = null }) {
       };
       if (!usable) {
         row.reason = status.reason;
-        row.reasonText = causeHint(describeReason(row.reason, { period }));
+        row.reasonText = causeHint(describeReason(row.reason, { period, format: status.format }));
         plan.rows.push(row);
         continue;
       }
@@ -2777,7 +2804,14 @@ function periodState(row) {
     return { ...base, state: "off", kind: "off", text: "Off" };
   if (row.reason === "empty-folder")
     return { ...base, state: "no-folder", kind: "warn", text: "No folder" };
-  return { ...base, state: "bad-format", kind: "warn", text: "Check format", reason: row.reason };
+  return {
+    ...base,
+    state: "bad-format",
+    kind: "warn",
+    text: "Check format",
+    reason: row.reason,
+    format: row.format
+  };
 }
 function periodProblem(entry) {
   if (entry.state === "no-folder") {
@@ -2787,7 +2821,10 @@ function periodProblem(entry) {
       action: periodAction("set-folder", entry.period)
     };
   }
-  const { cause, hintHere } = describeReason(entry.reason, { period: entry.period });
+  const { cause, hintHere } = describeReason(entry.reason, {
+    period: entry.period,
+    format: entry.format
+  });
   const advice = entry.reason === "empty-format" ? "" : ` ${hintHere}`;
   return {
     kind: "warn",

@@ -54,6 +54,10 @@ whose title is a full date is recognised wherever it sits below the Daily folder
 **Full date** — A name that fixes one calendar day on its own: `2025-03-04` or `2025/03/04`, but not
 `03-04` or `04`. A Daily filename format must name a full date.
 
+**Mismatching format** — A Weekly, Monthly, Quarterly or Yearly filename format whose title can name
+another period than the note's own. `YYYY-[W]ww` is one: `2024-W01` names the week of 1 January 2024
+and the week of 30 December 2024. A period with a mismatching format does not count as set up.
+
 **Period key** — The name that identifies a period: `2026-12-13`, `2026-W51`, `2026-12`,
 `2026-Q4`, `2026`. A key is unambiguous only together with its period. It is written in the
 digits of the app's display language, so in Arabic the weekly key is `٢٠٢٦-W٥١`.

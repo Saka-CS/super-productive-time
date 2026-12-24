@@ -65,7 +65,7 @@ interface BackupsHealth {
 /** A period that is on but cannot be written. */
 type PeriodWarning = { period: Period; label: string; kind: 'warn'; text: string } & (
   | { state: 'no-folder' }
-  | { state: 'bad-format'; reason: PeriodReason | null }
+  | { state: 'bad-format'; reason: PeriodReason | null; format: string }
 );
 
 export type PeriodHealth =
@@ -141,7 +141,14 @@ function periodState(row: PeriodStatus): PeriodHealth {
   if (row.reason === 'empty-folder')
     return { ...base, state: 'no-folder', kind: 'warn', text: 'No folder' };
   // On with a folder, but its filename format cannot name a note.
-  return { ...base, state: 'bad-format', kind: 'warn', text: 'Check format', reason: row.reason };
+  return {
+    ...base,
+    state: 'bad-format',
+    kind: 'warn',
+    text: 'Check format',
+    reason: row.reason,
+    format: row.format,
+  };
 }
 
 function periodProblem(entry: PeriodWarning): HealthProblem {
@@ -152,7 +159,10 @@ function periodProblem(entry: PeriodWarning): HealthProblem {
       action: periodAction('set-folder', entry.period),
     };
   }
-  const { cause, hintHere } = describeReason(entry.reason, { period: entry.period });
+  const { cause, hintHere } = describeReason(entry.reason, {
+    period: entry.period,
+    format: entry.format,
+  });
   // Set format already says what to do about a missing format; any other
   // cause keeps its fix, said as on the settings tab it is shown on.
   const advice = entry.reason === 'empty-format' ? '' : ` ${hintHere}`;

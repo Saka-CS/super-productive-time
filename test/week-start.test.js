@@ -117,15 +117,13 @@ test('the engine never changes the shared moment locale or its week convention',
   );
 });
 
-test('a weekly format with an ISO week token is not set up, with a hint to use gggg/ww', () => {
+test('a weekly format with an ISO week token is not set up, with the format to use instead', () => {
   for (const format of ['GGGG-[W]WW', 'YYYY-[W]W', 'gggg-[W]ww-E', 'gggg-[W]WW']) {
     const engine = engineFor({ format });
     const weekly = engine.periodStatus().find((row) => row.period === 'weekly');
     assert.equal(weekly.usable, false, format);
-    assert.equal(weekly.reason, 'iso-weekly-format', format);
-    assert.match(weekly.reasonText, /ISO week/, format);
-    assert.match(weekly.reasonText, /gggg/, format);
-    assert.match(weekly.reasonText, /ww/, format);
+    assert.equal(weekly.reason, 'mismatching-format', format);
+    assert.match(weekly.reasonText, /Use gggg-\[W\]ww /, format);
     assert.equal(engine.recognizeNote(weeklyNote('2026-W51')).recognized, false, format);
   }
 });
