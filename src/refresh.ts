@@ -4,14 +4,9 @@
 // then hands that same snapshot to the ordinary single-note refresh, so marker
 // handling, rendering and insertion keep living in one place.
 
-import {
-  usablePeriods,
-  recognizeNote,
-  normalizePath,
-  periodNotePath,
-  noteNameOf,
-} from './periods.ts';
-import type { PeriodEntry } from './periods.ts';
+import { PERIODS } from './settings.ts';
+import { usablePeriods, findPeriodNotes, keyOrTitleOf } from './periods.ts';
+import { formatDayKey } from './backups.ts';
 import { readCalendarConfiguration } from './calendar.ts';
 import type { CalendarConfiguration } from './calendar.ts';
 import { prepareSnapshot, formatAge, snapshotInfo } from './snapshot.ts';
@@ -92,64 +87,15 @@ function noPeriodOutcome(): RefreshOutcome {
   };
 }
 
-
-/** Existing notes of the usable periods containing today. Missing ones are not reported. */
-async function todayPaths(
-  env: EngineEnv,
-  calendar: CalendarConfiguration,
-  usable: PeriodEntry[],
-): Promise<string[]> {
-  const today = calendar.now();
-  const paths: string[] = [];
-  const seen = new Set<string>();
-
-  for (const entry of usable) {
-    const path = periodNotePath(entry.folder, entry.format, today);
-    if (seen.has(path)) continue;
-    seen.add(path);
-
-    let exists = false;
-    try {
-      exists = await env.vault.exists(path);
-    } catch {
-      exists = false;
-    }
-    if (exists) paths.push(path);
-  }
-
-  return paths;
-}
-
-/** Every recognized periodic note under the configured period folders. */
-async function allPeriodPaths(
-  env: EngineEnv,
-  calendar: CalendarConfiguration,
-  usable: PeriodEntry[],
-): Promise<string[]> {
-  const folders = [...new Set(usable.map((entry) => entry.folder))];
-  const found = new Set<string>();
-
-  for (const folder of folders) {
-    let listed: string[] = [];
-    try {
-      listed = await env.vault.list(folder);
-    } catch {
-      listed = [];
-    }
-    for (const path of listed) {
-      if (/\.md$/i.test(path)) found.add(normalizePath(path));
-    }
-  }
-
-  const paths: string[] = [];
-  for (const path of [...found].sort()) {
-    try {
-      if (recognizeNote(env, path, calendar).recognized) paths.push(path);
-    } catch {
-      // A path that cannot be recognized is left alone.
-    }
-  }
-  return paths;
+/** Existing notes of the usable periods containing today, in period order. Missing ones are not reported. */
+async function todayPaths(env: EngineEnv, calendar: CalendarConfiguration): Promise<string[]> {
+  const today = formatDayKey(calendar.now());
+  const notes = (await findPeriodNotes(env, calendar, { skipUnlistable: true })).filter((note) =>
+    note.days.includes(today),
+  );
+  return PERIODS.flatMap((period) =>
+    notes.filter((note) => note.period === period).map((note) => note.path),
+  );
 }
 
 function summary({
@@ -259,7 +205,7 @@ async function refreshPaths(
     failed,
     failedNames: results
       .filter((result) => result.failed)
-      .map((result) => noteNameOf(env, result.path, calendar)),
+      .map((result) => keyOrTitleOf(env, result.path, calendar)),
   });
 
   return {
@@ -272,31 +218,16 @@ async function refreshPaths(
 /** Refreshes the existing notes of the five periods that contain today. */
 export async function refreshToday(env: EngineEnv): Promise<RefreshOutcome> {
   const calendar = readCalendarConfiguration(env);
-  const usable = usablePeriods(calendar);
-  if (usable.length === 0) return noPeriodOutcome();
+  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
 
-  let paths: string[];
-  try {
-    paths = await todayPaths(env, calendar, usable);
-  } catch {
-    paths = [];
-  }
-
-  return refreshPaths(env, calendar, paths, ' for today');
+  return refreshPaths(env, calendar, await todayPaths(env, calendar), ' for today');
 }
 
 /** Refreshes every recognized periodic note that already exists. */
 export async function refreshAll(env: EngineEnv): Promise<RefreshOutcome> {
   const calendar = readCalendarConfiguration(env);
-  const usable = usablePeriods(calendar);
-  if (usable.length === 0) return noPeriodOutcome();
+  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
 
-  let paths: string[];
-  try {
-    paths = await allPeriodPaths(env, calendar, usable);
-  } catch {
-    paths = [];
-  }
-
-  return refreshPaths(env, calendar, paths, '');
+  const notes = await findPeriodNotes(env, calendar, { skipUnlistable: true });
+  return refreshPaths(env, calendar, notes.map((note) => note.path), '');
 }

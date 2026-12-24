@@ -252,6 +252,16 @@ async function underEachNativeDigitLocale(build, scenario) {
   }
 }
 
+/** Hours snapshot text for `days`: tracked milliseconds per project, by day key. */
+function snapshotOf(days, generatedAt) {
+  return JSON.stringify({ generatedAt, sourceBackup: 'backup.json', days });
+}
+
+/** Snapshot `days` with one tracked hour in the project Writing on each day key given. */
+function oneHourOn(dayKeys) {
+  return Object.fromEntries(dayKeys.map((day) => [day, { Writing: 3600000 }]));
+}
+
 /** Envelope for a Super Productivity task entity. */
 function task(id, fields = {}) {
   return {
@@ -311,6 +321,8 @@ module.exports = {
   underEachNativeDigitLocale,
   weeklyOnlyConfig,
   fivePeriodConfig,
+  snapshotOf,
+  oneHourOn,
   task,
   entityState,
   backup,

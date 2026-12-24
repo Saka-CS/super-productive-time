@@ -12,10 +12,10 @@ import type { Period, PluginSettings } from './settings.ts';
 import * as periods from './periods.ts';
 import type { PeriodReason, UnrecognizedNote } from './periods.ts';
 import { readCalendarConfiguration } from './calendar.ts';
-import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
+import type { CalendarConfiguration } from './calendar.ts';
 import * as snapshotModule from './snapshot.ts';
 import type { SnapshotInfo, StoredSnapshot } from './snapshot.ts';
-import { DAY_KEY, isPlainObject } from './backups.ts';
+import { DAY_KEY, formatDayKey, isPlainObject } from './backups.ts';
 import { renderBlock, hasRenderableActivity } from './render.ts';
 import type { RenderContext, RenderedPeriod } from './render.ts';
 import * as hoursBlock from './hours-block.ts';
@@ -42,9 +42,10 @@ interface BackfillTotals {
   skip: number;
 }
 
-/** What a backfill would do to one period key's note. */
+/** What a backfill would do to one period's note. */
 interface PlannedNote {
-  key: string;
+  /** the period's note name; `path` may be a note it already has under another name */
+  name: string;
   path: string;
   state: 'create' | 'modify' | 'skip';
   /** why the note is skipped; null otherwise */
@@ -59,13 +60,16 @@ export interface BackfillRow extends BackfillTotals {
   /** null when the period is usable */
   reason: PeriodReason | null;
   reasonText: string | null;
-  /** the per-key detail used by execution */
+  /** one entry per note, used by execution */
   notes: PlannedNote[];
 }
 
 /** What the backfill modal shows. */
 export interface BackfillPlan {
-  /** one row per period that has renderable activity */
+  /**
+   * one row per period that has renderable activity, except a usable one whose
+   * notes would all belong to another period
+   */
   rows: BackfillRow[];
   totals: BackfillTotals;
   /** the summary line for the default selection */
@@ -175,25 +179,79 @@ function eligibleDays(
 }
 
 /**
- * Groups eligible days by the period key the period's format puts in the
- * filename. Formatting through the same moment instance means the key can
- * never disagree with the note's name.
+ * The note names of the periods holding `days`, one per period, in order, by
+ * the period's first day. Days are grouped by that day, not by their formatted
+ * name: a format may write a period's days differently.
  */
-function groupByKey(
-  moment: PrivateDates['moment'],
+function noteNames(
+  calendar: CalendarConfiguration,
+  period: Period,
   days: string[],
-  format: string,
-): Map<string, string[]> {
-  const groups = new Map<string, string[]>();
+): Map<string, string> {
+  const names = new Map<string, string>();
   for (const day of days) {
-    const date = moment(day, 'YYYY-MM-DD', true);
+    const date = calendar.moment(day, 'YYYY-MM-DD', true);
     if (!date.isValid()) continue;
-    const key = date.format(format);
-    if (!key) continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(day);
+    const firstDay = formatDayKey(periods.firstDayOf(period, date));
+    if (names.has(firstDay)) continue;
+    names.set(firstDay, periods.periodNoteName(period, calendar.periods[period].format, date));
   }
-  return groups;
+  return names;
+}
+
+/** A note's text, or null when it cannot be read. */
+async function readText(env: EngineEnv, path: string): Promise<string | null> {
+  try {
+    const content = await env.vault.read(path);
+    return typeof content === 'string' ? content : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a backfill would do for one period. `path` is where its note name puts
+ * it and `existing` the paths of the notes it already has, sorted. A complete
+ * hours block in any of them settles the period, and one that cannot be read
+ * may hold such a block, so it stops the period too. Otherwise the note at
+ * `path` is used, or else the first existing one; only a period with none gets
+ * a new note.
+ */
+async function planNote(
+  env: EngineEnv,
+  { name, path, existing }: { name: string; path: string; existing: string[] },
+  insertion: PluginSettings['insertion'],
+): Promise<PlannedNote> {
+  // A note at `path` that is not recognised as this period's is still in the way.
+  if (existing.length === 0 && !(await env.vault.exists(path))) {
+    return { name, path, state: 'create', reason: null };
+  }
+
+  const skip = (at: string, reason: PlannedNote['reason']): PlannedNote => ({
+    name,
+    path: at,
+    state: 'skip',
+    reason,
+  });
+  const target = existing.includes(path) ? path : (existing[0] ?? path);
+  const notes = await Promise.all(
+    [target, ...existing.filter((other) => other !== target)].map(async (at) => {
+      const content = await readText(env, at);
+      return { at, markers: content === null ? null : hoursBlock.inspect(content, insertion) };
+    }),
+  );
+
+  const complete = notes.find((note) => note.markers?.state === 'complete');
+  if (complete) return skip(complete.at, 'already-has-markers');
+
+  // A note that cannot be read is never treated as absent or empty: writing
+  // could destroy text, or repeat hours, that we could not see.
+  const unreadable = notes.find((note) => note.markers === null);
+  if (unreadable) return skip(unreadable.at, 'unreadable');
+
+  const chosen = notes.find((note) => note.at === target)?.markers;
+  if (chosen?.refused) return skip(target, chosen.reason);
+  return { name, path: target, state: 'modify', reason: null };
 }
 
 /**
@@ -243,12 +301,13 @@ async function computePlan(
       periods.periodStatus(env, calendarConfig).map((entry) => [entry.period, entry]),
     );
 
+    const existingNotes = await periods.findPeriodNotes(env, calendarConfig);
+
     for (const period of PERIODS) {
       const days = eligibleByPeriod.get(period)!;
       if (days.length === 0) continue;
 
       const status = statusByPeriod.get(period)!;
-      const options = calendarConfig.periods[period];
       const usable = status.usable;
 
       const row: BackfillRow = {
@@ -273,52 +332,23 @@ async function computePlan(
         continue;
       }
 
-      const groups = groupByKey(calendarConfig.moment, days, options.format);
-      for (const key of groups.keys()) {
-        const path = periods.notePathOf(options.folder, key);
-        const note: PlannedNote = { key, path, state: 'create', reason: null };
-
-        const exists = await env.vault.exists(path);
-        if (!exists) {
-          row.create += 1;
-          row.notes.push(note);
-          continue;
+      for (const [firstDay, name] of noteNames(calendarConfig, period, days)) {
+        const path = periods.notePathOf(calendarConfig.periods[period].folder, name);
+        const existing = existingNotes
+          .filter((note) => note.period === period && note.startDate === firstDay)
+          .map((note) => note.path);
+        if (existing.length === 0) {
+          // A note belongs to the one period recognition gives it, so a note
+          // name that reads as another period's is not this period's to write.
+          const recognition = periods.recognizeNote(env, path, calendarConfig);
+          if (recognition.recognized && recognition.period !== period) continue;
         }
-
-        let content: string | null = null;
-        try {
-          content = await env.vault.read(path);
-        } catch {
-          content = null;
-        }
-
-        if (typeof content !== 'string') {
-          // An existing note that cannot be read is never treated as absent:
-          // creating over it would destroy writing we could not see.
-          note.state = 'skip';
-          note.reason = 'unreadable';
-          row.skip += 1;
-          row.notes.push(note);
-          continue;
-        }
-
-        const markers = hoursBlock.inspect(content, settings.insertion);
-        if (markers.state === 'complete') {
-          note.state = 'skip';
-          note.reason = 'already-has-markers';
-          row.skip += 1;
-        } else if (markers.refused) {
-          note.state = 'skip';
-          note.reason = markers.reason;
-          row.skip += 1;
-        } else {
-          note.state = 'modify';
-          row.modify += 1;
-        }
+        const note = await planNote(env, { name, path, existing }, settings.insertion);
+        row[note.state] += 1;
         row.notes.push(note);
       }
 
-      plan.rows.push(row);
+      if (row.notes.length > 0) plan.rows.push(row);
     }
 
     plan.totals = plan.rows.reduce(
@@ -344,8 +374,9 @@ async function computePlan(
 /**
  * The read-only plan for the backfill modal.
  *
- * One row per period that has renderable activity. Periods that are not set up appear with zero counts and a
- * human-readable reason; they can never be selected.
+ * One row per period that has renderable activity, except a usable one whose
+ * notes would all belong to another period. Periods that are not set up appear
+ * with zero counts and a human-readable reason; they can never be selected.
  *
  * `warning` is the sentence the modal shows before anything is written,
  * advising a vault backup.

@@ -51,7 +51,7 @@ function env({ settings = createDefaultSettings(), files = {}, snapshot = null }
 
 function keysByPeriod(plan) {
   return Object.fromEntries(
-    plan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
+    plan.rows.map((row) => [row.period, row.notes.map((note) => note.name)]),
   );
 }
 
@@ -205,7 +205,7 @@ test('activity-only keys keep the existing modify and skip decisions', async () 
   const plan = await createEngine(e).planBackfill();
 
   const notes = Object.fromEntries(
-    plan.rows.flatMap((row) => row.notes.map((note) => [note.key, note.state])),
+    plan.rows.flatMap((row) => row.notes.map((note) => [note.name, note.state])),
   );
   assert.deepEqual(notes, { '2026-W51': 'skip', '2026-12': 'skip' });
   assert.deepEqual(plan.totals, { create: 0, modify: 0, skip: 2 });

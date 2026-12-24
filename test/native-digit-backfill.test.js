@@ -108,7 +108,7 @@ test('backfill plans and creates the notes named in the display language’s dig
   const englishEngine = createEngine(english.env);
   const englishPlan = await englishEngine.planBackfill();
   const englishKeys = Object.fromEntries(
-    englishPlan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
+    englishPlan.rows.map((row) => [row.period, row.notes.map((note) => note.name)]),
   );
   assert.deepEqual(englishKeys, KEYS.en);
   const englishResult = await englishEngine.executeBackfill(
@@ -123,7 +123,7 @@ test('backfill plans and creates the notes named in the display language’s dig
       const plan = await engine.planBackfill();
       assert.deepEqual(planShape(plan), planShape(englishPlan), `${locale}: the same plan`);
       const keys = Object.fromEntries(
-        plan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
+        plan.rows.map((row) => [row.period, row.notes.map((note) => note.name)]),
       );
       assert.deepEqual(keys, KEYS[locale], `${locale}: keys are in the language's digits`);
 
@@ -175,7 +175,7 @@ test('the renderable-activity gate and activity-day reporting match the English 
   const englishPlan = await englishEngine.planBackfill();
   const { snapshot: englishStatus } = await englishEngine.setupHealth();
   assert.deepEqual(
-    englishPlan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
+    englishPlan.rows.map((row) => [row.period, row.notes.map((note) => note.name)]),
     [
       ['daily', ['2026-12-14']],
       ['weekly', ['2026-W27', '2026-W51']],
@@ -193,7 +193,7 @@ test('the renderable-activity gate and activity-day reporting match the English 
       const plan = await engine.planBackfill();
       assert.deepEqual(planShape(plan), planShape(englishPlan), `${locale}: the same gate`);
       assert.deepEqual(
-        plan.rows.map((row) => [row.period, row.notes.map((note) => note.key)]),
+        plan.rows.map((row) => [row.period, row.notes.map((note) => note.name)]),
         [
           ['daily', [KEYS[locale].daily[1]]],
           ['weekly', KEYS[locale].weekly],

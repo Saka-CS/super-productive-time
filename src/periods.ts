@@ -118,16 +118,33 @@ export function normalizeFolder(folder: unknown): string {
 }
 
 /**
- * The vault path of the note named `key` in `folder`: the one path rule
- * refresh, backfill, the period rows and the note preview all share.
+ * The vault path of the note named `name` in `folder`: the one path rule
+ * backfill, the period rows and the note preview share.
  */
-export function notePathOf(folder: string, key: string): string {
-  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(key)}.md`);
+export function notePathOf(folder: string, name: string): string {
+  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(name)}.md`);
 }
 
-/** The vault path of the note `format` names for `date` in `folder`. */
-export function periodNotePath(folder: string, format: string, date: moment.Moment): string {
-  return notePathOf(folder, date.format(format));
+/**
+ * The first day of the `period` holding `date`, a moment in the calendar's
+ * private locale, whose week start decides where a week begins.
+ */
+export function firstDayOf(period: Period, date: moment.Moment): moment.Moment {
+  return date.clone().startOf(UNIT_BY_PERIOD[period]);
+}
+
+/**
+ * The note name (glossary: Note name) of the `period` holding `date`, folders
+ * included: `format` written on the period's first day, so that every day of
+ * the period gives the same name.
+ */
+export function periodNoteName(period: Period, format: string, date: moment.Moment): string {
+  return firstDayOf(period, date).format(format);
+}
+
+/** The vault path of the note named for the `period` holding `date` in `folder`. */
+export function periodNotePath(period: Period, folder: string, format: string, date: moment.Moment): string {
+  return notePathOf(folder, periodNoteName(period, format, date));
 }
 
 export function basenameOf(path: string): string {
@@ -168,7 +185,8 @@ function effectiveFormat(format: string): string {
 /**
  * A weekly format that names both a week and a month/day is ambiguous to
  * moment: it silently ignores the week tokens. Recognition re-parses with the
- * month/day tokens stripped, so the week tokens decide which week a note is.
+ * month/day tokens stripped, so the week tokens decide which week a note is;
+ * the month and day need not belong to that week.
  */
 function isAmbiguousWeeklyFormat(format: string, period: Period): boolean {
   if (period !== 'weekly') return false;
@@ -189,6 +207,33 @@ function parseExactly(
   return parsed.isValid() && parsed.format(pattern) === text ? parsed : null;
 }
 
+/**
+ * Whether `title` fits the whole of `pattern`. Moment takes a missing year or
+ * month from today, which turns down 29 February or the 31st at other times, so
+ * the title may also fit in January 2000. That is only a second try, because
+ * with a year given moment checks a weekday name against it.
+ */
+function fitsFormat(moment: PrivateDates['moment'], title: string, pattern: string): boolean {
+  return (
+    moment(title, pattern, true).isValid() ||
+    moment(`2000 01 ${title}`, `YYYY MM ${pattern}`, true).isValid()
+  );
+}
+
+/**
+ * Whether `title` has the week and week year of `date` where `pattern` puts
+ * them. Its other date parts may read anything: each is formatted as a NUL
+ * character, which no title contains, and the title is then matched against
+ * the written text with "anything" in place of every NUL.
+ */
+function namesWeekOf(date: moment.Moment, title: string, pattern: string): boolean {
+  const written = date.format(
+    pattern.replace(/\[[^\]]*\]|[gw]+|[A-Za-fh-vx-z]+/g, (part) => (/^[[gw]/.test(part) ? part : '[\0]')),
+  );
+  const literals = written.split('\0').map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${literals.join('.+')}$`).test(title);
+}
+
 /** The date a note's title names in one period's format, or null. */
 function parseTitle(
   moment: PrivateDates['moment'],
@@ -200,10 +245,10 @@ function parseTitle(
   if (!pattern) return null;
   if (!isAmbiguousWeeklyFormat(pattern, period)) return parseExactly(moment, title, pattern);
 
-  if (!moment(title, pattern, true).isValid()) return null;
+  if (!fitsFormat(moment, title, pattern)) return null;
   const stripped = pattern.replace(/M{1,4}/g, '').replace(/D{1,4}/g, '');
   const parsed = moment(title, stripped, false);
-  return parsed.format(pattern) === title ? parsed : null;
+  return parsed.isValid() && namesWeekOf(parsed, title, pattern) ? parsed : null;
 }
 
 /**
@@ -236,9 +281,9 @@ function namesFullDate({ englishMoment }: PrivateDates, format: string): boolean
 
 /**
  * Whether a format's title names its own `period`: moment reads the same
- * period back from the title written on the period's first day. The title of
- * its last day may be one recognition does not accept (`gggg-MM-[W]ww` gives a
- * week in two months two titles), but must never read as another period.
+ * period back from the title written on the period's first day, its note name.
+ * The title of its last day, which another tool may write, may be one
+ * recognition does not accept, but must never read as another period.
  * Checked in English for the same reason as `namesFullDate`.
  */
 function namesOwnPeriod({ englishMoment }: PrivateDates, period: Period, format: string): boolean {
@@ -426,7 +471,7 @@ export function periodRow(env: EngineEnv, period: Period): PeriodRow {
     const line = entry.reason === 'mismatching-format' ? `${causeSentence} ${hintHere}` : causeSentence;
     return { line, warn: true, folderWarn: false };
   }
-  const path = periodNotePath(entry.folder, entry.format, calendar.now());
+  const path = periodNotePath(period, entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 
@@ -509,7 +554,7 @@ export function recognizeNote(
 
     const { key, date } = read;
     const unit = UNIT_BY_PERIOD[entry.period];
-    const start = date.clone().startOf(unit);
+    const start = firstDayOf(entry.period, date);
     const end = date.clone().endOf(unit);
     return {
       recognized: true,
@@ -531,8 +576,44 @@ export function recognizeNote(
   };
 }
 
-/** What a notice calls the note at `path`: its period key, or its title when it has none. */
-export function noteNameOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
+/** A periodic note that exists in the vault. */
+export interface ExistingNote extends RecognizedNote {
+  path: string;
+}
+
+/**
+ * The existing notes of every usable period, sorted by path: whatever is
+ * recognised in the period folders, under any name and in any subfolder. A
+ * bulk operation calls this once, because it lists and recognises whole folders.
+ *
+ * A folder that cannot be listed rejects, because a caller that creates notes
+ * must not take its notes for missing. With `skipUnlistable` that folder counts
+ * as empty, for a caller that only updates notes.
+ */
+export async function findPeriodNotes(
+  env: EngineEnv,
+  calendar: CalendarConfiguration,
+  { skipUnlistable = false }: { skipUnlistable?: boolean } = {},
+): Promise<ExistingNote[]> {
+  const paths = new Set<string>();
+  for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
+    try {
+      for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+    } catch (error) {
+      if (!skipUnlistable) throw error;
+    }
+  }
+
+  const notes: ExistingNote[] = [];
+  for (const path of [...paths].sort()) {
+    const recognition = recognizeNote(env, path, calendar);
+    if (recognition.recognized) notes.push({ ...recognition, path });
+  }
+  return notes;
+}
+
+/** What a notice calls the note at `path`: its period key, or its title when it is not a periodic note. */
+export function keyOrTitleOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
   const recognition = recognizeNote(env, path, calendar);
   return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }

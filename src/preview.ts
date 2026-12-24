@@ -105,17 +105,17 @@ function renderExample(
 }
 
 /**
- * The note a period's reference date names, by the path a refresh writes:
- * its title and its path. Without a filename format no note is named.
+ * The title and path the note name (glossary: Note name) of the period holding
+ * `date` gives. Both are empty without a filename format.
  */
-function noteName(
+function titleAndPath(
   calendar: CalendarConfiguration,
   period: Period,
   date: moment.Moment,
 ): { title: string; path: string } {
   const config = calendar.periods[period];
   if (!config.format.trim()) return { title: '', path: '' };
-  const path = periodNotePath(config.folder, config.format, date);
+  const path = periodNotePath(period, config.folder, config.format, date);
   return { title: withoutExtension(basenameOf(path)), path };
 }
 
@@ -130,7 +130,7 @@ function previewOf(
   const label = viewLabel(period, view);
   if (view === 'example') {
     const { body, sections, parts, date } = renderExample(calendar, settings, period);
-    return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+    return { period, view, label, available: true, ...titleAndPath(calendar, period, date), markdown: body, sections, parts };
   }
   if (!snapshot) {
     return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
@@ -141,7 +141,7 @@ function previewOf(
     calendar,
     now,
   });
-  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  return { period, view, label, available: true, ...titleAndPath(calendar, period, date), markdown: body, sections, parts };
 }
 
 /**
