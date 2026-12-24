@@ -175,11 +175,15 @@ function eligibleDays(
 }
 
 /**
- * The note names of the periods holding `days`, one per period, in order. Days
- * are grouped by the period's first day, not by their formatted name: a format
- * may write a period's days differently.
+ * The note names of the periods holding `days`, one per period, in order, by
+ * the period's first day. Days are grouped by that day, not by their formatted
+ * name: a format may write a period's days differently.
  */
-function noteNames(calendar: CalendarConfiguration, period: Period, days: string[]): string[] {
+function noteNames(
+  calendar: CalendarConfiguration,
+  period: Period,
+  days: string[],
+): Map<string, string> {
   const names = new Map<string, string>();
   for (const day of days) {
     const date = calendar.moment(day, 'YYYY-MM-DD', true);
@@ -188,7 +192,56 @@ function noteNames(calendar: CalendarConfiguration, period: Period, days: string
     if (names.has(firstDay)) continue;
     names.set(firstDay, periods.periodNoteName(period, calendar.periods[period].format, date));
   }
-  return [...names.values()];
+  return names;
+}
+
+/** A note's text, or null when it cannot be read. */
+async function readText(env: EngineEnv, path: string): Promise<string | null> {
+  try {
+    const content = await env.vault.read(path);
+    return typeof content === 'string' ? content : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a backfill would do for one period. `path` is where its note name puts
+ * it and `existing` the paths of the notes it already has, sorted. A complete
+ * hours block in any of them settles the period. Otherwise the note at `path`
+ * is used, or else the first existing one; only a period with none gets a new note.
+ */
+async function planNote(
+  env: EngineEnv,
+  { key, path, existing }: { key: string; path: string; existing: string[] },
+  insertion: PluginSettings['insertion'],
+): Promise<PlannedNote> {
+  const target = existing.includes(path) ? path : (existing[0] ?? path);
+  // A note at `path` that is not recognised as this period's is still in the way.
+  if (existing.length === 0 && !(await env.vault.exists(path))) {
+    return { key, path, state: 'create', reason: null };
+  }
+
+  const skip = (reason: PlannedNote['reason'], at = target): PlannedNote => ({
+    key,
+    path: at,
+    state: 'skip',
+    reason,
+  });
+  let planned: PlannedNote | null = null;
+  for (const candidate of new Set([target, ...existing])) {
+    const content = await readText(env, candidate);
+    const markers = content === null ? null : hoursBlock.inspect(content, insertion);
+    if (markers?.state === 'complete') return skip('already-has-markers', candidate);
+    if (candidate !== target) continue;
+
+    // An existing note that cannot be read is never treated as absent:
+    // creating over it would destroy writing we could not see.
+    if (!markers) planned = skip('unreadable');
+    else if (markers.refused) planned = skip(markers.reason);
+    else planned = { key, path: target, state: 'modify', reason: null };
+  }
+  return planned!;
 }
 
 /**
@@ -238,6 +291,8 @@ async function computePlan(
       periods.periodStatus(env, calendarConfig).map((entry) => [entry.period, entry]),
     );
 
+    const existingNotes = await periods.findPeriodNotes(env, calendarConfig);
+
     for (const period of PERIODS) {
       const days = eligibleByPeriod.get(period)!;
       if (days.length === 0) continue;
@@ -267,47 +322,13 @@ async function computePlan(
         continue;
       }
 
-      for (const key of noteNames(calendarConfig, period, days)) {
+      for (const [firstDay, key] of noteNames(calendarConfig, period, days)) {
         const path = periods.notePathOf(calendarConfig.periods[period].folder, key);
-        const note: PlannedNote = { key, path, state: 'create', reason: null };
-
-        const exists = await env.vault.exists(path);
-        if (!exists) {
-          row.create += 1;
-          row.notes.push(note);
-          continue;
-        }
-
-        let content: string | null = null;
-        try {
-          content = await env.vault.read(path);
-        } catch {
-          content = null;
-        }
-
-        if (typeof content !== 'string') {
-          // An existing note that cannot be read is never treated as absent:
-          // creating over it would destroy writing we could not see.
-          note.state = 'skip';
-          note.reason = 'unreadable';
-          row.skip += 1;
-          row.notes.push(note);
-          continue;
-        }
-
-        const markers = hoursBlock.inspect(content, settings.insertion);
-        if (markers.state === 'complete') {
-          note.state = 'skip';
-          note.reason = 'already-has-markers';
-          row.skip += 1;
-        } else if (markers.refused) {
-          note.state = 'skip';
-          note.reason = markers.reason;
-          row.skip += 1;
-        } else {
-          note.state = 'modify';
-          row.modify += 1;
-        }
+        const existing = existingNotes
+          .filter((note) => note.period === period && note.startDate === firstDay)
+          .map((note) => note.path);
+        const note = await planNote(env, { key, path, existing }, settings.insertion);
+        row[note.state] += 1;
         row.notes.push(note);
       }
 

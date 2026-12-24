@@ -964,6 +964,18 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     ...titleDiagnostics ? { diagnostics: titleDiagnostics } : {}
   };
 }
+async function findPeriodNotes(env, calendar) {
+  const paths = /* @__PURE__ */ new Set();
+  for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
+    for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+  }
+  const notes = [];
+  for (const path of [...paths].sort()) {
+    const recognition = recognizeNote(env, path, calendar);
+    if (recognition.recognized) notes.push({ ...recognition, path });
+  }
+  return notes;
+}
 function noteNameOf(env, path, calendar) {
   const recognition = recognizeNote(env, path, calendar);
   return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
@@ -2296,7 +2308,38 @@ function noteNames(calendar, period, days) {
     if (names.has(firstDay)) continue;
     names.set(firstDay, periodNoteName(period, calendar.periods[period].format, date));
   }
-  return [...names.values()];
+  return names;
+}
+async function readText(env, path) {
+  try {
+    const content = await env.vault.read(path);
+    return typeof content === "string" ? content : null;
+  } catch {
+    return null;
+  }
+}
+async function planNote(env, { key, path, existing }, insertion) {
+  const target = existing.includes(path) ? path : existing[0] ?? path;
+  if (existing.length === 0 && !await env.vault.exists(path)) {
+    return { key, path, state: "create", reason: null };
+  }
+  const skip = (reason, at = target) => ({
+    key,
+    path: at,
+    state: "skip",
+    reason
+  });
+  let planned = null;
+  for (const candidate of /* @__PURE__ */ new Set([target, ...existing])) {
+    const content = await readText(env, candidate);
+    const markers = content === null ? null : inspect(content, insertion);
+    if (markers?.state === "complete") return skip("already-has-markers", candidate);
+    if (candidate !== target) continue;
+    if (!markers) planned = skip("unreadable");
+    else if (markers.refused) planned = skip(markers.reason);
+    else planned = { key, path: target, state: "modify", reason: null };
+  }
+  return planned;
 }
 async function computePlan(env, { write: write2, calendar = null }) {
   const plan = {
@@ -2328,6 +2371,7 @@ async function computePlan(env, { write: write2, calendar = null }) {
     const statusByPeriod = new Map(
       periodStatus(env, calendarConfig).map((entry) => [entry.period, entry])
     );
+    const existingNotes = await findPeriodNotes(env, calendarConfig);
     for (const period of PERIODS) {
       const days = eligibleByPeriod.get(period);
       if (days.length === 0) continue;
@@ -2350,41 +2394,11 @@ async function computePlan(env, { write: write2, calendar = null }) {
         plan.rows.push(row);
         continue;
       }
-      for (const key of noteNames(calendarConfig, period, days)) {
+      for (const [firstDay, key] of noteNames(calendarConfig, period, days)) {
         const path = notePathOf(calendarConfig.periods[period].folder, key);
-        const note = { key, path, state: "create", reason: null };
-        const exists = await env.vault.exists(path);
-        if (!exists) {
-          row.create += 1;
-          row.notes.push(note);
-          continue;
-        }
-        let content = null;
-        try {
-          content = await env.vault.read(path);
-        } catch {
-          content = null;
-        }
-        if (typeof content !== "string") {
-          note.state = "skip";
-          note.reason = "unreadable";
-          row.skip += 1;
-          row.notes.push(note);
-          continue;
-        }
-        const markers = inspect(content, settings.insertion);
-        if (markers.state === "complete") {
-          note.state = "skip";
-          note.reason = "already-has-markers";
-          row.skip += 1;
-        } else if (markers.refused) {
-          note.state = "skip";
-          note.reason = markers.reason;
-          row.skip += 1;
-        } else {
-          note.state = "modify";
-          row.modify += 1;
-        }
+        const existing = existingNotes.filter((note2) => note2.period === period && note2.startDate === firstDay).map((note2) => note2.path);
+        const note = await planNote(env, { key, path, existing }, settings.insertion);
+        row[note.state] += 1;
         row.notes.push(note);
       }
       plan.rows.push(row);
@@ -2554,46 +2568,15 @@ function noPeriodOutcome() {
     results: []
   };
 }
-async function todayPaths(env, calendar, usable) {
-  const today = calendar.now();
-  const paths = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const entry of usable) {
-    const path = periodNotePath(entry.period, entry.folder, entry.format, today);
-    if (seen.has(path)) continue;
-    seen.add(path);
-    let exists = false;
-    try {
-      exists = await env.vault.exists(path);
-    } catch {
-      exists = false;
-    }
-    if (exists) paths.push(path);
-  }
-  return paths;
+async function todayPaths(env, calendar) {
+  const today = formatDayKey(calendar.now());
+  const notes = (await findPeriodNotes(env, calendar)).filter((note) => note.days.includes(today));
+  return PERIODS.flatMap(
+    (period) => notes.filter((note) => note.period === period).map((note) => note.path)
+  );
 }
-async function allPeriodPaths(env, calendar, usable) {
-  const folders = [...new Set(usable.map((entry) => entry.folder))];
-  const found = /* @__PURE__ */ new Set();
-  for (const folder of folders) {
-    let listed = [];
-    try {
-      listed = await env.vault.list(folder);
-    } catch {
-      listed = [];
-    }
-    for (const path of listed) {
-      if (/\.md$/i.test(path)) found.add(normalizePath(path));
-    }
-  }
-  const paths = [];
-  for (const path of [...found].sort()) {
-    try {
-      if (recognizeNote(env, path, calendar).recognized) paths.push(path);
-    } catch {
-    }
-  }
-  return paths;
+async function allPeriodPaths(env, calendar) {
+  return (await findPeriodNotes(env, calendar)).map((note) => note.path);
 }
 function summary({
   scope,
@@ -2687,11 +2670,10 @@ async function refreshPaths(env, calendar, paths, scope) {
 }
 async function refreshToday(env) {
   const calendar = readCalendarConfiguration(env);
-  const usable = usablePeriods(calendar);
-  if (usable.length === 0) return noPeriodOutcome();
+  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
   let paths;
   try {
-    paths = await todayPaths(env, calendar, usable);
+    paths = await todayPaths(env, calendar);
   } catch {
     paths = [];
   }
@@ -2699,11 +2681,10 @@ async function refreshToday(env) {
 }
 async function refreshAll(env) {
   const calendar = readCalendarConfiguration(env);
-  const usable = usablePeriods(calendar);
-  if (usable.length === 0) return noPeriodOutcome();
+  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
   let paths;
   try {
-    paths = await allPeriodPaths(env, calendar, usable);
+    paths = await allPeriodPaths(env, calendar);
   } catch {
     paths = [];
   }

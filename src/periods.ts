@@ -574,6 +574,33 @@ export function recognizeNote(
   };
 }
 
+/** A periodic note that exists in the vault. */
+export interface ExistingNote extends RecognizedNote {
+  path: string;
+}
+
+/**
+ * The existing notes of every usable period, sorted by path: whatever is
+ * recognised in the period folders, under any name and in any subfolder. A
+ * bulk operation calls this once, because it lists and recognises whole folders.
+ */
+export async function findPeriodNotes(
+  env: EngineEnv,
+  calendar: CalendarConfiguration,
+): Promise<ExistingNote[]> {
+  const paths = new Set<string>();
+  for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
+    for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+  }
+
+  const notes: ExistingNote[] = [];
+  for (const path of [...paths].sort()) {
+    const recognition = recognizeNote(env, path, calendar);
+    if (recognition.recognized) notes.push({ ...recognition, path });
+  }
+  return notes;
+}
+
 /** What a notice calls the note at `path`: its period key, or its title when it has none. */
 export function noteNameOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
   const recognition = recognizeNote(env, path, calendar);
