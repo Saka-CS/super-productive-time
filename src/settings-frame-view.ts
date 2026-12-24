@@ -190,7 +190,13 @@ export function card(SettingGroup: SettingGroupClass, el: HTMLElement, heading: 
   };
 }
 
-const FOCUSABLE = 'input, select, textarea, button, [tabindex]';
+/** Ends the text in `el` with a "Read more" link to `url`, which opens in the browser. */
+export function addReadMore(el: HTMLElement, url: string): void {
+  el.appendText(' ');
+  el.createEl('a', { text: 'Read more', href: url });
+}
+
+const FOCUSABLE = 'a[href], input, select, textarea, button, [tabindex]';
 
 /** The control that had focus, as `rememberFocus` explains it. */
 interface FocusMemory {

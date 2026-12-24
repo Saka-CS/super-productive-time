@@ -36,6 +36,8 @@ export type HealthAction =
 export interface HealthProblem {
   kind: 'warn' | 'error';
   text: string;
+  /** the address of a page that explains the problem, if there is one */
+  readMore?: string;
   /** null when nothing in the settings fixes it */
   action: HealthAction | null;
 }
@@ -159,7 +161,7 @@ function periodProblem(entry: PeriodWarning): HealthProblem {
       action: periodAction('set-folder', entry.period),
     };
   }
-  const { cause, hintHere } = describeReason(entry.reason, {
+  const { cause, hintHere, readMore } = describeReason(entry.reason, {
     period: entry.period,
     format: entry.format,
   });
@@ -169,6 +171,7 @@ function periodProblem(entry: PeriodWarning): HealthProblem {
   return {
     kind: 'warn',
     text: `${entry.label} are on but none is written: ${cause}.${advice}`,
+    ...(readMore ? { readMore } : {}),
     action: periodAction('set-format', entry.period),
   };
 }

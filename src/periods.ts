@@ -57,6 +57,8 @@ export interface PeriodRow {
   line: string;
   warn: boolean;
   folderWarn: boolean;
+  /** the address of a page that explains the warning, if there is one */
+  readMore?: string;
 }
 
 /** A note recognised as a periodic note. */
@@ -466,10 +468,10 @@ export function periodRow(env: EngineEnv, period: Period): PeriodRow {
     return { line: 'Set a folder, or no note is written.', warn: true, folderWarn: true };
   }
   if (entry.reason) {
-    const { causeSentence, hintHere } = describeReason(entry.reason, { period, format: entry.format });
+    const { causeSentence, hintHere, readMore } = describeReason(entry.reason, { period, format: entry.format });
     // The format to use instead belongs next to the box it is typed in.
     const line = entry.reason === 'mismatching-format' ? `${causeSentence} ${hintHere}` : causeSentence;
-    return { line, warn: true, folderWarn: false };
+    return { line, warn: true, folderWarn: false, ...(readMore ? { readMore } : {}) };
   }
   const path = periodNotePath(period, entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };

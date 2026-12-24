@@ -212,6 +212,10 @@ export function snapshotBuildFailureText(reason: string | null): string | null {
   return parts ? causeHint(parts) : null;
 }
 
+/** The page that explains `mismatching-format` (#98). Released versions link to it: do not move it. */
+const FILENAME_FORMATS_PAGE =
+  'https://github.com/Saka-CS/super-productive-time/blob/master/docs/filename-formats.md';
+
 /** Where every fix below is made, when said outside the settings tab. */
 const IN_SETTINGS = 'in Super Productive Time settings';
 
@@ -226,6 +230,8 @@ interface ReasonParts {
   fix: string;
   /** a second place the same fix must be made, outside this plugin */
   alsoIn?: string;
+  /** the address of a page that explains the cause further */
+  readMore?: string;
 }
 
 /**
@@ -251,6 +257,7 @@ const REASONS: Record<string, (context: ReasonContext) => ReasonParts> = {
     cause: `the ${label.toLowerCase()} filename format${format ? ` "${format}"` : ''} can produce mismatching dates`,
     fix: period ? `Use ${DEFAULT_FORMATS[period]}` : 'Change the filename format',
     alsoIn: `in the tool that creates your ${label.toLowerCase()} notes`,
+    readMore: FILENAME_FORMATS_PAGE,
   }),
   'partial-date-format': ({ label }) => ({
     cause: `the ${label} filename format does not name a full date (year, month and day)`,
@@ -270,23 +277,25 @@ function unknownReason({ label }: ReasonContext): ReasonParts {
  * Cause and hint for a reason code. Unknown codes use the generic row.
  * `cause` runs on inside a sentence and `causeSentence` stands alone; `hint`
  * says where the fix is made and `hintHere` is the same fix said on the
- * settings tab, where that goes without saying.
+ * settings tab, where that goes without saying. `readMore` is the page that
+ * explains the cause further, which only the settings tab links to.
  */
 export function describeReason(
   reason: string | null,
   context: Partial<ReasonContext> = {},
-): CauseWithHint & { causeSentence: string; hintHere: string } {
+): CauseWithHint & { causeSentence: string; hintHere: string; readMore?: string } {
   const label =
     context.label ||
     (context.period && PERIOD_LABELS[context.period]) ||
     'the period';
   const build = (reason && REASONS[reason]) || unknownReason;
-  const { cause, fix, alsoIn } = build({ ...context, label });
+  const { cause, fix, alsoIn, readMore } = build({ ...context, label });
   return {
     cause,
     causeSentence: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`,
     hint: `${fix} ${IN_SETTINGS}${alsoIn ? ` and ${alsoIn}` : ''}.`,
     hintHere: `${fix}${alsoIn ? ` here and ${alsoIn}` : ''}.`,
+    ...(readMore ? { readMore } : {}),
   };
 }
 

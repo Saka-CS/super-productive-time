@@ -421,6 +421,7 @@ test('an ISO-week weekly format keeps the hint that fixes it', async () => {
         'Weekly notes are on but none is written: the weekly filename format "GGGG-[W]WW" can ' +
         'produce mismatching dates. ' +
         'Use gggg-[W]ww here and in the tool that creates your weekly notes.',
+      readMore: 'https://github.com/Saka-CS/super-productive-time/blob/master/docs/filename-formats.md',
       action: { id: 'set-format', label: 'Set format', period: 'weekly' },
     },
   ]);

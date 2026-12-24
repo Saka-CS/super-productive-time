@@ -23,7 +23,7 @@ import type { Engine } from './engine.ts';
 import type { ImportSourceEntry } from './import.ts';
 import type { SectionKey } from './sections.ts';
 import type { Period, PluginSettings } from './settings.ts';
-import { card } from './settings-frame-view.ts';
+import { addReadMore, card } from './settings-frame-view.ts';
 import type { Card, SettingGroupClass } from './settings-frame-view.ts';
 
 interface NotesPageOptions {
@@ -165,7 +165,10 @@ function drawPeriodRows(body: HTMLElement, options: NotesPageOptions): NotesPage
       const refresh = () => {
         const row = engine.periodRow(period);
         setting.setDesc(row.line);
-        if (setting.descEl) setting.descEl.toggleClass('spt-text-warn', row.warn);
+        if (setting.descEl) {
+          setting.descEl.toggleClass('spt-text-warn', row.warn);
+          if (row.readMore) addReadMore(setting.descEl, row.readMore);
+        }
         if (folderEl) folderEl.toggleClass('spt-input-warn', row.folderWarn);
       };
 
