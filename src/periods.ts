@@ -1,7 +1,8 @@
 // Period recognition.
 //
 // Every function here receives the calendar configuration (calendar.ts) the
-// current operation built; nothing reads the settings directly or caches them.
+// current operation built; nothing reads the settings directly or keeps them
+// past that configuration.
 // Keys are parsed and formatted with the configuration's private moment, so
 // the week start and digits never come from the shared moment locale.
 //
@@ -29,7 +30,7 @@ export type PeriodReason =
   | 'disabled-in-settings'
   | 'empty-folder'
   | 'empty-format'
-  | 'iso-weekly-format'
+  | 'mismatching-format'
   | 'partial-date-format';
 
 /** One period's configuration with the usable-period rule applied. */
@@ -45,6 +46,7 @@ export interface PeriodEntry {
 /** One period's public status row. */
 export interface PeriodStatus {
   period: Period;
+  format: string;
   usable: boolean;
   reason: PeriodReason | null;
   reasonText: string | null;
@@ -205,15 +207,17 @@ function parseTitle(
 }
 
 /**
- * Days that a format without a full date cannot all read back, as
- * `[year, month from 0, day]`. moment fills in a missing part with the current
- * year, January, the first of the month, the first month of the quarter or the
- * first day of the week, and each of those is wrong for one of these days.
+ * Days the format checks write and read back, as `[year, month from 0, day]`.
+ * A format that leaves out part of its date, or its period, cannot read them
+ * all back: moment fills in a missing part with the current year, January, the
+ * first of the month, the first month of the quarter or the first day of the
+ * week, and each of those is wrong for one of these days.
  */
 const PROBE_DAYS = [
   [2019, 9, 14], // a Monday
   [2022, 11, 25], // a Sunday, late in its quarter
   [2024, 11, 30], // in week 1 of 2025, so a week needs its own year
+  [2025, 0, 13], // a one-digit month before a two-digit day: `YYYYMD` reads 2025113 as 3 November
 ];
 
 /**
@@ -227,6 +231,29 @@ function namesFullDate({ englishMoment }: PrivateDates, format: string): boolean
     const date = englishMoment(day);
     const parsed = englishMoment(date.format(format), format, true);
     return parsed.isValid() && parsed.isSame(date, 'day');
+  });
+}
+
+/**
+ * Whether a format's title names its own `period`: moment reads the same
+ * period back from the title written on the period's first day. The title of
+ * its last day may be one recognition does not accept (`gggg-MM-[W]ww` gives a
+ * week in two months two titles), but must never read as another period.
+ * Checked in English for the same reason as `namesFullDate`.
+ */
+function namesOwnPeriod({ englishMoment }: PrivateDates, period: Period, format: string): boolean {
+  const unit = UNIT_BY_PERIOD[period];
+  return PROBE_DAYS.every((day) => {
+    const readBack = (date: moment.Moment) =>
+      parseTitle(englishMoment, basenameOf(date.format(format)), period, format);
+    const first = englishMoment(day).startOf(unit);
+    const fromFirst = readBack(first);
+    const fromLast = readBack(first.clone().endOf(unit));
+    return (
+      fromFirst !== null &&
+      fromFirst.isSame(first, unit) &&
+      (fromLast === null || fromLast.isSame(first, unit))
+    );
   });
 }
 
@@ -246,15 +273,31 @@ function usesIsoWeekTokens(format: string): boolean {
 }
 
 /**
+ * Each configuration's entries, worked out once: a refresh of the whole vault
+ * asks for them for every note, and the format checks parse several dates.
+ */
+const entriesByCalendar = new WeakMap<CalendarConfiguration, PeriodEntry[]>();
+
+function periodEntries(calendar: CalendarConfiguration): PeriodEntry[] {
+  let entries = entriesByCalendar.get(calendar);
+  if (!entries) {
+    entries = readPeriodEntries(calendar);
+    entriesByCalendar.set(calendar, entries);
+  }
+  return entries;
+}
+
+/**
  * Applies the usable-period rule to every period: a period is usable when it
- * is on, its folder is set and its format is set (for weekly, without ISO week
- * tokens; for daily, naming a full date). An empty folder never means the whole
- * vault. Returns one entry per period, in period order, with
- * `usable` and the stable `reason` it is not usable (null when it is).
+ * is on, its folder is set and its format is set. A Daily format must also name
+ * a full date; any other format needs a title that names its own period, and a
+ * Weekly one no ISO week tokens. An empty folder never means the whole vault.
+ * Returns one entry per period, in period order, with `usable` and the stable
+ * `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
  * format while the Daily folder is missing.
  */
-function periodEntries(calendar: CalendarConfiguration): PeriodEntry[] {
+function readPeriodEntries(calendar: CalendarConfiguration): PeriodEntry[] {
   return PERIODS.map((period) => {
     const raw = calendar.periods[period];
     const format = raw.format;
@@ -264,9 +307,13 @@ function periodEntries(calendar: CalendarConfiguration): PeriodEntry[] {
     if (!raw.enabled) reason = 'disabled-in-settings';
     else if (!folder) reason = 'empty-folder';
     else if (!format.trim()) reason = 'empty-format';
-    else if (period === 'weekly' && usesIsoWeekTokens(format)) reason = 'iso-weekly-format';
-    else if (period === 'daily' && !namesFullDate(calendar, pathFormat(format))) {
-      reason = 'partial-date-format';
+    else if (period === 'daily') {
+      if (!namesFullDate(calendar, pathFormat(format))) reason = 'partial-date-format';
+    } else if (
+      (period === 'weekly' && usesIsoWeekTokens(format)) ||
+      !namesOwnPeriod(calendar, period, format)
+    ) {
+      reason = 'mismatching-format';
     }
 
     return { period, format, folder, usable: reason === null, reason };
@@ -347,9 +394,10 @@ function titleFormatDiagnostics(
  * cause followed by its fix; setup health prefixes the period label.
  */
 function statusRow(entry: PeriodEntry): PeriodStatus {
-  const row = { period: entry.period, usable: entry.usable, reason: entry.reason };
-  if (!entry.reason) return { ...row, reasonText: null };
-  return { ...row, reasonText: causeHint(describeReason(entry.reason, { period: entry.period })) };
+  const { period, format, usable, reason } = entry;
+  const row = { period, format, usable, reason };
+  if (!reason) return { ...row, reasonText: null };
+  return { ...row, reasonText: causeHint(describeReason(reason, { period, format })) };
 }
 
 /** `calendar` is the operation's configuration; a lone status read builds its own. */
@@ -373,7 +421,10 @@ export function periodRow(env: EngineEnv, period: Period): PeriodRow {
     return { line: 'Set a folder, or no note is written.', warn: true, folderWarn: true };
   }
   if (entry.reason) {
-    return { line: describeReason(entry.reason, { period }).causeSentence, warn: true, folderWarn: false };
+    const { causeSentence, hintHere } = describeReason(entry.reason, { period, format: entry.format });
+    // The format to use instead belongs next to the box it is typed in.
+    const line = entry.reason === 'mismatching-format' ? `${causeSentence} ${hintHere}` : causeSentence;
+    return { line, warn: true, folderWarn: false };
   }
   const path = periodNotePath(entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };

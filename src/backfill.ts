@@ -268,7 +268,7 @@ async function computePlan(
 
         // The same catalog prose the settings tab uses, so a disabled row
         // here and a status row there can never describe the cause differently.
-        row.reasonText = causeHint(describeReason(row.reason, { period }));
+        row.reasonText = causeHint(describeReason(row.reason, { period, format: status.format }));
         plan.rows.push(row);
         continue;
       }

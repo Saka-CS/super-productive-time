@@ -418,9 +418,9 @@ test('an ISO-week weekly format keeps the hint that fixes it', async () => {
     {
       kind: 'warn',
       text:
-        'Weekly notes are on but none is written: the Weekly filename format uses ISO week ' +
-        'tokens (GGGG, WW, W or E), which ignore the week start. ' +
-        'Use gggg for the year and ww for the week.',
+        'Weekly notes are on but none is written: the weekly filename format "GGGG-[W]WW" can ' +
+        'produce mismatching dates. ' +
+        'Use gggg-[W]ww here and in the tool that creates your weekly notes.',
       action: { id: 'set-format', label: 'Set format', period: 'weekly' },
     },
   ]);

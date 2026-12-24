@@ -84,9 +84,9 @@ December: 14 Dec 3.50 h + 15 Dec 3.00 h + 20 Dec 1.00 h = **7.50 h**, tracked da
 (the clock's Monday is day 1). Switching the shared moment locale to `fr` with Sunday-start `en`
 weeks, as another plugin might, leaves that note byte-identical on refresh and the shared locale
 as it was set. Choosing Sunday in the tab moves the same note to Sun 13 – Sat 19 December on the
-next operation, and a weekly format of `GGGG-[W]WW` shows `Weekly: not set up — the Weekly
-filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start. Use gggg for
-the year and ww for the week in Super Productive Time settings.`
+next operation, and with a weekly format of `GGGG-[W]WW` setup health says `Weekly notes are on but
+none is written: the weekly filename format "GGGG-[W]WW" can produce mismatching dates. Use
+gggg-[W]ww here and in the tool that creates your weekly notes.`
 
 ## Weekend week strip (scenario P)
 

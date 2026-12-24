@@ -61,5 +61,5 @@ test('a weekly row explains a format it cannot use, without blaming the folder',
 
   assert.equal(row.warn, true);
   assert.equal(row.folderWarn, false);
-  assert.match(row.line, /ISO|week/i);
+  assert.match(row.line, /Use gggg-\[W\]ww here/);
 });

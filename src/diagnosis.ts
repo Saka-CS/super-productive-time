@@ -3,8 +3,8 @@
 // Every user-facing diagnostic sentence is built here so one cause cannot drift
 // into different wording on different surfaces. The keys are the stable reason
 // codes the engine and the adapter already return; the values are plain
-// functions of the period label, because the same cause reads differently for
-// Daily, Weekly, Monthly, Quarterly and Yearly.
+// functions of the period and its filename format, because the same cause reads
+// differently for Daily, Weekly, Monthly, Quarterly and Yearly.
 //
 // The catalog is internal: it is not exported from the engine and it is not a
 // public API. Surfaces ask it for a cause and a hint, then add their own
@@ -15,8 +15,8 @@
 // module therefore falls back to understandable prose for unknown keys.
 
 import type { NoteAction } from './decorate.ts';
-/** The short label a period is named by in a sentence. */
-import { PERIOD_SHORT_LABELS as PERIOD_LABELS } from './settings.ts';
+// PERIOD_LABELS: the short label a period is named by in a sentence.
+import { DEFAULT_FORMATS, PERIOD_SHORT_LABELS as PERIOD_LABELS } from './settings.ts';
 import type { Period } from './settings.ts';
 
 /** A cause and what a person can do about it; null when the cause says it all. */
@@ -215,13 +215,26 @@ export function snapshotBuildFailureText(reason: string | null): string | null {
 /** Where every fix below is made, when said outside the settings tab. */
 const IN_SETTINGS = 'in Super Productive Time settings';
 
+interface ReasonContext {
+  label: string;
+  period?: Period;
+  format?: string | null;
+}
+
+interface ReasonParts {
+  cause: string;
+  fix: string;
+  /** a second place the same fix must be made, outside this plugin */
+  alsoIn?: string;
+}
+
 /**
  * Cause and fix per stable reason code. `label` is the period label already
  * chosen by the caller (for example `Daily` or `Weekly`). The fix is said
  * without where it is made; `describeReason` adds that for every surface but
  * the settings tab itself.
  */
-const REASONS: Record<string, (context: { label: string }) => { cause: string; fix: string }> = {
+const REASONS: Record<string, (context: ReasonContext) => ReasonParts> = {
   'disabled-in-settings': ({ label }) => ({
     cause: `${label} is switched off`,
     fix: `Turn ${label} on`,
@@ -234,9 +247,10 @@ const REASONS: Record<string, (context: { label: string }) => { cause: string; f
     cause: `no ${label} filename format is set`,
     fix: `Set a filename format for ${label}`,
   }),
-  'iso-weekly-format': ({ label }) => ({
-    cause: `the ${label} filename format uses ISO week tokens (GGGG, WW, W or E), which ignore the week start`,
-    fix: 'Use gggg for the year and ww for the week',
+  'mismatching-format': ({ label, period, format }) => ({
+    cause: `the ${label.toLowerCase()} filename format${format ? ` "${format}"` : ''} can produce mismatching dates`,
+    fix: period ? `Use ${DEFAULT_FORMATS[period]}` : 'Change the filename format',
+    alsoIn: `in the tool that creates your ${label.toLowerCase()} notes`,
   }),
   'partial-date-format': ({ label }) => ({
     cause: `the ${label} filename format does not name a full date (year, month and day)`,
@@ -245,7 +259,7 @@ const REASONS: Record<string, (context: { label: string }) => { cause: string; f
 };
 
 /** The unknown row: a reason with no prose never leaks its raw code. */
-function unknownReason({ label }: { label: string }): { cause: string; fix: string } {
+function unknownReason({ label }: ReasonContext): ReasonParts {
   return {
     cause: `${label} is not configured as expected`,
     fix: 'Check the period',
@@ -260,19 +274,19 @@ function unknownReason({ label }: { label: string }): { cause: string; fix: stri
  */
 export function describeReason(
   reason: string | null,
-  context: { period?: Period; label?: string } = {},
+  context: Partial<ReasonContext> = {},
 ): CauseWithHint & { causeSentence: string; hintHere: string } {
   const label =
     context.label ||
     (context.period && PERIOD_LABELS[context.period]) ||
     'the period';
   const build = (reason && REASONS[reason]) || unknownReason;
-  const { cause, fix } = build({ label });
+  const { cause, fix, alsoIn } = build({ ...context, label });
   return {
     cause,
     causeSentence: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`,
-    hint: `${fix} ${IN_SETTINGS}.`,
-    hintHere: `${fix}.`,
+    hint: `${fix} ${IN_SETTINGS}${alsoIn ? ` and ${alsoIn}` : ''}.`,
+    hintHere: `${fix}${alsoIn ? ` here and ${alsoIn}` : ''}.`,
   };
 }
 
@@ -431,7 +445,10 @@ export function recognitionText(recognition: RecognitionRefusal): string {
     case 'no-usable-period': {
       if (label && diagnostics.reason) {
         return withConsequence(
-          describeReason(diagnostics.reason, { period: diagnostics.period }),
+          describeReason(diagnostics.reason, {
+            period: diagnostics.period,
+            format: diagnostics.format,
+          }),
           written,
         );
       }
