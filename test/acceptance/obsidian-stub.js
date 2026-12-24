@@ -51,6 +51,10 @@ class El {
     return this;
   }
 
+  appendText(value) {
+    this.text += String(value);
+  }
+
   empty() {
     this.text = '';
     this.children = [];
@@ -58,7 +62,7 @@ class El {
     return this;
   }
 
-  /** Obsidian's `createEl`: `cls` (string or array), `text` and `attr` options. */
+  /** Obsidian's `createEl`: `cls` (string or array), `text`, `href` and `attr` options. */
   createEl(tag, options = {}) {
     const child = new El(tag);
     child.parent = this;
@@ -66,6 +70,7 @@ class El {
     if (options && options.cls) {
       for (const name of [].concat(options.cls)) child.addClass(...String(name).split(/\s+/).filter(Boolean));
     }
+    if (options && options.href) child.setAttribute('href', options.href);
     if (options && options.attr) {
       for (const [name, value] of Object.entries(options.attr)) child.setAttribute(name, value);
     }
@@ -336,6 +341,7 @@ class Setting {
 
   setDesc(desc) {
     this.desc = String(desc);
+    this.descEl.setText(desc);
     return this;
   }
 

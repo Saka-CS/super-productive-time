@@ -10,7 +10,7 @@
 
 import { PERIOD_SHORT_LABELS } from './engine.ts';
 import type { Period } from './settings.ts';
-import { navRow, rememberFocus, restoreFocus } from './settings-frame-view.ts';
+import { addReadMore, navRow, rememberFocus, restoreFocus } from './settings-frame-view.ts';
 import type { SetIcon } from './settings-frame-view.ts';
 import type { HealthAction, HealthKind, HealthProblem, PeriodHealth, SetupHealth } from './setup-health.ts';
 
@@ -127,7 +127,8 @@ function drawProblems(el: HTMLElement, problems: readonly HealthProblem[], { run
     const under = action ? healthRow(list, `health:problem:${action.id}:${action.period || ''}`) : list;
     const row = under.createDiv({ cls: ['spt-health-problem', `is-${problem.kind}`] });
     icon(row, KIND_ICONS[problem.kind], setIcon);
-    row.createSpan({ cls: 'spt-health-problem-text', text: problem.text });
+    const textEl = row.createSpan({ cls: 'spt-health-problem-text', text: problem.text });
+    if (problem.readMore) addReadMore(textEl, problem.readMore);
     if (action) {
       const button = row.createEl('button', {
         cls: 'spt-health-problem-button',

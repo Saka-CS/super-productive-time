@@ -342,6 +342,7 @@ function snapshotBuildFailureText(reason) {
   const parts = reason && SNAPSHOT_BUILD_FAILURES[reason];
   return parts ? causeHint(parts) : null;
 }
+var FILENAME_FORMATS_PAGE = "https://github.com/Saka-CS/super-productive-time/blob/master/docs/filename-formats.md";
 var IN_SETTINGS = "in Super Productive Time settings";
 var REASONS = {
   "disabled-in-settings": ({ label }) => ({
@@ -359,7 +360,8 @@ var REASONS = {
   "mismatching-format": ({ label, period, format }) => ({
     cause: `the ${label.toLowerCase()} filename format${format ? ` "${format}"` : ""} can produce mismatching dates`,
     fix: period ? `Use ${DEFAULT_FORMATS[period]}` : "Change the filename format",
-    alsoIn: `in the tool that creates your ${label.toLowerCase()} notes`
+    alsoIn: `in the tool that creates your ${label.toLowerCase()} notes`,
+    readMore: FILENAME_FORMATS_PAGE
   }),
   "partial-date-format": ({ label }) => ({
     cause: `the ${label} filename format does not name a full date (year, month and day)`,
@@ -375,12 +377,13 @@ function unknownReason({ label }) {
 function describeReason(reason, context = {}) {
   const label = context.label || context.period && PERIOD_SHORT_LABELS[context.period] || "the period";
   const build = reason && REASONS[reason] || unknownReason;
-  const { cause, fix, alsoIn } = build({ ...context, label });
+  const { cause, fix, alsoIn, readMore } = build({ ...context, label });
   return {
     cause,
     causeSentence: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`,
     hint: `${fix} ${IN_SETTINGS}${alsoIn ? ` and ${alsoIn}` : ""}.`,
-    hintHere: `${fix}${alsoIn ? ` here and ${alsoIn}` : ""}.`
+    hintHere: `${fix}${alsoIn ? ` here and ${alsoIn}` : ""}.`,
+    ...readMore ? { readMore } : {}
   };
 }
 function noPeriodsReady() {
@@ -885,9 +888,9 @@ function periodRow(env, period) {
     return { line: "Set a folder, or no note is written.", warn: true, folderWarn: true };
   }
   if (entry.reason) {
-    const { causeSentence, hintHere } = describeReason(entry.reason, { period, format: entry.format });
+    const { causeSentence, hintHere, readMore } = describeReason(entry.reason, { period, format: entry.format });
     const line = entry.reason === "mismatching-format" ? `${causeSentence} ${hintHere}` : causeSentence;
-    return { line, warn: true, folderWarn: false };
+    return { line, warn: true, folderWarn: false, ...readMore ? { readMore } : {} };
   }
   const path = periodNotePath(period, entry.folder, entry.format, calendar.now());
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
@@ -2815,7 +2818,7 @@ function periodProblem(entry) {
       action: periodAction("set-folder", entry.period)
     };
   }
-  const { cause, hintHere } = describeReason(entry.reason, {
+  const { cause, hintHere, readMore } = describeReason(entry.reason, {
     period: entry.period,
     format: entry.format
   });
@@ -2823,6 +2826,7 @@ function periodProblem(entry) {
   return {
     kind: "warn",
     text: `${entry.label} are on but none is written: ${cause}.${advice}`,
+    ...readMore ? { readMore } : {},
     action: periodAction("set-format", entry.period)
   };
 }
@@ -3498,7 +3502,11 @@ function card(SettingGroup2, el, heading, key = heading) {
     }
   };
 }
-var FOCUSABLE = "input, select, textarea, button, [tabindex]";
+function addReadMore(el, url) {
+  el.appendText(" ");
+  el.createEl("a", { text: "Read more", href: url });
+}
+var FOCUSABLE = "a[href], input, select, textarea, button, [tabindex]";
 function rememberFocus(containerEl) {
   const doc = containerEl.ownerDocument;
   const active = doc && doc.activeElement;
@@ -3615,7 +3623,8 @@ function drawProblems(el, problems, { run, setIcon: setIcon2 }) {
     const under = action2 ? healthRow(list, `health:problem:${action2.id}:${action2.period || ""}`) : list;
     const row = under.createDiv({ cls: ["spt-health-problem", `is-${problem.kind}`] });
     icon(row, KIND_ICONS[problem.kind], setIcon2);
-    row.createSpan({ cls: "spt-health-problem-text", text: problem.text });
+    const textEl = row.createSpan({ cls: "spt-health-problem-text", text: problem.text });
+    if (problem.readMore) addReadMore(textEl, problem.readMore);
     if (action2) {
       const button = row.createEl("button", {
         cls: "spt-health-problem-button",
@@ -3697,7 +3706,10 @@ function drawPeriodRows(body, options) {
       const refresh = () => {
         const row = engine.periodRow(period);
         setting.setDesc(row.line);
-        if (setting.descEl) setting.descEl.toggleClass("spt-text-warn", row.warn);
+        if (setting.descEl) {
+          setting.descEl.toggleClass("spt-text-warn", row.warn);
+          if (row.readMore) addReadMore(setting.descEl, row.readMore);
+        }
         if (folderEl) folderEl.toggleClass("spt-input-warn", row.folderWarn);
       };
       if (config.enabled) {

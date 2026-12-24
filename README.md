@@ -29,7 +29,7 @@ The plugin is not in Obsidian's community plugin list yet, so you copy it in by 
 
 Open **Settings → Super Productive Time**.
 
-1. On the **Notes** page, switch on each kind of note you use and choose its folder. Check that the filename format matches your note titles. A daily format may put part of the date in folders, such as `YYYY/MM/DD`, but it must include the year, month and day.
+1. On the **Notes** page, switch on each kind of note you use and choose its folder. Check that the filename format matches your note titles. A daily format may put part of the date in folders, such as `YYYY/MM/DD`, but it must include the year, month and day. [Filename formats](docs/filename-formats.md) lists the formats that work for the other notes.
 2. On the **General** page, set the first day of your week.
 3. Look at the setup health card at the top of **General**. It names anything that is missing and has a button to fix it.
 
@@ -79,7 +79,7 @@ All devices must use the same config folder name. If you uninstall the plugin, t
 
 **The phone shows no hours.** The snapshot file has not reached it. See [Sync and phones](#sync-and-phones).
 
-**The weeks look shifted.** Set the same first day of the week here and in the tool that creates your weekly notes. Use `gggg` and `ww` in the weekly format, not `GGGG` and `WW`.
+**The weeks look shifted.** Set the same first day of the week here and in the tool that creates your weekly notes. Use `gggg` and `ww` in the weekly format, not `GGGG` and `WW`. [Filename formats](docs/filename-formats.md) explains why.
 
 **The plugin says the hours markers need repair.** The block must have one start marker and one end marker, in that order. Fix the line named in the message, then refresh the note.
 
