@@ -140,7 +140,7 @@ function periodState(row: PeriodStatus): PeriodHealth {
     return { ...base, state: 'off', kind: 'off', text: 'Off' };
   if (row.reason === 'empty-folder')
     return { ...base, state: 'no-folder', kind: 'warn', text: 'No folder' };
-  // On with a folder, but its filename format cannot name a note.
+  // On with a folder, but its filename format cannot be used.
   return {
     ...base,
     state: 'bad-format',

@@ -27,10 +27,11 @@ const statusOf = (engine, period) => engine.periodStatus().find((row) => row.per
 const REFUSED = {
   weekly: [
     'YYYY-[W]ww', 'YY-[W]ww', 'YYYY-MM-[W]ww', '[W]ww', 'gggg/[W]ww', 'YYYY/[W]ww', 'gggg', 'YYYY-MM',
+    'YYYYMD', 'DMYYYY',
     'GGGG-[W]WW', 'YYYY-[W]W', 'gggg-[W]ww-E', 'gggg-[W]WW',
   ],
-  monthly: ['MM', 'YYYY/MM', 'gggg-MM', 'YYYY'],
-  quarterly: ['[Q]Q', 'YYYY/[Q]Q', 'gggg-[Q]Q', 'YYYY'],
+  monthly: ['MM', 'YYYY/MM', 'gggg-MM', 'YYYY', 'MYYYY'],
+  quarterly: ['[Q]Q', 'YYYY/[Q]Q', 'gggg-[Q]Q', 'YYYY', 'MYYYY'],
   yearly: ['gggg', 'GGGG', '[Year]'],
 };
 

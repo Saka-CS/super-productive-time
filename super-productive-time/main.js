@@ -762,8 +762,10 @@ var PROBE_DAYS = [
   // a Monday
   [2022, 11, 25],
   // a Sunday, late in its quarter
-  [2024, 11, 30]
+  [2024, 11, 30],
   // in week 1 of 2025, so a week needs its own year
+  [2025, 0, 13]
+  // a one-digit month before a two-digit day: `YYYYMD` reads 2025113 as 3 November
 ];
 function namesFullDate({ englishMoment }, format) {
   return PROBE_DAYS.every((day) => {

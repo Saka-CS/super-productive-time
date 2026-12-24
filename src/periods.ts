@@ -207,15 +207,17 @@ function parseTitle(
 }
 
 /**
- * Days that a format without a full date cannot all read back, as
- * `[year, month from 0, day]`. moment fills in a missing part with the current
- * year, January, the first of the month, the first month of the quarter or the
- * first day of the week, and each of those is wrong for one of these days.
+ * Days the format checks write and read back, as `[year, month from 0, day]`.
+ * A format that leaves out part of its date, or its period, cannot read them
+ * all back: moment fills in a missing part with the current year, January, the
+ * first of the month, the first month of the quarter or the first day of the
+ * week, and each of those is wrong for one of these days.
  */
 const PROBE_DAYS = [
   [2019, 9, 14], // a Monday
   [2022, 11, 25], // a Sunday, late in its quarter
   [2024, 11, 30], // in week 1 of 2025, so a week needs its own year
+  [2025, 0, 13], // a one-digit month before a two-digit day: `YYYYMD` reads 2025113 as 3 November
 ];
 
 /**
@@ -287,10 +289,11 @@ function periodEntries(calendar: CalendarConfiguration): PeriodEntry[] {
 
 /**
  * Applies the usable-period rule to every period: a period is usable when it
- * is on, its folder is set and its format is set (for daily, naming a full
- * date; for the others, a title that names its own period, and for weekly no
- * ISO week tokens). An empty folder never means the whole vault. Returns one entry per period, in period order, with
- * `usable` and the stable `reason` it is not usable (null when it is).
+ * is on, its folder is set and its format is set. A Daily format must also name
+ * a full date; any other format needs a title that names its own period, and a
+ * Weekly one no ISO week tokens. An empty folder never means the whole vault.
+ * Returns one entry per period, in period order, with `usable` and the stable
+ * `reason` it is not usable (null when it is).
  * Type inference needs the unusable entries too: a note may match the Daily
  * format while the Daily folder is missing.
  */

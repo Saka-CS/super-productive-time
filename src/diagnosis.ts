@@ -3,8 +3,8 @@
 // Every user-facing diagnostic sentence is built here so one cause cannot drift
 // into different wording on different surfaces. The keys are the stable reason
 // codes the engine and the adapter already return; the values are plain
-// functions of the period label, because the same cause reads differently for
-// Daily, Weekly, Monthly, Quarterly and Yearly.
+// functions of the period and its filename format, because the same cause reads
+// differently for Daily, Weekly, Monthly, Quarterly and Yearly.
 //
 // The catalog is internal: it is not exported from the engine and it is not a
 // public API. Surfaces ask it for a cause and a hint, then add their own
@@ -15,9 +15,8 @@
 // module therefore falls back to understandable prose for unknown keys.
 
 import type { NoteAction } from './decorate.ts';
-import { DEFAULT_FORMATS } from './settings.ts';
-/** The short label a period is named by in a sentence. */
-import { PERIOD_SHORT_LABELS as PERIOD_LABELS } from './settings.ts';
+// PERIOD_LABELS: the short label a period is named by in a sentence.
+import { DEFAULT_FORMATS, PERIOD_SHORT_LABELS as PERIOD_LABELS } from './settings.ts';
 import type { Period } from './settings.ts';
 
 /** A cause and what a person can do about it; null when the cause says it all. */
@@ -275,7 +274,7 @@ function unknownReason({ label }: ReasonContext): ReasonParts {
  */
 export function describeReason(
   reason: string | null,
-  context: { period?: Period; label?: string; format?: string | null } = {},
+  context: Partial<ReasonContext> = {},
 ): CauseWithHint & { causeSentence: string; hintHere: string } {
   const label =
     context.label ||
