@@ -716,8 +716,8 @@ function normalizePath(path) {
 function normalizeFolder(folder) {
   return normalizePath(folder).replace(/^\/+|\/+$/g, "");
 }
-function notePathOf(folder, key) {
-  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(key)}.md`);
+function notePathOf(folder, name) {
+  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(name)}.md`);
 }
 function firstDayOf(period, date) {
   return date.clone().startOf(UNIT_BY_PERIOD[period]);
@@ -944,7 +944,7 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     if (!read) continue;
     const { key, date } = read;
     const unit = UNIT_BY_PERIOD[entry.period];
-    const start = date.clone().startOf(unit);
+    const start = firstDayOf(entry.period, date);
     const end = date.clone().endOf(unit);
     return {
       recognized: true,
@@ -964,10 +964,14 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     ...titleDiagnostics ? { diagnostics: titleDiagnostics } : {}
   };
 }
-async function findPeriodNotes(env, calendar) {
+async function findPeriodNotes(env, calendar, { skipUnlistable = false } = {}) {
   const paths = /* @__PURE__ */ new Set();
   for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
-    for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+    try {
+      for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+    } catch (error) {
+      if (!skipUnlistable) throw error;
+    }
   }
   const notes = [];
   for (const path of [...paths].sort()) {
@@ -976,7 +980,7 @@ async function findPeriodNotes(env, calendar) {
   }
   return notes;
 }
-function noteNameOf(env, path, calendar) {
+function keyOrTitleOf(env, path, calendar) {
   const recognition = recognizeNote(env, path, calendar);
   return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }
@@ -2318,28 +2322,30 @@ async function readText(env, path) {
     return null;
   }
 }
-async function planNote(env, { key, path, existing }, insertion) {
-  const target = existing.includes(path) ? path : existing[0] ?? path;
+async function planNote(env, { name, path, existing }, insertion) {
   if (existing.length === 0 && !await env.vault.exists(path)) {
-    return { key, path, state: "create", reason: null };
+    return { name, path, state: "create", reason: null };
   }
-  const skip = (reason, at = target) => ({
-    key,
+  const skip = (at, reason) => ({
+    name,
     path: at,
     state: "skip",
     reason
   });
-  let planned = null;
-  for (const candidate of /* @__PURE__ */ new Set([target, ...existing])) {
-    const content = await readText(env, candidate);
-    const markers = content === null ? null : inspect(content, insertion);
-    if (markers?.state === "complete") return skip("already-has-markers", candidate);
-    if (candidate !== target) continue;
-    if (!markers) planned = skip("unreadable");
-    else if (markers.refused) planned = skip(markers.reason);
-    else planned = { key, path: target, state: "modify", reason: null };
-  }
-  return planned;
+  const target = existing.includes(path) ? path : existing[0] ?? path;
+  const notes = await Promise.all(
+    [target, ...existing.filter((other) => other !== target)].map(async (at) => {
+      const content = await readText(env, at);
+      return { at, markers: content === null ? null : inspect(content, insertion) };
+    })
+  );
+  const complete = notes.find((note) => note.markers?.state === "complete");
+  if (complete) return skip(complete.at, "already-has-markers");
+  const unreadable = notes.find((note) => note.markers === null);
+  if (unreadable) return skip(unreadable.at, "unreadable");
+  const chosen = notes.find((note) => note.at === target)?.markers;
+  if (chosen?.refused) return skip(target, chosen.reason);
+  return { name, path: target, state: "modify", reason: null };
 }
 async function computePlan(env, { write: write2, calendar = null }) {
   const plan = {
@@ -2394,14 +2400,18 @@ async function computePlan(env, { write: write2, calendar = null }) {
         plan.rows.push(row);
         continue;
       }
-      for (const [firstDay, key] of noteNames(calendarConfig, period, days)) {
-        const path = notePathOf(calendarConfig.periods[period].folder, key);
+      for (const [firstDay, name] of noteNames(calendarConfig, period, days)) {
+        const path = notePathOf(calendarConfig.periods[period].folder, name);
         const existing = existingNotes.filter((note2) => note2.period === period && note2.startDate === firstDay).map((note2) => note2.path);
-        const note = await planNote(env, { key, path, existing }, settings.insertion);
+        if (existing.length === 0) {
+          const recognition = recognizeNote(env, path, calendarConfig);
+          if (recognition.recognized && recognition.period !== period) continue;
+        }
+        const note = await planNote(env, { name, path, existing }, settings.insertion);
         row[note.state] += 1;
         row.notes.push(note);
       }
-      plan.rows.push(row);
+      if (row.notes.length > 0) plan.rows.push(row);
     }
     plan.totals = plan.rows.reduce(
       (totals, row) => ({
@@ -2570,13 +2580,12 @@ function noPeriodOutcome() {
 }
 async function todayPaths(env, calendar) {
   const today = formatDayKey(calendar.now());
-  const notes = (await findPeriodNotes(env, calendar)).filter((note) => note.days.includes(today));
+  const notes = (await findPeriodNotes(env, calendar, { skipUnlistable: true })).filter(
+    (note) => note.days.includes(today)
+  );
   return PERIODS.flatMap(
     (period) => notes.filter((note) => note.period === period).map((note) => note.path)
   );
-}
-async function allPeriodPaths(env, calendar) {
-  return (await findPeriodNotes(env, calendar)).map((note) => note.path);
 }
 function summary({
   scope,
@@ -2660,7 +2669,7 @@ async function refreshPaths(env, calendar, paths, scope) {
     written,
     skipped,
     failed,
-    failedNames: results.filter((result) => result.failed).map((result) => noteNameOf(env, result.path, calendar))
+    failedNames: results.filter((result) => result.failed).map((result) => keyOrTitleOf(env, result.path, calendar))
   });
   return {
     action: "refresh",
@@ -2671,24 +2680,13 @@ async function refreshPaths(env, calendar, paths, scope) {
 async function refreshToday(env) {
   const calendar = readCalendarConfiguration(env);
   if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
-  let paths;
-  try {
-    paths = await todayPaths(env, calendar);
-  } catch {
-    paths = [];
-  }
-  return refreshPaths(env, calendar, paths, " for today");
+  return refreshPaths(env, calendar, await todayPaths(env, calendar), " for today");
 }
 async function refreshAll(env) {
   const calendar = readCalendarConfiguration(env);
   if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
-  let paths;
-  try {
-    paths = await allPeriodPaths(env, calendar);
-  } catch {
-    paths = [];
-  }
-  return refreshPaths(env, calendar, paths, "");
+  const notes = await findPeriodNotes(env, calendar, { skipUnlistable: true });
+  return refreshPaths(env, calendar, notes.map((note) => note.path), "");
 }
 
 // src/weekend.ts
@@ -3039,7 +3037,7 @@ function renderExample(calendar, settings, period) {
   );
   return { ...rendered, date };
 }
-function noteName(calendar, period, date) {
+function titleAndPath(calendar, period, date) {
   const config = calendar.periods[period];
   if (!config.format.trim()) return { title: "", path: "" };
   const path = periodNotePath(period, config.folder, config.format, date);
@@ -3049,7 +3047,7 @@ function previewOf(calendar, settings, period, view, snapshot) {
   const label = viewLabel(period, view);
   if (view === "example") {
     const { body: body2, sections: sections2, parts: parts2, date: date2 } = renderExample(calendar, settings, period);
-    return { period, view, label, available: true, ...noteName(calendar, period, date2), markdown: body2, sections: sections2, parts: parts2 };
+    return { period, view, label, available: true, ...titleAndPath(calendar, period, date2), markdown: body2, sections: sections2, parts: parts2 };
   }
   if (!snapshot) {
     return { period, view, label, available: false, title: "", path: "", markdown: "", sections: [], parts: {} };
@@ -3060,7 +3058,7 @@ function previewOf(calendar, settings, period, view, snapshot) {
     calendar,
     now
   });
-  return { period, view, label, available: true, ...noteName(calendar, period, date), markdown: body, sections, parts };
+  return { period, view, label, available: true, ...titleAndPath(calendar, period, date), markdown: body, sections, parts };
 }
 async function notePreview(env, period, view, { stillOn = null } = {}) {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);

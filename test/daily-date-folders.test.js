@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createEngine, createDefaultSettings } = require('../src/engine.ts');
-const { createEnv, fivePeriodConfig, underEachNativeDigitLocale } = require('./helpers.js');
+const { createEnv, fivePeriodConfig, snapshotOf, underEachNativeDigitLocale } = require('./helpers.js');
 
 const NOW = '2026-12-14T10:00:00+03:00';
 const HOUR = 3600000;
@@ -23,10 +23,6 @@ function dailyConfig(format, daily = {}) {
   for (const config of Object.values(calendar)) config.enabled = false;
   calendar.daily = { enabled: true, folder: 'Daily', format, ...daily };
   return calendar;
-}
-
-function snapshotOf(days) {
-  return JSON.stringify({ generatedAt: NOW, sourceBackup: 'backup.json', days });
 }
 
 function setup(format, { daily, ...options } = {}) {
@@ -76,7 +72,7 @@ test('a daily note is read from its date folders, or from a title that is a full
 
 test("date folders are read in the display language's digits", async () => {
   await underEachNativeDigitLocale(
-    (language) => setup('YYYY/MM/DD', { language, files: {}, snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }) }),
+    (language) => setup('YYYY/MM/DD', { language, files: {}, snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }, NOW) }),
     async ({ engine, writtenPaths }, language) => {
       const result = await engine.executeBackfill(['daily']);
       assert.equal(result.created, 1, language);
@@ -100,7 +96,7 @@ test('the other periods still read the title only', () => {
 
 test('backfill and refresh keep the same day of two years apart (#94)', async () => {
   const { engine, readFile } = setup('YYYY/MM-DD', {
-    snapshot: snapshotOf({ '2025-03-04': { OLD: HOUR }, '2026-03-04': { NEW: 2 * HOUR } }),
+    snapshot: snapshotOf({ '2025-03-04': { OLD: HOUR }, '2026-03-04': { NEW: 2 * HOUR } }, NOW),
   });
   const holds = (path, project, hours) => {
     const content = readFile(path);
@@ -122,7 +118,7 @@ test('backfill and refresh keep the same day of two years apart (#94)', async ()
 
 test('a Daily format without a full date counts as not set up, everywhere it is shown', async () => {
   for (const format of ['MM-DD', 'DD', 'YYYY/DD', 'YYYY-MM', 'YYYY', 'gggg-[W]ww', '[Daily]', 'YYYY/ww/dddd']) {
-    const { engine } = setup(format, { snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }) });
+    const { engine } = setup(format, { snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }, NOW) });
 
     const status = engine.periodStatus().find((entry) => entry.period === 'daily');
     assert.equal(status.usable, false, format);
@@ -172,7 +168,7 @@ test('backfill reads back every note it names, whatever slashes the format write
   ];
   for (const [format, path] of cases) {
     const { engine, writtenPaths } = setup(format, {
-      snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }),
+      snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }, NOW),
     });
     const result = await engine.executeBackfill(['daily']);
     assert.equal(result.failed, 0, format);
@@ -181,7 +177,7 @@ test('backfill reads back every note it names, whatever slashes the format write
 });
 
 test('notices name a note by its path when its title is not a full date', async () => {
-  const daySnapshot = snapshotOf({ '2025-03-04': { Old: HOUR } });
+  const daySnapshot = snapshotOf({ '2025-03-04': { Old: HOUR } }, NOW);
   const refreshed = async (format, path, snapshot) => {
     const { engine } = setup(format, { files: { [path]: 'Text.\n' }, snapshot });
     return (await engine.refreshNote(path)).notice;
@@ -192,7 +188,7 @@ test('notices name a note by its path when its title is not a full date', async 
     /refreshed hours block in 2025\/03\/04 \(/,
   );
   assert.match(
-    await refreshed('YYYY/MM/DD', 'Daily/2025/03/04.md', snapshotOf({})),
+    await refreshed('YYYY/MM/DD', 'Daily/2025/03/04.md', snapshotOf({}, NOW)),
     /: 2025\/03\/04 has no tracked hours/,
   );
   assert.match(
@@ -209,7 +205,7 @@ test('a bulk refresh names the notes it could not refresh the same way', async (
   for (const [format, note, name] of cases) {
     const { engine } = setup(format, {
       files: { [`Daily/${note}.md`]: '<!-- sp-hours:start -->\n' },
-      snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }),
+      snapshot: snapshotOf({ '2025-03-04': { Old: HOUR } }, NOW),
     });
     const outcome = await engine.refreshAll();
     assert.match(outcome.notice, new RegExp(`1 note could not be refreshed: ${name}\\. Refresh`));

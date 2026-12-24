@@ -12,26 +12,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createEngine } = require('../src/engine.ts');
-const { createEnv, fivePeriodConfig } = require('./helpers.js');
+const { createEnv, fivePeriodConfig, oneHourOn, snapshotOf } = require('./helpers.js');
 
 const NOW = '2026-10-02T10:00:00+03:00';
-const HOUR = 3600000;
-
-/** Tracked hours in one project on each of `days`. */
-function snapshotOf(days) {
-  return JSON.stringify({
-    generatedAt: NOW,
-    sourceBackup: 'backup.json',
-    days: Object.fromEntries(days.map((day) => [day, { Writing: HOUR }])),
-  });
-}
 
 /** Only `period` set up, in the folder `Notes`, on 2 October 2026 with weeks starting on Monday. */
 function setup(period, format, { days = [], ...options } = {}) {
   const calendar = fivePeriodConfig();
   for (const config of Object.values(calendar)) config.enabled = false;
   calendar[period] = { enabled: true, folder: 'Notes', format };
-  const fixture = createEnv({ calendar, weekStart: 1, now: NOW, snapshot: snapshotOf(days), ...options });
+  const fixture = createEnv({ calendar, weekStart: 1, now: NOW, snapshot: snapshotOf(oneHourOn(days), NOW), ...options });
   return { ...fixture, engine: createEngine(fixture.env) };
 }
 

@@ -42,9 +42,10 @@ interface BackfillTotals {
   skip: number;
 }
 
-/** What a backfill would do to one period key's note. */
+/** What a backfill would do to one period's note. */
 interface PlannedNote {
-  key: string;
+  /** the period's note name; `path` may be a note it already has under another name */
+  name: string;
   path: string;
   state: 'create' | 'modify' | 'skip';
   /** why the note is skipped; null otherwise */
@@ -59,13 +60,16 @@ export interface BackfillRow extends BackfillTotals {
   /** null when the period is usable */
   reason: PeriodReason | null;
   reasonText: string | null;
-  /** the per-key detail used by execution */
+  /** one entry per note, used by execution */
   notes: PlannedNote[];
 }
 
 /** What the backfill modal shows. */
 export interface BackfillPlan {
-  /** one row per period that has renderable activity */
+  /**
+   * one row per period that has renderable activity, except a usable one whose
+   * notes would all belong to another period
+   */
   rows: BackfillRow[];
   totals: BackfillTotals;
   /** the summary line for the default selection */
@@ -208,40 +212,46 @@ async function readText(env: EngineEnv, path: string): Promise<string | null> {
 /**
  * What a backfill would do for one period. `path` is where its note name puts
  * it and `existing` the paths of the notes it already has, sorted. A complete
- * hours block in any of them settles the period. Otherwise the note at `path`
- * is used, or else the first existing one; only a period with none gets a new note.
+ * hours block in any of them settles the period, and one that cannot be read
+ * may hold such a block, so it stops the period too. Otherwise the note at
+ * `path` is used, or else the first existing one; only a period with none gets
+ * a new note.
  */
 async function planNote(
   env: EngineEnv,
-  { key, path, existing }: { key: string; path: string; existing: string[] },
+  { name, path, existing }: { name: string; path: string; existing: string[] },
   insertion: PluginSettings['insertion'],
 ): Promise<PlannedNote> {
-  const target = existing.includes(path) ? path : (existing[0] ?? path);
   // A note at `path` that is not recognised as this period's is still in the way.
   if (existing.length === 0 && !(await env.vault.exists(path))) {
-    return { key, path, state: 'create', reason: null };
+    return { name, path, state: 'create', reason: null };
   }
 
-  const skip = (reason: PlannedNote['reason'], at = target): PlannedNote => ({
-    key,
+  const skip = (at: string, reason: PlannedNote['reason']): PlannedNote => ({
+    name,
     path: at,
     state: 'skip',
     reason,
   });
-  let planned: PlannedNote | null = null;
-  for (const candidate of new Set([target, ...existing])) {
-    const content = await readText(env, candidate);
-    const markers = content === null ? null : hoursBlock.inspect(content, insertion);
-    if (markers?.state === 'complete') return skip('already-has-markers', candidate);
-    if (candidate !== target) continue;
+  const target = existing.includes(path) ? path : (existing[0] ?? path);
+  const notes = await Promise.all(
+    [target, ...existing.filter((other) => other !== target)].map(async (at) => {
+      const content = await readText(env, at);
+      return { at, markers: content === null ? null : hoursBlock.inspect(content, insertion) };
+    }),
+  );
 
-    // An existing note that cannot be read is never treated as absent:
-    // creating over it would destroy writing we could not see.
-    if (!markers) planned = skip('unreadable');
-    else if (markers.refused) planned = skip(markers.reason);
-    else planned = { key, path: target, state: 'modify', reason: null };
-  }
-  return planned!;
+  const complete = notes.find((note) => note.markers?.state === 'complete');
+  if (complete) return skip(complete.at, 'already-has-markers');
+
+  // A note that cannot be read is never treated as absent or empty: writing
+  // could destroy text, or repeat hours, that we could not see.
+  const unreadable = notes.find((note) => note.markers === null);
+  if (unreadable) return skip(unreadable.at, 'unreadable');
+
+  const chosen = notes.find((note) => note.at === target)?.markers;
+  if (chosen?.refused) return skip(target, chosen.reason);
+  return { name, path: target, state: 'modify', reason: null };
 }
 
 /**
@@ -322,17 +332,23 @@ async function computePlan(
         continue;
       }
 
-      for (const [firstDay, key] of noteNames(calendarConfig, period, days)) {
-        const path = periods.notePathOf(calendarConfig.periods[period].folder, key);
+      for (const [firstDay, name] of noteNames(calendarConfig, period, days)) {
+        const path = periods.notePathOf(calendarConfig.periods[period].folder, name);
         const existing = existingNotes
           .filter((note) => note.period === period && note.startDate === firstDay)
           .map((note) => note.path);
-        const note = await planNote(env, { key, path, existing }, settings.insertion);
+        if (existing.length === 0) {
+          // A note belongs to the one period recognition gives it, so a note
+          // name that reads as another period's is not this period's to write.
+          const recognition = periods.recognizeNote(env, path, calendarConfig);
+          if (recognition.recognized && recognition.period !== period) continue;
+        }
+        const note = await planNote(env, { name, path, existing }, settings.insertion);
         row[note.state] += 1;
         row.notes.push(note);
       }
 
-      plan.rows.push(row);
+      if (row.notes.length > 0) plan.rows.push(row);
     }
 
     plan.totals = plan.rows.reduce(
@@ -358,8 +374,9 @@ async function computePlan(
 /**
  * The read-only plan for the backfill modal.
  *
- * One row per period that has renderable activity. Periods that are not set up appear with zero counts and a
- * human-readable reason; they can never be selected.
+ * One row per period that has renderable activity, except a usable one whose
+ * notes would all belong to another period. Periods that are not set up appear
+ * with zero counts and a human-readable reason; they can never be selected.
  *
  * `warning` is the sentence the modal shows before anything is written,
  * advising a vault backup.

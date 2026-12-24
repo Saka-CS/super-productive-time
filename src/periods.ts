@@ -118,11 +118,11 @@ export function normalizeFolder(folder: unknown): string {
 }
 
 /**
- * The vault path of the note named `key` in `folder`: the one path rule
- * refresh, backfill, the period rows and the note preview all share.
+ * The vault path of the note named `name` in `folder`: the one path rule
+ * backfill, the period rows and the note preview share.
  */
-export function notePathOf(folder: string, key: string): string {
-  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(key)}.md`);
+export function notePathOf(folder: string, name: string): string {
+  return normalizePath(`${normalizeFolder(folder)}/${normalizePath(name)}.md`);
 }
 
 /**
@@ -222,7 +222,9 @@ function fitsFormat(moment: PrivateDates['moment'], title: string, pattern: stri
 
 /**
  * Whether `title` has the week and week year of `date` where `pattern` puts
- * them. Its other date parts may read anything.
+ * them. Its other date parts may read anything: each is formatted as a NUL
+ * character, which no title contains, and the title is then matched against
+ * the written text with "anything" in place of every NUL.
  */
 function namesWeekOf(date: moment.Moment, title: string, pattern: string): boolean {
   const written = date.format(
@@ -552,7 +554,7 @@ export function recognizeNote(
 
     const { key, date } = read;
     const unit = UNIT_BY_PERIOD[entry.period];
-    const start = date.clone().startOf(unit);
+    const start = firstDayOf(entry.period, date);
     const end = date.clone().endOf(unit);
     return {
       recognized: true,
@@ -583,14 +585,23 @@ export interface ExistingNote extends RecognizedNote {
  * The existing notes of every usable period, sorted by path: whatever is
  * recognised in the period folders, under any name and in any subfolder. A
  * bulk operation calls this once, because it lists and recognises whole folders.
+ *
+ * A folder that cannot be listed rejects, because a caller that creates notes
+ * must not take its notes for missing. With `skipUnlistable` that folder counts
+ * as empty, for a caller that only updates notes.
  */
 export async function findPeriodNotes(
   env: EngineEnv,
   calendar: CalendarConfiguration,
+  { skipUnlistable = false }: { skipUnlistable?: boolean } = {},
 ): Promise<ExistingNote[]> {
   const paths = new Set<string>();
   for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
-    for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+    try {
+      for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+    } catch (error) {
+      if (!skipUnlistable) throw error;
+    }
   }
 
   const notes: ExistingNote[] = [];
@@ -601,8 +612,8 @@ export async function findPeriodNotes(
   return notes;
 }
 
-/** What a notice calls the note at `path`: its period key, or its title when it has none. */
-export function noteNameOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
+/** What a notice calls the note at `path`: its period key, or its title when it is not a periodic note. */
+export function keyOrTitleOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
   const recognition = recognizeNote(env, path, calendar);
   return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }

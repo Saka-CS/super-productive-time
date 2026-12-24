@@ -39,10 +39,17 @@ lives in its own settings.
   list the period's folder and use every note recognised as that period's, whatever it is called
   and in whichever subfolder it sits. This replaces the #96 rule that backfill checks only the path
   the format gives, which wrote a second note beside a renamed or moved one. Refresh updates all of
-  a period's notes. Backfill skips the period when any of them has a complete hours block, and
-  otherwise uses the note at the first-day path, or else the first by path. It creates a note only
-  when the period has none. Notes are never merged, renamed or deleted. The settings tab and the
-  note preview show the first-day name without searching the vault.
+  a period's notes. Backfill skips the period when any of them has a complete hours block, or when
+  one cannot be read, because it may have such a block. Otherwise it uses the note at the path its
+  note name gives, or else the first by path. It creates a note only when the period has none.
+  Notes are never merged, renamed or deleted. The settings tab and the note preview show the note
+  name without searching the vault.
+- A note belongs to the one period recognition gives it, whether or not it exists yet (#91). With
+  Daily and Monthly both `YYYY-MM-DD` in one folder, October's note name `2026-10-01` is read as a
+  daily note. Backfill then plans no note for that month, and no row for a period left with none.
+- A folder that cannot be listed fails the whole backfill plan, because notes missing from the list
+  would be created again. Both refreshes only update notes, so they pass over that folder and
+  refresh the rest.
 - There is one series per period. Calendar Plus's second daily series is not carried over.
 - The first day of the week is a setting with the seven weekdays as choices, Monday by default.
   Week 1 of a year is the week containing 1 January. A weekly format that uses ISO week tokens
