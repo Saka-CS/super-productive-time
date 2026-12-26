@@ -1,16 +1,16 @@
 // Backfill: writing history into periodic notes behind a warning.
 //
 // Planning and execution are two operations: execution plans again, from the
-// newest hours and the notes as they are when the person confirms. Planning
-// is derived entirely from its operation's snapshot and settings. It counts what would happen to every period key that
-// has renderable activity and writes nothing. Execution saves the refreshed
+// newest hours and the notes as they are when the person confirms. A plan comes
+// entirely from its operation's snapshot and settings. It counts what would
+// happen to every period key that has renderable activity and writes nothing. Execution saves the refreshed
 // snapshot on desktop, then writes exactly the rows a person selected, never
 // rewriting a note that already has a complete hours block. A note backfill
 // creates holds only the hours block: no template is ever read or applied.
 
 import type moment from 'moment';
 import { PERIODS } from './settings.ts';
-import type { Period, PluginSettings } from './settings.ts';
+import type { Period } from './settings.ts';
 import * as periods from './periods.ts';
 import type { PeriodReason, UnrecognizedNote } from './periods.ts';
 import * as snapshotModule from './snapshot.ts';
@@ -260,6 +260,16 @@ function emptyPlan(): BackfillPlan {
   };
 }
 
+/** `plan` with its rows dropped, because it could not be completed. */
+function failedPlan(plan: BackfillPlan, error: unknown): BackfillPlan {
+  logFailure('preparing the backfill plan', error);
+  plan.rows = [];
+  plan.totals = emptyTotals();
+  plan.summary = selectionSummary(plan, defaultSelection(plan));
+  plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
+  return plan;
+}
+
 /**
  * Builds the plan from the operation's prepared snapshot: in memory only for the
  * plan the modal shows, persisted once for execution. Planning itself never
@@ -355,12 +365,7 @@ async function computePlan(
     plan.summary = selectionSummary(plan, defaultSelection(plan));
     return plan;
   } catch (error) {
-    logFailure('preparing the backfill plan', error);
-    plan.rows = [];
-    plan.totals = emptyTotals();
-    plan.summary = selectionSummary(plan, defaultSelection(plan));
-    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
-    return plan;
+    return failedPlan(plan, error);
   }
 }
 
@@ -375,7 +380,12 @@ async function computePlan(
  * advising a vault backup.
  */
 export async function planBackfill(env: EngineEnv): Promise<BackfillPlan> {
-  const operation = openOperation(env, 'build-in-memory');
+  let operation: Operation;
+  try {
+    operation = openOperation(env, 'build-in-memory');
+  } catch (error) {
+    return failedPlan(emptyPlan(), error);
+  }
   const prepared = await operation.snapshot();
   if (prepared.missing) {
     const plan = emptyPlan();

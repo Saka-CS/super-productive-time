@@ -10,6 +10,8 @@ import {
   recognitionText,
   noRenderableActivityText,
 } from './diagnosis.ts';
+import type { EngineEnv } from './env.ts';
+import { openOperation } from './operation.ts';
 import type { Operation } from './operation.ts';
 import { snapshotInfo, formatAge } from './snapshot.ts';
 import type { MissingSnapshotReason, SnapshotInfo } from './snapshot.ts';
@@ -113,6 +115,28 @@ function notFoundNotice(): string {
   return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
 }
 
+function failedOutcome(outcome: NoteOutcome, error: unknown): NoteOutcome {
+  logFailure('writing the hours block', error);
+  return {
+    ...outcome,
+    status: 'error',
+    reason: 'unexpected-error',
+    notice: `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`,
+  };
+}
+
+/** Creates or refreshes one note's hours block, as an operation of its own. */
+export async function decorateSingleNote(env: EngineEnv, path: string, action: NoteAction): Promise<NoteOutcome> {
+  let operation: Operation;
+  try {
+    operation = openOperation(env, 'build-and-save');
+  } catch (error) {
+    return failedOutcome(emptyOutcome(action), error);
+  }
+  return decorateNote(operation, path, action);
+}
+
+/** Creates or refreshes one note's hours block within `operation`, which may cover many notes. */
 export async function decorateNote(
   operation: Operation,
   path: string,
@@ -226,10 +250,6 @@ export async function decorateNote(
     outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (snapshot ${formatAge(ageMs)}).${skipped}`;
     return outcome;
   } catch (error) {
-    logFailure('writing the hours block', error);
-    outcome.status = 'error';
-    outcome.reason = 'unexpected-error';
-    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`;
-    return outcome;
+    return failedOutcome(outcome, error);
   }
 }

@@ -143,7 +143,7 @@ import * as discoverModule from './discover.ts';
 import type { BackupsStatus } from './discover.ts';
 import * as backfillModule from './backfill.ts';
 import type { BackfillPlan, BackfillResult } from './backfill.ts';
-import { decorateNote } from './decorate.ts';
+import { decorateSingleNote } from './decorate.ts';
 import type { NoteOutcome } from './decorate.ts';
 import * as refreshModule from './refresh.ts';
 import type { RefreshOutcome } from './refresh.ts';
@@ -183,12 +183,12 @@ export function createEngine(env: EngineEnv) {
       return snapshotModule.readSnapshot(env);
     },
 
-    async onNoteCreated(path: string): Promise<NoteOutcome> {
-      return decorateNote(openOperation(env, 'build-and-save'), path, 'create');
+    onNoteCreated(path: string): Promise<NoteOutcome> {
+      return decorateSingleNote(env, path, 'create');
     },
 
-    async refreshNote(path: string): Promise<NoteOutcome> {
-      return decorateNote(openOperation(env, 'build-and-save'), path, 'refresh');
+    refreshNote(path: string): Promise<NoteOutcome> {
+      return decorateSingleNote(env, path, 'refresh');
     },
 
     async refreshToday(): Promise<RefreshOutcome> {

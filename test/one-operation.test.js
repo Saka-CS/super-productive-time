@@ -148,3 +148,23 @@ test('creating a note that is not periodic reads no backup and writes no snapsho
   await engine.onNoteCreated(WEEK_51);
   assert.equal(snapshotWrites.length, 1);
 });
+
+test('an operation that cannot start still answers with a notice', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { engine, env, writes } = twoWeeks();
+  env.settings = () => {
+    throw new Error('boom');
+  };
+
+  for (const outcome of [await engine.refreshNote(WEEK_51), await engine.onNoteCreated(WEEK_51)]) {
+    assert.equal(outcome.status, 'error');
+    assert.equal(
+      outcome.notice,
+      'Super Productive Time: the hours block could not be written; nothing was changed. Try again.',
+    );
+  }
+  const plan = await engine.planBackfill();
+  assert.deepEqual(plan.rows, []);
+  assert.equal(plan.notice, 'Super Productive Time: the backfill plan could not be prepared. Try again.');
+  assert.deepEqual(writes, []);
+});

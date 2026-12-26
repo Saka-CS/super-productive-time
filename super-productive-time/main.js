@@ -2071,6 +2071,77 @@ async function write(vault, path, { insertion, existing, block }) {
   return latest === null ? { status: "not-found" } : result;
 }
 
+// src/calendar.ts
+var LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
+function hasLocale(moment2, name) {
+  return moment2().locale(name).locale() === name;
+}
+function baseLocaleOf(moment2, language) {
+  const normalized = String(language || "").toLowerCase().replace(/_/g, "-");
+  const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
+  const base = normalized.split("-")[0];
+  if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
+  return candidates.find((name) => name && hasLocale(moment2, name)) || "en";
+}
+function privateLocale(moment2, language, weekStart) {
+  const base = baseLocaleOf(moment2, language);
+  const name = `x-spt-${base}-${weekStart}`;
+  if (!moment2.locales().includes(name)) {
+    const shared = moment2.locale();
+    moment2.defineLocale(name, { parentLocale: base, week: { dow: weekStart, doy: 6 + weekStart } });
+    moment2.locale(shared);
+  }
+  return name;
+}
+function privateDates(env, weekStart) {
+  const lib = env.moment;
+  const language = typeof env.language === "function" ? env.language() : "en";
+  const locale = privateLocale(lib, language, weekStart);
+  const datesIn = (name) => (input, format, strict) => format === void 0 ? lib(input).locale(name) : lib(input, format, name, strict);
+  return { moment: datesIn(locale), englishMoment: datesIn("en") };
+}
+function readCalendarConfiguration(env, { periods, weekendDays, weekStart }) {
+  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
+}
+
+// src/operation.ts
+function copyOf(settings) {
+  const periods = {};
+  for (const period of PERIODS) {
+    const live = settings.periods[period];
+    periods[period] = { ...live, sections: { ...live.sections } };
+  }
+  return { ...settings, weekendDays: settings.weekendDays.slice(), periods };
+}
+function openOperation(env, mode) {
+  const settings = copyOf(env.settings());
+  const startedAt = env.now().clone();
+  const calendar = readCalendarConfiguration(env, settings);
+  const fixed = { ...env, settings: () => settings, now: () => startedAt.clone() };
+  let prepared = null;
+  const recognitions = /* @__PURE__ */ new Map();
+  const operation = {
+    vault: env.vault,
+    settings,
+    calendar,
+    now: calendar.moment(startedAt),
+    snapshot() {
+      prepared ??= mode === "read-file" ? loadSnapshot(fixed) : prepareSnapshot(fixed, { write: mode === "build-and-save" });
+      return prepared;
+    },
+    recognize(path) {
+      let recognition = recognitions.get(path);
+      if (!recognition) {
+        recognition = recognizeNote(calendar, path);
+        recognitions.set(path, recognition);
+      }
+      return recognition;
+    },
+    findNotes: (options) => findPeriodNotes(operation, options)
+  };
+  return operation;
+}
+
 // src/decorate.ts
 var NOTICE_PREFIX = "Super Productive Time: ";
 var SKIPPED_REGION_TEXT = {
@@ -2124,6 +2195,24 @@ function changedDuringWriteNotice(key) {
 }
 function notFoundNotice() {
   return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
+}
+function failedOutcome(outcome, error) {
+  logFailure("writing the hours block", error);
+  return {
+    ...outcome,
+    status: "error",
+    reason: "unexpected-error",
+    notice: `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`
+  };
+}
+async function decorateSingleNote(env, path, action2) {
+  let operation;
+  try {
+    operation = openOperation(env, "build-and-save");
+  } catch (error) {
+    return failedOutcome(emptyOutcome(action2), error);
+  }
+  return decorateNote(operation, path, action2);
 }
 async function decorateNote(operation, path, action2) {
   const outcome = emptyOutcome(action2);
@@ -2204,83 +2293,8 @@ async function decorateNote(operation, path, action2) {
     outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (snapshot ${formatAge(ageMs)}).${skipped}`;
     return outcome;
   } catch (error) {
-    logFailure("writing the hours block", error);
-    outcome.status = "error";
-    outcome.reason = "unexpected-error";
-    outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`;
-    return outcome;
+    return failedOutcome(outcome, error);
   }
-}
-
-// src/calendar.ts
-var LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
-function hasLocale(moment2, name) {
-  return moment2().locale(name).locale() === name;
-}
-function baseLocaleOf(moment2, language) {
-  const normalized = String(language || "").toLowerCase().replace(/_/g, "-");
-  const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
-  const base = normalized.split("-")[0];
-  if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
-  return candidates.find((name) => name && hasLocale(moment2, name)) || "en";
-}
-function privateLocale(moment2, language, weekStart) {
-  const base = baseLocaleOf(moment2, language);
-  const name = `x-spt-${base}-${weekStart}`;
-  if (!moment2.locales().includes(name)) {
-    const shared = moment2.locale();
-    moment2.defineLocale(name, { parentLocale: base, week: { dow: weekStart, doy: 6 + weekStart } });
-    moment2.locale(shared);
-  }
-  return name;
-}
-function privateDates(env, weekStart) {
-  const lib = env.moment;
-  const language = typeof env.language === "function" ? env.language() : "en";
-  const locale = privateLocale(lib, language, weekStart);
-  const datesIn = (name) => (input, format, strict) => format === void 0 ? lib(input).locale(name) : lib(input, format, name, strict);
-  return { moment: datesIn(locale), englishMoment: datesIn("en") };
-}
-function readCalendarConfiguration(env, { periods, weekendDays, weekStart }) {
-  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
-}
-
-// src/operation.ts
-function copyOf(settings) {
-  const periods = {};
-  for (const period of PERIODS) {
-    const live = settings.periods[period];
-    periods[period] = { ...live, sections: { ...live.sections } };
-  }
-  return { ...settings, weekendDays: settings.weekendDays.slice(), periods };
-}
-function openOperation(env, mode) {
-  const settings = copyOf(env.settings());
-  const startedAt = env.now().clone();
-  const calendar = readCalendarConfiguration(env, settings);
-  const fixed = { ...env, settings: () => settings, now: () => startedAt.clone() };
-  let prepared = null;
-  const recognitions = /* @__PURE__ */ new Map();
-  const operation = {
-    vault: env.vault,
-    settings,
-    calendar,
-    now: calendar.moment(startedAt),
-    snapshot() {
-      prepared ??= mode === "read-file" ? loadSnapshot(fixed) : prepareSnapshot(fixed, { write: mode === "build-and-save" });
-      return prepared;
-    },
-    recognize(path) {
-      let recognition = recognitions.get(path);
-      if (!recognition) {
-        recognition = recognizeNote(calendar, path);
-        recognitions.set(path, recognition);
-      }
-      return recognition;
-    },
-    findNotes: (options) => findPeriodNotes(operation, options)
-  };
-  return operation;
 }
 
 // src/backfill.ts
@@ -2388,6 +2402,14 @@ function emptyPlan() {
     warning: BACKFILL_WARNING
   };
 }
+function failedPlan(plan, error) {
+  logFailure("preparing the backfill plan", error);
+  plan.rows = [];
+  plan.totals = emptyTotals();
+  plan.summary = selectionSummary(plan, defaultSelection(plan));
+  plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
+  return plan;
+}
 async function computePlan(operation, prepared) {
   const plan = emptyPlan();
   try {
@@ -2455,16 +2477,16 @@ async function computePlan(operation, prepared) {
     plan.summary = selectionSummary(plan, defaultSelection(plan));
     return plan;
   } catch (error) {
-    logFailure("preparing the backfill plan", error);
-    plan.rows = [];
-    plan.totals = emptyTotals();
-    plan.summary = selectionSummary(plan, defaultSelection(plan));
-    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
-    return plan;
+    return failedPlan(plan, error);
   }
 }
 async function planBackfill(env) {
-  const operation = openOperation(env, "build-in-memory");
+  let operation;
+  try {
+    operation = openOperation(env, "build-in-memory");
+  } catch (error) {
+    return failedPlan(emptyPlan(), error);
+  }
   const prepared = await operation.snapshot();
   if (prepared.missing) {
     const plan = emptyPlan();
@@ -3300,11 +3322,11 @@ function createEngine(env) {
     readSnapshot() {
       return readSnapshot(env);
     },
-    async onNoteCreated(path) {
-      return decorateNote(openOperation(env, "build-and-save"), path, "create");
+    onNoteCreated(path) {
+      return decorateSingleNote(env, path, "create");
     },
-    async refreshNote(path) {
-      return decorateNote(openOperation(env, "build-and-save"), path, "refresh");
+    refreshNote(path) {
+      return decorateSingleNote(env, path, "refresh");
     },
     async refreshToday() {
       return refreshToday(openOperation(env, "build-and-save"));
