@@ -42,6 +42,24 @@ const CASES = [
       'desktop and wait for sync, then try again.',
   },
   {
+    name: 'a phone whose snapshot file cannot be opened',
+    options: { backups: null },
+    change: (env) => {
+      env.snapshotFile.read = denied;
+    },
+    reason: 'snapshot-unreadable',
+    text:
+      'the hours snapshot on this device could not be read; nothing was written. Rebuild it on ' +
+      'desktop and wait for sync, then try again.',
+  },
+  {
+    name: 'a desktop where the build fails unexpectedly',
+    // A hand-edited settings file can hold a backups folder that is not text.
+    options: { backups: {}, settings: { ...createDefaultSettings(), backupsDir: null } },
+    reason: 'snapshot-build-failed',
+    text: 'the hours snapshot could not be built; nothing was written. Try again.',
+  },
+  {
     name: 'a phone with a backups folder set',
     options: { backups: null, settings: { ...createDefaultSettings(), backupsDir: CUSTOM } },
     reason: 'no-snapshot',
@@ -97,7 +115,7 @@ const CASES = [
   },
 ];
 
-function envFor({ options, discovery }) {
+function envFor({ options, discovery, change }) {
   const created = createEnv({
     now: NOW,
     calendar: fivePeriodConfig(),
@@ -108,6 +126,7 @@ function envFor({ options, discovery }) {
     const profile = created.env.discovery();
     created.env.discovery = () => discovery(profile);
   }
+  if (change) change(created.env);
   return created;
 }
 

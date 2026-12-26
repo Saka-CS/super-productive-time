@@ -327,7 +327,7 @@ function existingSnapshot() {
 }
 
 test('discovery failures explain themselves in prose, never a raw reason code', async () => {
-  const noFilesystem = envWith(null, { backups: null, desktop: false });
+  const noFilesystem = envWith(null, { backups: null });
   const unavailable = await createEngine(noFilesystem.env).discoverBackups();
   assert.equal(unavailable.reason, 'no-filesystem');
   assert.equal(unavailable.reasonText, 'filesystem access is unavailable on this device');

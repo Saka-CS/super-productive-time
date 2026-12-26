@@ -119,25 +119,33 @@ const BACKUP_REASON_FALLBACKS: Record<string, string> = {
   'no-readable-backup': 'no readable Super Productivity backup was found',
 };
 
+/** Why the snapshot could not be built, shared by the load-time and note Notices. */
+const BUILD_FAILURE_CAUSES = {
+  'backups-unreadable': 'the backups directory could not be read',
+  'no-readable-backup': 'no readable Super Productivity backup was found',
+  'snapshot-write-failed': 'the hours snapshot could not be written',
+  'discovery-failed': 'backup detection could not run',
+};
+
 /**
  * Load-time snapshot rebuild failures a person can act on. "No backups" is a
  * normal state and is deliberately absent, so it stays quiet on every start.
  */
 const SNAPSHOT_BUILD_FAILURES: Record<string, CauseWithHint> = {
   'backups-unreadable': {
-    cause: 'the backups directory could not be read',
+    cause: BUILD_FAILURE_CAUSES['backups-unreadable'],
     hint: CHOOSE_BACKUP_FOLDER,
   },
   'no-readable-backup': {
-    cause: 'no readable Super Productivity backup was found',
+    cause: BUILD_FAILURE_CAUSES['no-readable-backup'],
     hint: CHOOSE_BACKUP_FOLDER,
   },
   'snapshot-write-failed': {
-    cause: 'the hours snapshot could not be written',
+    cause: BUILD_FAILURE_CAUSES['snapshot-write-failed'],
     hint: 'Check that the plugin folder is writable, then refresh a periodic note.',
   },
   'discovery-failed': {
-    cause: 'backup detection could not run',
+    cause: BUILD_FAILURE_CAUSES['discovery-failed'],
     hint: 'Enter your backup folder in Super Productive Time settings, then refresh a periodic note.',
   },
 };
@@ -365,19 +373,19 @@ const MISSING_SNAPSHOT: Record<string, CauseWithHint> = {
   'no-candidates': NO_BACKUPS_FOUND,
   'no-backups-found': NO_BACKUPS_FOUND,
   'no-readable-backup': {
-    cause: 'no readable Super Productivity backup was found; nothing was written',
+    cause: `${BUILD_FAILURE_CAUSES['no-readable-backup']}; nothing was written`,
     hint: CHOOSE_BACKUP_FOLDER_AND_RETRY,
   },
   'backups-unreadable': {
-    cause: 'the backups directory could not be read; nothing was written',
+    cause: `${BUILD_FAILURE_CAUSES['backups-unreadable']}; nothing was written`,
     hint: CHOOSE_BACKUP_FOLDER_AND_RETRY,
   },
   'discovery-failed': {
-    cause: 'backup detection could not run; nothing was written',
+    cause: `${BUILD_FAILURE_CAUSES['discovery-failed']}; nothing was written`,
     hint: 'Enter your backup folder in Super Productive Time settings, then try again.',
   },
   'snapshot-write-failed': {
-    cause: 'the hours snapshot could not be written; nothing was written to your notes',
+    cause: `${BUILD_FAILURE_CAUSES['snapshot-write-failed']}; nothing was written to your notes`,
     hint: 'Check that the plugin folder is writable, then try again.',
   },
 };

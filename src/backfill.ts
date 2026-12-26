@@ -2,8 +2,8 @@
 //
 // Planning is derived entirely from the live snapshot and the operation's
 // calendar configuration. It counts what would happen to every period key that
-// has renderable activity and writes nothing but the refreshed derived snapshot
-// on desktop. Execution writes exactly the rows a person selected, never
+// has renderable activity and writes nothing. Execution saves the refreshed
+// snapshot on desktop, then writes exactly the rows a person selected, never
 // rewriting a note that already has a complete hours block. A note backfill
 // creates holds only the hours block: no template is ever read or applied.
 
@@ -14,7 +14,7 @@ import type { PeriodReason, UnrecognizedNote } from './periods.ts';
 import { readCalendarConfiguration } from './calendar.ts';
 import type { CalendarConfiguration } from './calendar.ts';
 import * as snapshotModule from './snapshot.ts';
-import type { PreparedSnapshot, SnapshotInfo, StoredSnapshot } from './snapshot.ts';
+import type { AvailableSnapshot, SnapshotInfo, StoredSnapshot } from './snapshot.ts';
 import { DAY_KEY, formatDayKey, isPlainObject } from './backups.ts';
 import { renderBlock, hasRenderableActivity } from './render.ts';
 import type { RenderContext, RenderedPeriod } from './render.ts';
@@ -253,17 +253,8 @@ async function planNote(
   return { name, path: target, state: 'modify', reason: null };
 }
 
-/**
- * Builds the plan from the operation's prepared snapshot: in memory only for the
- * plan the modal shows, persisted once for execution. Planning itself never
- * writes, so cancelling leaves the vault byte-identical.
- */
-async function computePlan(
-  env: EngineEnv,
-  prepared: PreparedSnapshot,
-  calendar: CalendarConfiguration | null = null,
-): Promise<BackfillPlan> {
-  const plan: BackfillPlan = {
+function emptyPlan(): BackfillPlan {
+  return {
     rows: [],
     totals: emptyTotals(),
     summary: '',
@@ -272,14 +263,21 @@ async function computePlan(
     notice: null,
     warning: BACKFILL_WARNING,
   };
+}
+
+/**
+ * Builds the plan from the operation's prepared snapshot: in memory only for the
+ * plan the modal shows, persisted once for execution. Planning itself never
+ * writes, so cancelling leaves the vault byte-identical.
+ */
+async function computePlan(
+  env: EngineEnv,
+  prepared: AvailableSnapshot,
+  calendar: CalendarConfiguration | null = null,
+): Promise<BackfillPlan> {
+  const plan = emptyPlan();
 
   try {
-    if (prepared.missing) {
-      plan.summary = selectionSummary(plan, defaultSelection(plan));
-      plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
-      return plan;
-    }
-
     const { snapshot } = prepared;
     plan.snapshot = snapshotModule.snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
@@ -384,7 +382,14 @@ async function computePlan(
  * advising a vault backup.
  */
 export async function planBackfill(env: EngineEnv): Promise<BackfillPlan> {
-  return computePlan(env, await snapshotModule.prepareSnapshot(env, { write: false }));
+  const prepared = await snapshotModule.prepareSnapshot(env, { write: false });
+  if (prepared.missing) {
+    const plan = emptyPlan();
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
+    plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
+    return plan;
+  }
+  return computePlan(env, prepared);
 }
 
 /** Creates every missing ancestor folder, root first. Idempotent. */

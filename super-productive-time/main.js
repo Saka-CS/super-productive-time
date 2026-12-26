@@ -290,21 +290,27 @@ var BACKUP_REASON_FALLBACKS = {
   "backups-unreadable": "the backups directory could not be read",
   "no-readable-backup": "no readable Super Productivity backup was found"
 };
+var BUILD_FAILURE_CAUSES = {
+  "backups-unreadable": "the backups directory could not be read",
+  "no-readable-backup": "no readable Super Productivity backup was found",
+  "snapshot-write-failed": "the hours snapshot could not be written",
+  "discovery-failed": "backup detection could not run"
+};
 var SNAPSHOT_BUILD_FAILURES = {
   "backups-unreadable": {
-    cause: "the backups directory could not be read",
+    cause: BUILD_FAILURE_CAUSES["backups-unreadable"],
     hint: CHOOSE_BACKUP_FOLDER
   },
   "no-readable-backup": {
-    cause: "no readable Super Productivity backup was found",
+    cause: BUILD_FAILURE_CAUSES["no-readable-backup"],
     hint: CHOOSE_BACKUP_FOLDER
   },
   "snapshot-write-failed": {
-    cause: "the hours snapshot could not be written",
+    cause: BUILD_FAILURE_CAUSES["snapshot-write-failed"],
     hint: "Check that the plugin folder is writable, then refresh a periodic note."
   },
   "discovery-failed": {
-    cause: "backup detection could not run",
+    cause: BUILD_FAILURE_CAUSES["discovery-failed"],
     hint: "Enter your backup folder in Super Productive Time settings, then refresh a periodic note."
   }
 };
@@ -422,19 +428,19 @@ var MISSING_SNAPSHOT = {
   "no-candidates": NO_BACKUPS_FOUND,
   "no-backups-found": NO_BACKUPS_FOUND,
   "no-readable-backup": {
-    cause: "no readable Super Productivity backup was found; nothing was written",
+    cause: `${BUILD_FAILURE_CAUSES["no-readable-backup"]}; nothing was written`,
     hint: CHOOSE_BACKUP_FOLDER_AND_RETRY
   },
   "backups-unreadable": {
-    cause: "the backups directory could not be read; nothing was written",
+    cause: `${BUILD_FAILURE_CAUSES["backups-unreadable"]}; nothing was written`,
     hint: CHOOSE_BACKUP_FOLDER_AND_RETRY
   },
   "discovery-failed": {
-    cause: "backup detection could not run; nothing was written",
+    cause: `${BUILD_FAILURE_CAUSES["discovery-failed"]}; nothing was written`,
     hint: "Enter your backup folder in Super Productive Time settings, then try again."
   },
   "snapshot-write-failed": {
-    cause: "the hours snapshot could not be written; nothing was written to your notes",
+    cause: `${BUILD_FAILURE_CAUSES["snapshot-write-failed"]}; nothing was written to your notes`,
     hint: "Check that the plugin folder is writable, then try again."
   }
 };
@@ -1345,12 +1351,12 @@ function dayTotalMs(projects) {
   }
   return total;
 }
-function snapshotInfo(read) {
-  if (!read.snapshot) return null;
+function snapshotInfo(prepared) {
+  if (!prepared.snapshot) return null;
   return {
-    generatedAt: read.snapshot.generatedAt,
-    sourceBackup: read.snapshot.sourceBackup,
-    ageMs: read.ageMs
+    generatedAt: prepared.snapshot.generatedAt,
+    sourceBackup: prepared.snapshot.sourceBackup,
+    ageMs: prepared.ageMs
   };
 }
 function trackedDayCount(snapshot) {
@@ -2350,8 +2356,8 @@ async function planNote(env, { name, path, existing }, insertion) {
   if (chosen?.refused) return skip(target, chosen.reason);
   return { name, path: target, state: "modify", reason: null };
 }
-async function computePlan(env, prepared, calendar = null) {
-  const plan = {
+function emptyPlan() {
+  return {
     rows: [],
     totals: emptyTotals(),
     summary: "",
@@ -2360,12 +2366,10 @@ async function computePlan(env, prepared, calendar = null) {
     notice: null,
     warning: BACKFILL_WARNING
   };
+}
+async function computePlan(env, prepared, calendar = null) {
+  const plan = emptyPlan();
   try {
-    if (prepared.missing) {
-      plan.summary = selectionSummary(plan, defaultSelection(plan));
-      plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
-      return plan;
-    }
     const { snapshot } = prepared;
     plan.snapshot = snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
@@ -2439,7 +2443,14 @@ async function computePlan(env, prepared, calendar = null) {
   }
 }
 async function planBackfill(env) {
-  return computePlan(env, await prepareSnapshot(env, { write: false }));
+  const prepared = await prepareSnapshot(env, { write: false });
+  if (prepared.missing) {
+    const plan = emptyPlan();
+    plan.summary = selectionSummary(plan, defaultSelection(plan));
+    plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
+    return plan;
+  }
+  return computePlan(env, prepared);
 }
 async function ensureParentFolders(env, path) {
   const segments = normalizePath(path).split("/");

@@ -93,15 +93,16 @@
  *                   recognition are left byte for byte alone.
  *
  * Both rebuild the snapshot once on desktop before rendering, never throw, and
- * explain a period that is not set up without writing anything.
+ * explain a period that is not set up without writing anything. With no
+ * snapshot they touch no note and give the cause once (`status: 'no-data'`).
  *
  * ---------------------------------------------------------------------------
  * Backfill operations
  * ---------------------------------------------------------------------------
  *
  * `planBackfill()`       read-only plan for the backfill command. On desktop it
- *                        refreshes the snapshot first, like a render; it never
- *                        writes a periodic note or creates a folder. A row is
+ *                        counts from a snapshot built in memory; it never
+ *                        writes the snapshot or a note, or creates a folder. A row is
  *                        present only when that period has an eligible day:
  *                        tracked hours, or a positive focus or tasks-done
  *                        count whose section is enabled for that period. Notes

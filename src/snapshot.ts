@@ -77,9 +77,16 @@ export type SnapshotBuild =
 /** Why an operation has no snapshot to render from. */
 export type MissingSnapshotReason = BuildFailureReason | NonNullable<SnapshotRead['reason']>;
 
+/** A snapshot an operation can render from. */
+export interface AvailableSnapshot {
+  snapshot: StoredSnapshot;
+  ageMs: number | null;
+  missing: null;
+}
+
 /** One operation's snapshot, or the one explained reason there is none. */
 export type PreparedSnapshot =
-  | { snapshot: StoredSnapshot; ageMs: number | null; missing: null }
+  | AvailableSnapshot
   | {
       snapshot: null;
       ageMs: null;
@@ -237,12 +244,12 @@ export function dayTotalMs(projects: unknown): number {
 }
 
 /** The compact snapshot facts every outcome and Notice carries. */
-export function snapshotInfo(read: PreparedSnapshot): SnapshotInfo | null {
-  if (!read.snapshot) return null;
+export function snapshotInfo(prepared: PreparedSnapshot): SnapshotInfo | null {
+  if (!prepared.snapshot) return null;
   return {
-    generatedAt: read.snapshot.generatedAt,
-    sourceBackup: read.snapshot.sourceBackup,
-    ageMs: read.ageMs,
+    generatedAt: prepared.snapshot.generatedAt,
+    sourceBackup: prepared.snapshot.sourceBackup,
+    ageMs: prepared.ageMs,
   };
 }
 

@@ -468,7 +468,7 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 11. On a phone (or with the vault synced to one), create a periodic note and confirm the block appears
     with synced numbers, that a note with nothing to show is left unchanged with the "nothing was
     added" warning, and that refreshing an existing block with no snapshot leaves it byte for byte
-    with the "left the note unchanged" warning. — *automated against the platform flag;
+    and says no hours snapshot has reached this device. — *automated against the platform flag;
     real-hardware sync is manual.*
 12. On the **Notes** page, confirm Daily offers only Total, Focus, Tasks done, Tasks created and Project table,
     Yearly has no Compared with last period, Tasks done and Tasks created start on, and Average,
