@@ -104,16 +104,6 @@ function periodAction(id: 'set-folder' | 'set-format', period: Period): HealthAc
   return { id, label: ACTION_LABELS[id], period };
 }
 
-/** Whether this device can reach the filesystem: rebuild and detect need it. */
-function hasFilesystem(env: EngineEnv): boolean {
-  try {
-    if (typeof env.isDesktop === 'function') return env.isDesktop() === true;
-    return typeof env.backups === 'function' && env.backups() !== null;
-  } catch {
-    return false;
-  }
-}
-
 /** "Snapshot built 12 minutes ago", from the shared age wording. */
 function builtText(ageMs: number | null): string {
   const age = snapshotModule.formatAge(ageMs);
@@ -239,7 +229,7 @@ async function readBackups(env: EngineEnv): Promise<BackupsStatus | null> {
 }
 
 export async function setupHealth(env: EngineEnv): Promise<SetupHealth> {
-  const filesystem = hasFilesystem(env);
+  const filesystem = discoverModule.hasFilesystem(env);
   const [read, backups] = await Promise.all([
     snapshotModule.readSnapshot(env),
     filesystem ? readBackups(env) : Promise.resolve(null),

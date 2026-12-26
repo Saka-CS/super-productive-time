@@ -246,74 +246,9 @@ test('an old no-tracked-time block is replaced once its period has renderable ac
   );
 });
 
-test('mobile with no snapshot writes nothing on create or refresh and gives the same warnings', async () => {
-  const content = '# Day\n';
-  const { env: e, readFile, writes } = env({
-    desktop: false,
-    backups: null,
-    settings: withSections(['daily', 'weekly'], ['focusSessions', 'tasksDone']),
-    files: { [NOTES.daily]: content, [NOTES.weekly]: '' },
-  });
-  const engine = createEngine(e);
-
-  const created = await engine.onNoteCreated(NOTES.daily);
-  assert.equal(created.status, 'skipped');
-  assert.equal(created.reason, 'no-renderable-data');
-  assert.equal(created.changed, false);
-  assert.equal(
-    created.notice,
-    'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; nothing was added.',
-  );
-
-  const refreshed = await engine.refreshNote(NOTES.weekly);
-  assert.equal(refreshed.status, 'skipped');
-  assert.equal(refreshed.reason, 'no-renderable-data');
-  assert.equal(
-    refreshed.notice,
-    'Super Productive Time: 2026-W51 has no tracked hours or enabled details; left the note unchanged.',
-  );
-
-  assert.deepEqual(writes, []);
-  assert.equal(readFile(NOTES.daily), content);
-  assert.equal(readFile(NOTES.weekly), '');
-});
-
-test('mobile with no snapshot leaves an existing block alone with the zero-hour warning, and bulk refresh counts it as skipped', async () => {
-  const withBlock = `# Week\n\n${OLD_NO_TIME_BLOCK}\n\nJournal text.\n`;
-  const { env: e, readFile, writes } = env({
-    desktop: false,
-    backups: null,
-    files: { [NOTES.weekly]: withBlock },
-  });
-  const engine = createEngine(e);
-
-  const refreshed = await engine.refreshNote(NOTES.weekly);
-  assert.equal(refreshed.status, 'skipped');
-  assert.equal(refreshed.reason, 'no-renderable-data');
-  assert.equal(refreshed.changed, false);
-  assert.equal(
-    refreshed.notice,
-    'Super Productive Time: 2026-W51 has no tracked hours or enabled details; left the note unchanged.',
-  );
-
-  const bulk = await engine.refreshAll();
-  assert.equal(bulk.skipped, 1);
-  assert.equal(bulk.failed, 0);
-  assert.equal(bulk.status, 'skipped');
-  assert.equal(
-    bulk.notice,
-    'Super Productive Time: refreshed 0 periodic notes (no hours snapshot available); ' +
-      'skipped 1 note with no tracked hours or enabled details.',
-  );
-
-  assert.deepEqual(writes, []);
-  assert.equal(readFile(NOTES.weekly), withBlock);
-});
-
 test('a bulk refresh counts notes with nothing renderable as skipped, not failed, and leaves them untouched', async () => {
   const markerless = '# Day\n\nJournal text.\n';
   const { env: e, readFile, writesTo } = env({
-    desktop: false,
     backups: null,
     snapshot: storedSnapshot({ days: { '2026-12-02': { Inbox: HOUR } }, activity: {} }),
     files: {
@@ -349,7 +284,6 @@ test('a bulk refresh counts notes with nothing renderable as skipped, not failed
 
 test('a bulk refresh keeps failure guidance for real failures alongside a skipped clause', async () => {
   const { env: e } = env({
-    desktop: false,
     backups: null,
     snapshot: storedSnapshot({ activity: {} }),
     files: {

@@ -14,7 +14,7 @@ import type { PeriodReason, UnrecognizedNote } from './periods.ts';
 import { readCalendarConfiguration } from './calendar.ts';
 import type { CalendarConfiguration } from './calendar.ts';
 import * as snapshotModule from './snapshot.ts';
-import type { SnapshotInfo, StoredSnapshot } from './snapshot.ts';
+import type { PreparedSnapshot, SnapshotInfo, StoredSnapshot } from './snapshot.ts';
 import { DAY_KEY, formatDayKey, isPlainObject } from './backups.ts';
 import { renderBlock, hasRenderableActivity } from './render.ts';
 import type { RenderContext, RenderedPeriod } from './render.ts';
@@ -29,7 +29,6 @@ import {
   logFailure,
   noRenderableActivityToBackfillText,
   nothingSelectedText,
-  noBackfillSnapshotText,
   BACKFILL_FAILED_RETRY,
   BACKFILL_WARNING,
 } from './diagnosis.ts';
@@ -255,14 +254,14 @@ async function planNote(
 }
 
 /**
- * Builds the plan. `write` is false for the read-only plan the modal shows and
- * true for execution, which persists the snapshot once before writing notes.
- * Planning never writes a periodic note, creates a folder or touches the
- * snapshot: cancelling leaves the vault byte-identical.
+ * Builds the plan from the operation's prepared snapshot: in memory only for the
+ * plan the modal shows, persisted once for execution. Planning itself never
+ * writes, so cancelling leaves the vault byte-identical.
  */
 async function computePlan(
   env: EngineEnv,
-  { write, calendar = null }: { write: boolean; calendar?: CalendarConfiguration | null },
+  prepared: PreparedSnapshot,
+  calendar: CalendarConfiguration | null = null,
 ): Promise<BackfillPlan> {
   const plan: BackfillPlan = {
     rows: [],
@@ -275,11 +274,14 @@ async function computePlan(
   };
 
   try {
-    const prepared = await snapshotModule.prepareSnapshot(env, { write });
-    const read = prepared.read;
-    plan.snapshot = snapshotModule.snapshotInfo(read);
+    if (prepared.missing) {
+      plan.summary = selectionSummary(plan, defaultSelection(plan));
+      plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
+      return plan;
+    }
 
-    const snapshot = read.snapshot;
+    const { snapshot } = prepared;
+    plan.snapshot = snapshotModule.snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
 
     // Section switches are per period, so eligibility is too. A period with
@@ -381,8 +383,8 @@ async function computePlan(
  * `warning` is the sentence the modal shows before anything is written,
  * advising a vault backup.
  */
-export function planBackfill(env: EngineEnv): Promise<BackfillPlan> {
-  return computePlan(env, { write: false });
+export async function planBackfill(env: EngineEnv): Promise<BackfillPlan> {
+  return computePlan(env, await snapshotModule.prepareSnapshot(env, { write: false }));
 }
 
 /** Creates every missing ancestor folder, root first. Idempotent. */
@@ -440,15 +442,15 @@ export async function executeBackfill(
     // One calendar configuration for the whole backfill: plan, recognition
     // and every render share it.
     const calendar = readCalendarConfiguration(env);
-    const plan = await computePlan(env, { write: true, calendar });
-    result.snapshot = plan.snapshot;
-    const read = await snapshotModule.readSnapshot(env);
-    if (!read.snapshot) {
-      result.notice = `${NOTICE_PREFIX}${noBackfillSnapshotText()}`;
+    const prepared = await snapshotModule.prepareSnapshot(env);
+    if (prepared.missing) {
+      result.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
       return result;
     }
 
-    const snapshot = read.snapshot;
+    const plan = await computePlan(env, prepared, calendar);
+    result.snapshot = snapshotModule.snapshotInfo(prepared);
+    const { snapshot } = prepared;
     const settings = env.settings();
     const insertion = settings.insertion;
     const now = calendar.now();
@@ -542,9 +544,7 @@ export async function executeBackfill(
     result.modified,
   )}, skipped ${noteCount(result.skipped)}`;
   const failedClause = result.failed > 0 ? `; ${noteCount(result.failed)} could not be written` : '';
-  const age = result.snapshot
-    ? `snapshot ${snapshotModule.formatAge(result.snapshot.ageMs)}`
-    : 'no hours snapshot available';
+  const age = `snapshot ${snapshotModule.formatAge(result.snapshot?.ageMs)}`;
   const retry = result.failed > 0 ? BACKFILL_FAILED_RETRY : '';
   result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
   return result;

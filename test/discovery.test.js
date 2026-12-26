@@ -275,7 +275,7 @@ test('with no readable backup and no snapshot, a note says so instead of claimin
 
     assert.equal(outcome.status, 'no-data');
     assert.equal(outcome.reason, 'no-readable-backup');
-    assert.match(outcome.notice, /no hours snapshot is available; the note was left unchanged/);
+    assert.match(outcome.notice, /no readable Super Productivity backup was found; nothing was written/);
     assert.equal(readFile(WEEKLY_NOTE), '');
   }
 });

@@ -18,6 +18,7 @@ import {
   discoveryReasonText,
   candidateReasonText,
   backupsStatusReasonText,
+  logFailure,
 } from './diagnosis.ts';
 import type { BackupsCapability, DiscoveryCapability, EngineEnv } from './env.ts';
 
@@ -271,14 +272,24 @@ function newer(a: ReadableCandidate, b: ReadableCandidate): number {
   return (b.mtimeMs || 0) - (a.mtimeMs || 0);
 }
 
-export function discoveryOf(env: EngineEnv): DiscoveryCapability | null {
+/** The local profile, or why it cannot be looked through. */
+type LocalProfile =
+  | { profile: DiscoveryCapability; reason: null }
+  | { profile: null; reason: 'no-filesystem' | 'discovery-failed' };
+
+function localProfile(env: EngineEnv): LocalProfile {
   try {
-    const discovery = typeof env.discovery === 'function' ? env.discovery() : null;
-    if (!discovery || typeof discovery.listDir !== 'function') return null;
-    return discovery;
-  } catch {
-    return null;
+    const profile = env.discovery();
+    return profile ? { profile, reason: null } : { profile: null, reason: 'no-filesystem' };
+  } catch (error) {
+    logFailure('opening the filesystem', error);
+    return { profile: null, reason: 'discovery-failed' };
   }
+}
+
+/** Whether this device has a filesystem to find backups on; a phone has none. */
+export function hasFilesystem(env: EngineEnv): boolean {
+  return localProfile(env).reason !== 'no-filesystem';
 }
 
 function failure(
@@ -300,8 +311,8 @@ function failure(
  * backup is newest, by file time where the platform reports it.
  */
 export async function discoverBackups(env: EngineEnv): Promise<BackupsStatus> {
-  const profile = discoveryOf(env);
-  if (!profile) return failure('no-filesystem');
+  const { profile, reason } = localProfile(env);
+  if (!profile) return failure(reason);
 
   let candidates: CandidateDirectory[];
   try {
@@ -359,7 +370,10 @@ export async function backupsStatus(env: EngineEnv): Promise<BackupsStatus> {
   const manual = manualBackupsDir(env);
   if (!manual) return discoverBackups(env);
 
-  const profile = discoveryOf(env);
+  const { profile, reason: profileReason } = localProfile(env);
+  if (profileReason === 'discovery-failed') {
+    return { ...failure(profileReason), directory: manual, source: 'setting' };
+  }
   if (!profile) {
     // Without filesystem access the choice is reported but cannot be checked.
     return {
@@ -401,4 +415,22 @@ export async function backupsStatus(env: EngineEnv): Promise<BackupsStatus> {
     reason,
     reasonText,
   };
+}
+
+/** The backups to build from, or why there are none. */
+type FoundBackups =
+  | { capability: BackupsCapability; reason: null }
+  | { capability: null; reason: BackupsReason };
+
+/**
+ * The backups a build reads, from the same directory `backupsStatus` reports,
+ * so settings, setup health, planning and rendering share one rule.
+ */
+export async function findBackups(env: EngineEnv): Promise<FoundBackups> {
+  const { profile, reason } = localProfile(env);
+  if (!profile) return { capability: null, reason };
+
+  const status = await backupsStatus(env);
+  if (!status.ok) return { capability: null, reason: status.reason };
+  return { capability: directoryCapability(profile, status.directory), reason: null };
 }

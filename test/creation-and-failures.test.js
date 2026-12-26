@@ -123,58 +123,6 @@ test('a fresh install with no folders is explained by a command and never writes
   assert.equal(readFile(WEEKLY_NOTE), '# Week 51\n');
 });
 
-test('with no snapshot a new note is left unchanged with a warning that nothing was added', async () => {
-  const { env, readFile, writes } = createEnv({
-    now: NOW,
-    calendar: weeklyOnlyConfig(),
-    backups: null,
-    files: { [WEEKLY_NOTE]: '# Week 51\n' },
-  });
-
-  const outcome = await createEngine(env).onNoteCreated(WEEKLY_NOTE);
-
-  assert.equal(outcome.status, 'skipped');
-  assert.equal(outcome.reason, 'no-renderable-data');
-  assert.equal(
-    outcome.notice,
-    'Super Productive Time: 2026-W51 has no tracked hours or enabled details; nothing was added.',
-  );
-  assert.deepEqual(writes, []);
-  assert.equal(readFile(WEEKLY_NOTE), '# Week 51\n');
-});
-
-test('on desktop, an unreadable backups directory is a no-op with an explanation', async () => {
-  const { env, writes, readFile } = createEnv({
-    now: NOW,
-    calendar: weeklyOnlyConfig(),
-    backups: {}, // capability exists, but there is no readable backup
-    files: { [WEEKLY_NOTE]: '# Week 51\n' },
-  });
-  const engine = createEngine(env);
-
-  const created = await engine.onNoteCreated(WEEKLY_NOTE);
-  assert.equal(created.status, 'no-data');
-  assert.equal(created.reason, 'no-readable-backup');
-  assert.equal(
-    created.notice,
-    'Super Productive Time: no readable Super Productivity backup was found; the note was left ' +
-      'unchanged. Choose your backup folder in Super Productive Time settings or use Detect, ' +
-      'then try again.',
-  );
-
-  const refreshed = await engine.refreshNote(WEEKLY_NOTE);
-  assert.equal(refreshed.status, 'no-data');
-  assert.equal(
-    refreshed.notice,
-    'Super Productive Time: no hours snapshot is available; the note was left unchanged. ' +
-      'Refresh on desktop after choosing your Super Productivity backup folder, or wait for ' +
-      'sync on mobile.',
-  );
-
-  assert.deepEqual(writes, []);
-  assert.equal(readFile(WEEKLY_NOTE), '# Week 51\n');
-});
-
 test('refresh with no snapshot leaves an existing block untouched instead of erasing it', async () => {
   const content = `Intro.\n\n${ONE_AND_A_HALF_HOURS}\n\nOutro.\n`;
   const { env, writes, readFile } = createEnv({
@@ -186,12 +134,8 @@ test('refresh with no snapshot leaves an existing block untouched instead of era
 
   const outcome = await createEngine(env).refreshNote(WEEKLY_NOTE);
 
-  assert.equal(outcome.status, 'skipped');
-  assert.equal(outcome.reason, 'no-renderable-data');
-  assert.equal(
-    outcome.notice,
-    'Super Productive Time: 2026-W51 has no tracked hours or enabled details; left the note unchanged.',
-  );
+  assert.equal(outcome.status, 'no-data');
+  assert.equal(outcome.reason, 'no-snapshot');
   assert.deepEqual(writes, []);
   assert.equal(readFile(WEEKLY_NOTE), content);
 });

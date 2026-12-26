@@ -15,10 +15,10 @@ import {
   readNewestReadable,
 } from './backups.ts';
 import type { ActivityByDay, HoursByDay, ReadableBackup } from './backups.ts';
-import { discoveryOf, directoryCapability, backupsStatus } from './discover.ts';
-import type { BackupsReason, BackupsStatus } from './discover.ts';
-import { logFailure } from './diagnosis.ts';
-import type { BackupsCapability, EngineEnv } from './env.ts';
+import { findBackups } from './discover.ts';
+import type { BackupsReason } from './discover.ts';
+import { logFailure, missingSnapshotText } from './diagnosis.ts';
+import type { EngineEnv } from './env.ts';
 
 /** The hours snapshot, as a build writes it. */
 export interface HoursSnapshot {
@@ -58,7 +58,7 @@ export type SnapshotRead =
     };
 
 /** Why a build produced no snapshot. */
-export type BuildFailureReason = BackupsReason | 'snapshot-write-failed' | 'snapshot-build-failed';
+type BuildFailureReason = BackupsReason | 'snapshot-write-failed' | 'snapshot-build-failed';
 
 /** A build that produced no snapshot. */
 interface FailedBuild {
@@ -74,12 +74,21 @@ export type SnapshotBuild =
   | { ok: true; reason: null; snapshot: HoursSnapshot; path: string; ageMs: number }
   | FailedBuild;
 
-/** One operation's snapshot: the build it tried and what it then reads. */
-export interface PreparedSnapshot {
-  capability: BackupsCapability | null;
-  build: SnapshotBuild;
-  read: SnapshotRead;
-}
+/** Why an operation has no snapshot to render from. */
+export type MissingSnapshotReason = BuildFailureReason | NonNullable<SnapshotRead['reason']>;
+
+/** One operation's snapshot, or the one explained reason there is none. */
+export type PreparedSnapshot =
+  | { snapshot: StoredSnapshot; ageMs: number | null; missing: null }
+  | {
+      snapshot: null;
+      ageMs: null;
+      missing: {
+        reason: MissingSnapshotReason;
+        /** the cause, that nothing was written, and the fix */
+        text: string;
+      };
+    };
 
 /** How a build runs. */
 interface BuildOptions {
@@ -95,11 +104,6 @@ export interface SnapshotInfo {
   ageMs: number | null;
 }
 
-/** The backups capability, or why there is none. */
-type ResolvedCapability =
-  | { capability: BackupsCapability; reason: null }
-  | { capability: null; reason: BackupsReason };
-
 export function serialize(snapshot: HoursSnapshot): string {
   return `${JSON.stringify(snapshot, null, 2)}\n`;
 }
@@ -112,59 +116,33 @@ function validSnapshot(value: unknown): value is StoredSnapshot {
   );
 }
 
-/**
- * The backups capability for the effective backups directory. This is the one
- * place that resolves manual setting versus detection, so settings, the status
- * panel, planning, execution and rendering all share a single rule.
- *
- * Mobile has no desktop filesystem, so the shared rendering path must not even
- * ask for the capability there. Older environments (and unit tests) that only
- * provide `env.backups()` keep working through the fallback below; the adapter
- * supplies `isDesktop` and `discovery` only.
- */
-export async function resolveCapability(env: EngineEnv): Promise<ResolvedCapability> {
-  if (typeof env.isDesktop === 'function' && !env.isDesktop()) {
-    return { capability: null, reason: 'no-filesystem' };
-  }
-
-  const discovery = discoveryOf(env);
-  if (discovery) {
-    let source: BackupsStatus;
-    try {
-      source = await backupsStatus(env);
-    } catch {
-      return { capability: null, reason: 'discovery-failed' };
-    }
-    if (!source.ok) {
-      return { capability: null, reason: source.reason || 'no-backups-found' };
-    }
-    return { capability: directoryCapability(discovery, source.directory), reason: null };
-  }
-
-  const legacy = typeof env.backups === 'function' ? env.backups() : null;
-  if (!legacy) return { capability: null, reason: 'no-filesystem' };
-  return { capability: legacy, reason: null };
-}
-
 /** A build result that produced no snapshot. */
 function failedBuild(reason: BuildFailureReason, path: string): FailedBuild {
   return { ok: false, reason, snapshot: null, path, ageMs: null };
 }
 
 /**
- * Builds the snapshot from the newest readable backup. With `write:false` the
- * snapshot is built in memory only, so a plan can count accurately without
- * writing the snapshot file. Never throws.
+ * Builds the snapshot from the newest readable backup, persisting it unless
+ * `write:false`, which builds in memory only so a plan can count accurately
+ * without writing the snapshot file. Never throws.
  */
-async function buildWith(
-  env: EngineEnv,
-  capability: BackupsCapability,
-  { write }: BuildOptions,
-): Promise<SnapshotBuild> {
+export async function rebuildSnapshot(env: EngineEnv, options: BuildOptions = {}): Promise<SnapshotBuild> {
+  try {
+    return await buildSnapshot(env, options);
+  } catch (error) {
+    logFailure('building the hours snapshot', error);
+    return failedBuild('snapshot-build-failed', env.snapshotFile.path);
+  }
+}
+
+async function buildSnapshot(env: EngineEnv, { write }: BuildOptions): Promise<SnapshotBuild> {
   const path = env.snapshotFile.path;
+  const backups = await findBackups(env);
+  if (!backups.capability) return failedBuild(backups.reason, path);
+
   let readable: ReadableBackup | null;
   try {
-    readable = await readNewestReadable(capability);
+    readable = await readNewestReadable(backups.capability);
   } catch {
     return failedBuild('backups-unreadable', path);
   }
@@ -195,46 +173,22 @@ async function buildWith(
 }
 
 /**
- * Resolves the capability, builds (persisting unless `write:false`) and reads
- * the snapshot once. Bulk operations reuse one prepared result so a directory
- * of notes renders from a single backup instead of one read per note.
+ * The snapshot one operation renders from: the one just built, or else the
+ * file as it stands, or else why there is neither. Bulk operations reuse one
+ * prepared result so a directory of notes renders from a single backup instead
+ * of one read per note. Never throws.
  */
 export async function prepareSnapshot(env: EngineEnv, options: BuildOptions = {}): Promise<PreparedSnapshot> {
-  const write = options.write !== false;
+  const build = await rebuildSnapshot(env, options);
+  if (build.ok) return { snapshot: build.snapshot, ageMs: build.ageMs, missing: null };
 
-  let capability: BackupsCapability | null = null;
-  let build: SnapshotBuild;
-  try {
-    const resolved = await resolveCapability(env);
-    capability = resolved.capability;
-    build = capability
-      ? await buildWith(env, capability, { write })
-      : failedBuild(resolved.reason || 'no-filesystem', env.snapshotFile.path);
-  } catch (error) {
-    logFailure('building the hours snapshot', error);
-    capability = null;
-    build = failedBuild('snapshot-build-failed', env.snapshotFile.path);
-  }
+  const read = await readSnapshot(env);
+  if (read.snapshot) return { snapshot: read.snapshot, ageMs: read.ageMs, missing: null };
 
-  let read: SnapshotRead;
-  try {
-    read = await readSnapshot(env);
-  } catch {
-    read = { snapshot: null, reason: 'snapshot-unreadable', ageMs: null };
-  }
-
-  // A non-persisting build is the freshest data available and lives only in
-  // memory, so planning counts from it without writing the snapshot file.
-  if (!write && build.ok && build.snapshot) {
-    read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
-  }
-
-  return { capability, build, read };
-}
-
-/** Rebuilds the snapshot, persisting it unless `write:false`. Never throws. */
-export async function rebuildSnapshot(env: EngineEnv, options: BuildOptions = {}): Promise<SnapshotBuild> {
-  return (await prepareSnapshot(env, options)).build;
+  // A phone never builds, so what is wrong is the file it was waiting for. A
+  // desktop builds that file, so what is wrong is why it could not.
+  const reason = build.reason === 'no-filesystem' ? read.reason : build.reason;
+  return { snapshot: null, ageMs: null, missing: { reason, text: missingSnapshotText(reason) } };
 }
 
 /** Reads the snapshot file as it currently stands. */
@@ -283,8 +237,8 @@ export function dayTotalMs(projects: unknown): number {
 }
 
 /** The compact snapshot facts every outcome and Notice carries. */
-export function snapshotInfo(read: SnapshotRead | null): SnapshotInfo | null {
-  if (!read || !read.snapshot) return null;
+export function snapshotInfo(read: PreparedSnapshot): SnapshotInfo | null {
+  if (!read.snapshot) return null;
   return {
     generatedAt: read.snapshot.generatedAt,
     sourceBackup: read.snapshot.sourceBackup,

@@ -228,11 +228,6 @@ test('filesystem access is gated by Platform.isDesktopApp in the adapter and the
   assert.ok(requestedModules(main).includes('./platform.ts'), 'the adapter must use the shared gate');
   assert.match(main, /desktopOnly\(/, 'the adapter must go through the gate');
   assert.doesNotMatch(main, /backupCapability/, 'the adapter must not resolve a backups capability');
-  assert.doesNotMatch(
-    main,
-    /\n\s*backups:\s*\(\)\s*=>/,
-    'the environment supplies discovery, not a pre-bound backups capability',
-  );
   assert.ok(
     main.indexOf('Platform.isDesktopApp') < main.indexOf('window.require'),
     'the desktop check must come before any filesystem access',

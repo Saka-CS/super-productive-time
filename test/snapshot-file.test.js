@@ -105,14 +105,13 @@ test('a snapshot left at the old vault path is never read', async () => {
   assert.equal(facts.path, PLUGIN_SNAPSHOT);
 
   const outcome = await engine.refreshNote(WEEKLY_NOTE);
-  assert.equal(outcome.status, 'skipped');
+  assert.equal(outcome.status, 'no-data');
   assert.equal(fixture.readFile(WEEKLY_NOTE), '');
 });
 
 test('mobile never writes the snapshot file in create, refresh, bulk refresh or backfill', async () => {
   const fixture = createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     snapshotPath: PLUGIN_SNAPSHOT,
     snapshot: storedSnapshot(),

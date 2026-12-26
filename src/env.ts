@@ -85,29 +85,14 @@ export interface EngineEnv {
   snapshotFile: SnapshotFile;
 
   /**
-   * Live capability for Super Productivity's backups directory. `null` means
-   * "this platform cannot reach the filesystem" (mobile) — the engine then
-   * never builds a snapshot and renders only from the existing snapshot file.
-   * Optional: only an environment without `discovery` needs it.
+   * Live local-profile capability: the one way the engine reaches Super
+   * Productivity's backups. `null` means this device has no filesystem (a
+   * phone): the engine then never builds a snapshot and renders only from the
+   * existing snapshot file. A throw means a desktop whose filesystem could not
+   * be opened. The engine never reads `process`, `os.homedir()` or platform
+   * globals itself.
    */
-  backups?: () => BackupsCapability | null;
-
-  /**
-   * Live local-profile capability for backup detection, or `null` when the
-   * platform cannot reach the filesystem (mobile). Optional: when absent the
-   * engine keeps using the pre-bound `backups` capability above, which is what
-   * tests and older adapters provide. The engine never reads `process`,
-   * `os.homedir()` or platform globals itself.
-   */
-  discovery?: () => DiscoveryCapability | null;
-
-  /**
-   * Whether Obsidian runs as a desktop app (`Platform.isDesktopApp`). Shared
-   * rendering asks this before ever touching `backups`, so mobile never calls
-   * into a filesystem capability at all. Optional for older environments: when
-   * absent, `backups()` remains the signal.
-   */
-  isDesktop?: () => boolean;
+  discovery: () => DiscoveryCapability | null;
 
   /**
    * The text of an import source's saved settings, by source id

@@ -403,13 +403,44 @@ function causeHint(parts) {
 function withConsequence(parts, consequence) {
   return `${parts.cause}. ${withoutFullStop(parts.hint)}; ${consequence}.`;
 }
-var NO_READABLE_BACKUP = {
-  cause: "no readable Super Productivity backup was found; the note was left unchanged",
-  hint: "Choose your backup folder in Super Productive Time settings or use Detect, then try again."
+var CHOOSE_BACKUP_FOLDER_AND_RETRY = "Choose your backup folder in Super Productive Time settings or use Detect, then try again.";
+var NO_BACKUPS_FOUND = {
+  cause: "no Super Productivity backups were found; nothing was written",
+  hint: CHOOSE_BACKUP_FOLDER_AND_RETRY
 };
-var NO_SNAPSHOT_DESKTOP = {
-  cause: "no hours snapshot is available; the note was left unchanged",
-  hint: "Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync on mobile."
+var DAMAGED_SNAPSHOT = {
+  cause: "the hours snapshot on this device could not be read; nothing was written",
+  hint: "Rebuild it on desktop and wait for sync, then try again."
+};
+var MISSING_SNAPSHOT = {
+  "no-snapshot": {
+    cause: "no hours snapshot has reached this device; nothing was written",
+    hint: "Turn on plugin-folder sync on this device and wait for sync, then try again."
+  },
+  "invalid-snapshot": DAMAGED_SNAPSHOT,
+  "snapshot-unreadable": DAMAGED_SNAPSHOT,
+  "no-candidates": NO_BACKUPS_FOUND,
+  "no-backups-found": NO_BACKUPS_FOUND,
+  "no-readable-backup": {
+    cause: "no readable Super Productivity backup was found; nothing was written",
+    hint: CHOOSE_BACKUP_FOLDER_AND_RETRY
+  },
+  "backups-unreadable": {
+    cause: "the backups directory could not be read; nothing was written",
+    hint: CHOOSE_BACKUP_FOLDER_AND_RETRY
+  },
+  "discovery-failed": {
+    cause: "backup detection could not run; nothing was written",
+    hint: "Enter your backup folder in Super Productive Time settings, then try again."
+  },
+  "snapshot-write-failed": {
+    cause: "the hours snapshot could not be written; nothing was written to your notes",
+    hint: "Check that the plugin folder is writable, then try again."
+  }
+};
+var MISSING_SNAPSHOT_FALLBACK = {
+  cause: "the hours snapshot could not be built; nothing was written",
+  hint: TRY_AGAIN
 };
 var NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
   cause: "there are no tracked hours or enabled activity to backfill",
@@ -427,17 +458,10 @@ var NOTHING_SELECTED = {
   cause: "nothing was selected; no notes were written",
   hint: "Select at least one period and try again."
 };
-var NO_BACKFILL_SNAPSHOT = {
-  cause: "no hours snapshot is available; nothing was written",
-  hint: "Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, then try again."
-};
 var BACKFILL_WARNING = "Backfill creates and changes periodic notes in bulk. Back up your vault before you run it.";
 var BACKFILL_FAILED_RETRY = " Run the backfill again to retry failed notes.";
-function noReadableBackupText() {
-  return causeHint(NO_READABLE_BACKUP);
-}
-function noSnapshotDesktopText() {
-  return causeHint(NO_SNAPSHOT_DESKTOP);
+function missingSnapshotText(reason) {
+  return causeHint(MISSING_SNAPSHOT[reason] || MISSING_SNAPSHOT_FALLBACK);
 }
 function noRenderableActivityToBackfillText() {
   return causeHint(NO_RENDERABLE_ACTIVITY_TO_BACKFILL);
@@ -450,9 +474,6 @@ function noRenderableActivitySkippedClause(count) {
 }
 function nothingSelectedText() {
   return causeHint(NOTHING_SELECTED);
-}
-function noBackfillSnapshotText() {
-  return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 function recognitionText(recognition) {
   const diagnostics = recognition.diagnostics || {};
@@ -1120,14 +1141,17 @@ function newer(a, b) {
   if (a.newest !== b.newest) return a.newest < b.newest ? 1 : -1;
   return (b.mtimeMs || 0) - (a.mtimeMs || 0);
 }
-function discoveryOf(env) {
+function localProfile(env) {
   try {
-    const discovery = typeof env.discovery === "function" ? env.discovery() : null;
-    if (!discovery || typeof discovery.listDir !== "function") return null;
-    return discovery;
-  } catch {
-    return null;
+    const profile = env.discovery();
+    return profile ? { profile, reason: null } : { profile: null, reason: "no-filesystem" };
+  } catch (error) {
+    logFailure("opening the filesystem", error);
+    return { profile: null, reason: "discovery-failed" };
   }
+}
+function hasFilesystem(env) {
+  return localProfile(env).reason !== "no-filesystem";
 }
 function failure(reason, candidates = []) {
   return {
@@ -1140,8 +1164,8 @@ function failure(reason, candidates = []) {
   };
 }
 async function discoverBackups(env) {
-  const profile = discoveryOf(env);
-  if (!profile) return failure("no-filesystem");
+  const { profile, reason } = localProfile(env);
+  if (!profile) return failure(reason);
   let candidates;
   try {
     candidates = candidateDirectories(profile);
@@ -1183,7 +1207,10 @@ function manualBackupsDir(env) {
 async function backupsStatus(env) {
   const manual = manualBackupsDir(env);
   if (!manual) return discoverBackups(env);
-  const profile = discoveryOf(env);
+  const { profile, reason: profileReason } = localProfile(env);
+  if (profileReason === "discovery-failed") {
+    return { ...failure(profileReason), directory: manual, source: "setting" };
+  }
   if (!profile) {
     return {
       ok: true,
@@ -1221,6 +1248,13 @@ async function backupsStatus(env) {
     reasonText
   };
 }
+async function findBackups(env) {
+  const { profile, reason } = localProfile(env);
+  if (!profile) return { capability: null, reason };
+  const status = await backupsStatus(env);
+  if (!status.ok) return { capability: null, reason: status.reason };
+  return { capability: directoryCapability(profile, status.directory), reason: null };
+}
 
 // src/snapshot.ts
 function serialize(snapshot) {
@@ -1230,35 +1264,24 @@ function serialize(snapshot) {
 function validSnapshot(value) {
   return isPlainObject(value) && typeof value.generatedAt === "string" && isPlainObject(value.days);
 }
-async function resolveCapability(env) {
-  if (typeof env.isDesktop === "function" && !env.isDesktop()) {
-    return { capability: null, reason: "no-filesystem" };
-  }
-  const discovery = discoveryOf(env);
-  if (discovery) {
-    let source;
-    try {
-      source = await backupsStatus(env);
-    } catch {
-      return { capability: null, reason: "discovery-failed" };
-    }
-    if (!source.ok) {
-      return { capability: null, reason: source.reason || "no-backups-found" };
-    }
-    return { capability: directoryCapability(discovery, source.directory), reason: null };
-  }
-  const legacy = typeof env.backups === "function" ? env.backups() : null;
-  if (!legacy) return { capability: null, reason: "no-filesystem" };
-  return { capability: legacy, reason: null };
-}
 function failedBuild(reason, path) {
   return { ok: false, reason, snapshot: null, path, ageMs: null };
 }
-async function buildWith(env, capability, { write: write2 }) {
+async function rebuildSnapshot(env, options = {}) {
+  try {
+    return await buildSnapshot(env, options);
+  } catch (error) {
+    logFailure("building the hours snapshot", error);
+    return failedBuild("snapshot-build-failed", env.snapshotFile.path);
+  }
+}
+async function buildSnapshot(env, { write: write2 }) {
   const path = env.snapshotFile.path;
+  const backups = await findBackups(env);
+  if (!backups.capability) return failedBuild(backups.reason, path);
   let readable;
   try {
-    readable = await readNewestReadable(capability);
+    readable = await readNewestReadable(backups.capability);
   } catch {
     return failedBuild("backups-unreadable", path);
   }
@@ -1283,31 +1306,12 @@ async function buildWith(env, capability, { write: write2 }) {
   return { ok: true, reason: null, snapshot, path, ageMs: 0 };
 }
 async function prepareSnapshot(env, options = {}) {
-  const write2 = options.write !== false;
-  let capability = null;
-  let build;
-  try {
-    const resolved = await resolveCapability(env);
-    capability = resolved.capability;
-    build = capability ? await buildWith(env, capability, { write: write2 }) : failedBuild(resolved.reason || "no-filesystem", env.snapshotFile.path);
-  } catch (error) {
-    logFailure("building the hours snapshot", error);
-    capability = null;
-    build = failedBuild("snapshot-build-failed", env.snapshotFile.path);
-  }
-  let read;
-  try {
-    read = await readSnapshot(env);
-  } catch {
-    read = { snapshot: null, reason: "snapshot-unreadable", ageMs: null };
-  }
-  if (!write2 && build.ok && build.snapshot) {
-    read = { snapshot: build.snapshot, reason: null, ageMs: build.ageMs };
-  }
-  return { capability, build, read };
-}
-async function rebuildSnapshot(env, options = {}) {
-  return (await prepareSnapshot(env, options)).build;
+  const build = await rebuildSnapshot(env, options);
+  if (build.ok) return { snapshot: build.snapshot, ageMs: build.ageMs, missing: null };
+  const read = await readSnapshot(env);
+  if (read.snapshot) return { snapshot: read.snapshot, ageMs: read.ageMs, missing: null };
+  const reason = build.reason === "no-filesystem" ? read.reason : build.reason;
+  return { snapshot: null, ageMs: null, missing: { reason, text: missingSnapshotText(reason) } };
 }
 async function readSnapshot(env) {
   let raw;
@@ -1342,7 +1346,7 @@ function dayTotalMs(projects) {
   return total;
 }
 function snapshotInfo(read) {
-  if (!read || !read.snapshot) return null;
+  if (!read.snapshot) return null;
   return {
     generatedAt: read.snapshot.generatedAt,
     sourceBackup: read.snapshot.sourceBackup,
@@ -2154,11 +2158,8 @@ function emptyOutcome(action2) {
     notice: null
   };
 }
-function ageClause(read) {
-  return read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : "no hours snapshot available";
-}
-function unchangedNotice(key, read) {
-  return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
+function unchangedNotice(key, ageMs) {
+  return `${NOTICE_PREFIX}${key} is already up to date (snapshot ${formatAge(ageMs)}).`;
 }
 function changedDuringWriteNotice(key) {
   return `${NOTICE_PREFIX}${key} changed while the hours block was being written. Refresh it again; nothing was written.`;
@@ -2199,17 +2200,16 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
     }
     outcome.period = recognition.period;
     outcome.key = recognition.key;
-    const current = prepared && prepared.read ? prepared : await prepareSnapshot(env);
-    const { capability, build, read } = current;
-    outcome.snapshot = snapshotInfo(read);
-    const noReadableBackup = Boolean(build) && build.reason === "no-readable-backup";
-    if (!read.snapshot && (capability || noReadableBackup)) {
+    const current = prepared || await prepareSnapshot(env);
+    const { snapshot, ageMs, missing } = current;
+    outcome.snapshot = snapshotInfo(current);
+    if (missing) {
       outcome.status = "no-data";
-      outcome.reason = build && build.reason || read.reason || "no-snapshot";
-      outcome.notice = action2 === "create" ? `${NOTICE_PREFIX}${noReadableBackupText()}` : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
+      outcome.reason = missing.reason;
+      outcome.notice = `${NOTICE_PREFIX}${missing.text}`;
       return outcome;
     }
-    if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
+    if (!hasRenderableActivity(recognition.period, recognition.days, snapshot, settings)) {
       outcome.reason = "no-renderable-data";
       outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action2)}`;
       return outcome;
@@ -2217,7 +2217,7 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
     const result = await write(env.vault, path, {
       insertion: settings.insertion,
       existing: action2 === "create" ? "keep" : "replace",
-      render: (eol) => renderBlock(recognition, read.snapshot, settings, {
+      render: (eol) => renderBlock(recognition, snapshot, settings, {
         calendar: calendarConfig,
         now: calendarConfig.now(),
         eol
@@ -2240,14 +2240,14 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
     if (result.status === "unchanged") {
       outcome.status = "unchanged";
       outcome.reason = "up-to-date";
-      outcome.notice = unchangedNotice(recognition.key, read);
+      outcome.notice = unchangedNotice(recognition.key, ageMs);
       return outcome;
     }
     outcome.status = "written";
     outcome.changed = true;
     const verb = action2 === "create" ? "added hours block to" : "refreshed hours block in";
     const skipped = result.markers.state === "none" ? skippedText(result.markers) : "";
-    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
+    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (snapshot ${formatAge(ageMs)}).${skipped}`;
     return outcome;
   } catch (error) {
     logFailure("writing the hours block", error);
@@ -2350,7 +2350,7 @@ async function planNote(env, { name, path, existing }, insertion) {
   if (chosen?.refused) return skip(target, chosen.reason);
   return { name, path: target, state: "modify", reason: null };
 }
-async function computePlan(env, { write: write2, calendar = null }) {
+async function computePlan(env, prepared, calendar = null) {
   const plan = {
     rows: [],
     totals: emptyTotals(),
@@ -2361,10 +2361,13 @@ async function computePlan(env, { write: write2, calendar = null }) {
     warning: BACKFILL_WARNING
   };
   try {
-    const prepared = await prepareSnapshot(env, { write: write2 });
-    const read = prepared.read;
-    plan.snapshot = snapshotInfo(read);
-    const snapshot = read.snapshot;
+    if (prepared.missing) {
+      plan.summary = selectionSummary(plan, defaultSelection(plan));
+      plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
+      return plan;
+    }
+    const { snapshot } = prepared;
+    plan.snapshot = snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
     const settings = env.settings();
     const candidates = candidateDays(snapshot);
@@ -2435,8 +2438,8 @@ async function computePlan(env, { write: write2, calendar = null }) {
     return plan;
   }
 }
-function planBackfill(env) {
-  return computePlan(env, { write: false });
+async function planBackfill(env) {
+  return computePlan(env, await prepareSnapshot(env, { write: false }));
 }
 async function ensureParentFolders(env, path) {
   const segments = normalizePath(path).split("/");
@@ -2472,14 +2475,14 @@ async function executeBackfill(env, selection) {
   }
   try {
     const calendar = readCalendarConfiguration(env);
-    const plan = await computePlan(env, { write: true, calendar });
-    result.snapshot = plan.snapshot;
-    const read = await readSnapshot(env);
-    if (!read.snapshot) {
-      result.notice = `${NOTICE_PREFIX}${noBackfillSnapshotText()}`;
+    const prepared = await prepareSnapshot(env);
+    if (prepared.missing) {
+      result.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
       return result;
     }
-    const snapshot = read.snapshot;
+    const plan = await computePlan(env, prepared, calendar);
+    result.snapshot = snapshotInfo(prepared);
+    const { snapshot } = prepared;
     const settings = env.settings();
     const insertion = settings.insertion;
     const now = calendar.now();
@@ -2556,7 +2559,7 @@ async function executeBackfill(env, selection) {
     result.modified
   )}, skipped ${noteCount(result.skipped)}`;
   const failedClause = result.failed > 0 ? `; ${noteCount(result.failed)} could not be written` : "";
-  const age = result.snapshot ? `snapshot ${formatAge(result.snapshot.ageMs)}` : "no hours snapshot available";
+  const age = `snapshot ${formatAge(result.snapshot?.ageMs)}`;
   const retry = result.failed > 0 ? BACKFILL_FAILED_RETRY : "";
   result.notice = `${NOTICE_PREFIX}backfill ${counts} (${age})${failedClause}.${retry}`;
   return result;
@@ -2566,20 +2569,25 @@ async function executeBackfill(env, selection) {
 function plural(count, singular, many) {
   return count === 1 ? singular : many;
 }
-function noPeriodOutcome() {
+function stoppedOutcome(stopped) {
   return {
     action: "refresh",
-    status: "skipped",
     refreshed: 0,
     written: 0,
     skipped: 0,
     failed: 0,
     changed: false,
     snapshot: null,
-    reason: "no-usable-period",
-    notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), "nothing was written")}`,
-    results: []
+    results: [],
+    ...stopped
   };
+}
+function noPeriodOutcome() {
+  return stoppedOutcome({
+    status: "skipped",
+    reason: "no-usable-period",
+    notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), "nothing was written")}`
+  });
 }
 async function todayPaths(env, calendar) {
   const today = formatDayKey(calendar.now());
@@ -2592,7 +2600,7 @@ async function todayPaths(env, calendar) {
 }
 function summary({
   scope,
-  read,
+  ageMs,
   total,
   results,
   written,
@@ -2601,12 +2609,11 @@ function summary({
   failedNames
 }) {
   const refreshed = total - skipped - failed;
-  const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : "no hours snapshot available";
   let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
     refreshed,
     "periodic note",
     "periodic notes"
-  )}${scope} (${age})`;
+  )}${scope} (snapshot ${formatAge(ageMs)})`;
   if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause(skipped)}`;
   if (failed > 0) {
     notice += `; ${failed} ${plural(failed, "note", "notes")} could not be refreshed`;
@@ -2631,6 +2638,13 @@ function summary({
 }
 async function refreshPaths(env, calendar, paths, scope) {
   const prepared = await prepareSnapshot(env);
+  if (prepared.missing) {
+    return stoppedOutcome({
+      status: "no-data",
+      reason: prepared.missing.reason,
+      notice: `${NOTICE_PREFIX}${prepared.missing.text}`
+    });
+  }
   const results = [];
   let written = 0;
   let skipped = 0;
@@ -2666,7 +2680,7 @@ async function refreshPaths(env, calendar, paths, scope) {
   }
   const outcome = summary({
     scope,
-    read: prepared.read,
+    ageMs: prepared.ageMs,
     total: paths.length,
     results,
     written,
@@ -2677,7 +2691,7 @@ async function refreshPaths(env, calendar, paths, scope) {
   return {
     action: "refresh",
     ...outcome,
-    snapshot: snapshotInfo(prepared.read)
+    snapshot: snapshotInfo(prepared)
   };
 }
 async function refreshToday(env) {
@@ -2767,14 +2781,6 @@ function action(id) {
 }
 function periodAction(id, period) {
   return { id, label: ACTION_LABELS[id], period };
-}
-function hasFilesystem(env) {
-  try {
-    if (typeof env.isDesktop === "function") return env.isDesktop() === true;
-    return typeof env.backups === "function" && env.backups() !== null;
-  } catch {
-    return false;
-  }
 }
 function builtText(ageMs) {
   const age = formatAge(ageMs);
@@ -4469,7 +4475,6 @@ var SuperProductiveTimePlugin = class extends import_obsidian.Plugin {
       snapshotFile: this.createSnapshotFile(),
       readImportSource: this.createImportSourceReader(),
       discovery: () => this.discoveryCapability(),
-      isDesktop: () => import_obsidian.Platform.isDesktopApp,
       settings: () => this.settings,
       language: displayLanguage,
       now: () => (0, import_obsidian.moment)(),
