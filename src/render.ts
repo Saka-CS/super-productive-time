@@ -9,7 +9,8 @@ import { dayTotalMs } from './snapshot.ts';
 import type { StoredSnapshot } from './snapshot.ts';
 import { formatDayKey, formatMonthKey, isPlainObject, positiveCount } from './backups.ts';
 import type { ActivityCounts } from './backups.ts';
-import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
+import type { PrivateDates } from './calendar.ts';
+import type { RenderFacts } from './operation.ts';
 import type { RecognizedNote } from './periods.ts';
 import { APPLICABLE_SECTIONS, SECTION_ADD_ONS, sectionsOfKind } from './sections.ts';
 import type { SectionKey, SectionKind } from './sections.ts';
@@ -20,17 +21,6 @@ export { APPLICABLE_SECTIONS, SECTION_ADD_ONS };
 
 /** The part of a recognised note that rendering reads. */
 type PeriodToRender = Pick<RecognizedNote, 'period' | 'days'>;
-
-/** What one operation supplies to every block it renders. */
-export interface RenderContext {
-  /**
-   * the operation's calendar configuration (calendar.ts); the weekend and the
-   * private moment (weeks, months, change windows) come from it
-   */
-  calendar: CalendarConfiguration;
-  /** the operation's clock reading, in the private locale */
-  now: moment.Moment;
-}
 
 interface PartOf<Kind extends SectionKind> {
   kind: Kind;
@@ -801,8 +791,7 @@ function renderBody({
 export function renderPeriod(
   { period, days: periodDays }: PeriodToRender,
   snapshot: StoredSnapshot | null,
-  settings: PluginSettings,
-  { calendar, now }: RenderContext,
+  { settings, calendar, now }: RenderFacts,
 ): PeriodRendering {
   const { sections: switches } = settings.periods[period];
   // An add-on left on without the section it adds to is not on: it cannot appear.

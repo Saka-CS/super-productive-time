@@ -7,10 +7,8 @@
 // clock, so it is independent of the person's own hours and of today.
 
 import type moment from 'moment';
-import { readCalendarConfiguration } from './calendar.ts';
 import type { CalendarConfiguration } from './calendar.ts';
-import type { EngineEnv } from './env.ts';
-import { readSnapshot } from './snapshot.ts';
+import type { Operation, RenderFacts } from './operation.ts';
 import type { StoredSnapshot } from './snapshot.ts';
 import { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath, withoutExtension } from './periods.ts';
 import { SECTION_ADD_ONS, applicableSections, renderPeriod } from './render.ts';
@@ -83,25 +81,28 @@ function withSections(settings: PluginSettings, period: Period, sections: Period
   return { ...settings, periods };
 }
 
-/** The settings with `section` of `period` on, when a section is named; `settings` itself otherwise. */
-function withStillOn(settings: PluginSettings, period: Period, section: SectionKey | null): PluginSettings {
-  if (!section) return settings;
+/** The operation's facts with `section` of `period` on, when a section is named. */
+function withStillOn(facts: RenderFacts, period: Period, section: SectionKey | null): RenderFacts {
+  const { settings, calendar, now } = facts;
+  if (!section) return facts;
   const sections = { ...settings.periods[period].sections, [section]: true };
-  return withSections(settings, period, sections);
+  return { settings: withSections(settings, period, sections), calendar, now };
 }
 
-/** The Example rendering of `period` under `settings`, and its reference date. */
+/**
+ * The Example rendering of `period`, and its reference date: the operation's
+ * settings and calendar configuration, with the Example's own snapshot and clock.
+ */
 function renderExample(
-  calendar: CalendarConfiguration,
-  settings: PluginSettings,
+  facts: RenderFacts,
   period: Period,
 ): { rendered: PeriodRendering; date: moment.Moment } {
-  const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
+  const { moment } = facts.calendar;
+  const date = moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
   const rendered = renderPeriod(
     { period, days: periodDaysAt(period, date) },
     exampleSnapshot(),
-    settings,
-    { calendar, now: calendar.moment(EXAMPLE_NOW, 'YYYY-MM-DDTHH:mm:ss', true) },
+    { ...facts, now: moment(EXAMPLE_NOW, 'YYYY-MM-DDTHH:mm:ss', true) },
   );
   return { rendered, date };
 }
@@ -123,12 +124,12 @@ function titleAndPath(
 
 /** One view of `period`'s note, from an already read snapshot (null when there is none). */
 function previewOf(
-  calendar: CalendarConfiguration,
-  settings: PluginSettings,
+  facts: RenderFacts,
   period: Period,
   view: PreviewView,
   snapshot: StoredSnapshot | null,
 ): NotePreview {
+  const { calendar, now } = facts;
   const label = viewLabel(period, view);
   const empty = { period, view, label, nothing: null, markdown: '', sections: [], parts: {} };
   const shownAs = (rendered: PeriodRendering, date: moment.Moment): NotePreview => {
@@ -137,13 +138,12 @@ function previewOf(
     return { ...note, markdown: rendered.body, sections: rendered.sections, parts: rendered.parts };
   };
   if (view === 'example') {
-    const { rendered, date } = renderExample(calendar, settings, period);
+    const { rendered, date } = renderExample(facts, period);
     return shownAs(rendered, date);
   }
   if (!snapshot) return { ...empty, available: false, title: '', path: '' };
-  const now = calendar.now();
   const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  return shownAs(renderPeriod({ period, days: periodDaysAt(period, date) }, snapshot, settings, { calendar, now }), date);
+  return shownAs(renderPeriod({ period, days: periodDaysAt(period, date) }, snapshot, facts), date);
 }
 
 /**
@@ -153,17 +153,15 @@ function previewOf(
  * So far read the hours snapshot and are unavailable without one.
  */
 export async function notePreview(
-  env: EngineEnv,
+  operation: Operation,
   period: Period,
   view: PreviewView,
   { stillOn = null }: PreviewOptions = {},
 ): Promise<NotePreview> {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
   if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
-  const calendar = readCalendarConfiguration(env);
-  const settings = withStillOn(env.settings(), period, stillOn);
-  const snapshot = view === 'example' ? null : (await readSnapshot(env)).snapshot;
-  return previewOf(calendar, settings, period, view, snapshot);
+  const snapshot = view === 'example' ? null : (await operation.snapshot()).snapshot;
+  return previewOf(withStillOn(operation, period, stillOn), period, view, snapshot);
 }
 
 /**
@@ -172,16 +170,15 @@ export async function notePreview(
  * draws each time. Same views and `stillOn` as `notePreview`.
  */
 export async function notePreviews(
-  env: EngineEnv,
+  operation: Operation,
   period: Period,
   { stillOn = null }: PreviewOptions = {},
 ): Promise<Record<PreviewView, NotePreview>> {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
-  const calendar = readCalendarConfiguration(env);
-  const settings = withStillOn(env.settings(), period, stillOn);
-  const { snapshot } = await readSnapshot(env);
+  const facts = withStillOn(operation, period, stillOn);
+  const { snapshot } = await operation.snapshot();
   return Object.fromEntries(
-    PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)]),
+    PREVIEW_VIEWS.map((view) => [view, previewOf(facts, period, view, snapshot)]),
   ) as Record<PreviewView, NotePreview>;
 }
 
@@ -218,17 +215,15 @@ function sampleText(body: string): string {
  * @param periods the periods the grid shows, in order
  */
 export function sectionSamples(
-  env: EngineEnv,
+  { settings, calendar, now }: RenderFacts,
   periods: readonly Period[] = [],
 ): Partial<Record<SectionKey, SectionSample>> {
-  const calendar = readCalendarConfiguration(env);
-  const settings = env.settings();
   const samples: Partial<Record<SectionKey, SectionSample>> = {};
   const order = [...periods.filter((period) => PERIODS.includes(period)), ...PERIODS];
   for (const period of order) {
     for (const section of applicableSections(period)) {
       if (samples[section]) continue;
-      const { rendered } = renderExample(calendar, sampleSettings(settings, period, section), period);
+      const { rendered } = renderExample({ settings: sampleSettings(settings, period, section), calendar, now }, period);
       samples[section] = { period, text: rendered.nothing ? '' : sampleText(rendered.body) };
     }
   }

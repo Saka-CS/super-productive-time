@@ -21,6 +21,7 @@ import { formatDayKey } from './backups.ts';
 import { readCalendarConfiguration } from './calendar.ts';
 import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
 import type { EngineEnv } from './env.ts';
+import type { Operation } from './operation.ts';
 
 /** The moment unit one period spans. */
 type PeriodUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
@@ -447,11 +448,7 @@ function statusRow(entry: PeriodEntry): PeriodStatus {
   return { ...row, reasonText: causeHint(describeReason(reason, { period, format })) };
 }
 
-/** `calendar` is the operation's configuration; a lone status read builds its own. */
-export function periodStatus(
-  env: EngineEnv,
-  calendar: CalendarConfiguration = readCalendarConfiguration(env),
-): PeriodStatus[] {
+export function periodStatus(calendar: CalendarConfiguration): PeriodStatus[] {
   return periodEntries(calendar).map(statusRow);
 }
 
@@ -583,6 +580,11 @@ export interface ExistingNote extends RecognizedNote {
   path: string;
 }
 
+/** How `findPeriodNotes` treats a folder that cannot be listed. */
+export interface FindOptions {
+  skipUnlistable?: boolean;
+}
+
 /**
  * The existing notes of every usable period, sorted by path: whatever is
  * recognised in the period folders, under any name and in any subfolder. A
@@ -593,14 +595,13 @@ export interface ExistingNote extends RecognizedNote {
  * as empty, for a caller that only updates notes.
  */
 export async function findPeriodNotes(
-  env: EngineEnv,
-  calendar: CalendarConfiguration,
-  { skipUnlistable = false }: { skipUnlistable?: boolean } = {},
+  { vault, calendar, recognize }: Pick<Operation, 'vault' | 'calendar' | 'recognize'>,
+  { skipUnlistable = false }: FindOptions = {},
 ): Promise<ExistingNote[]> {
   const paths = new Set<string>();
   for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
     try {
-      for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+      for (const path of await vault.list(folder)) paths.add(normalizePath(path));
     } catch (error) {
       if (!skipUnlistable) throw error;
     }
@@ -608,14 +609,14 @@ export async function findPeriodNotes(
 
   const notes: ExistingNote[] = [];
   for (const path of [...paths].sort()) {
-    const recognition = recognizeNote(env, path, calendar);
+    const recognition = recognize(path);
     if (recognition.recognized) notes.push({ ...recognition, path });
   }
   return notes;
 }
 
 /** What a notice calls the note at `path`: its period key, or its title when it is not a periodic note. */
-export function keyOrTitleOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
-  const recognition = recognizeNote(env, path, calendar);
+export function keyOrTitleOf(operation: Pick<Operation, 'recognize'>, path: string): string {
+  const recognition = operation.recognize(path);
   return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }

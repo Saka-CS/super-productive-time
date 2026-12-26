@@ -251,6 +251,46 @@ function mergeSettings(stored = {}) {
   return merged;
 }
 
+// src/calendar.ts
+var LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
+function hasLocale(moment2, name) {
+  return moment2().locale(name).locale() === name;
+}
+function baseLocaleOf(moment2, language) {
+  const normalized = String(language || "").toLowerCase().replace(/_/g, "-");
+  const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
+  const base = normalized.split("-")[0];
+  if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
+  return candidates.find((name) => name && hasLocale(moment2, name)) || "en";
+}
+function privateLocale(moment2, language, weekStart) {
+  const base = baseLocaleOf(moment2, language);
+  const name = `x-spt-${base}-${weekStart}`;
+  if (!moment2.locales().includes(name)) {
+    const shared = moment2.locale();
+    moment2.defineLocale(name, { parentLocale: base, week: { dow: weekStart, doy: 6 + weekStart } });
+    moment2.locale(shared);
+  }
+  return name;
+}
+function privateDates(env, weekStart) {
+  const lib = env.moment;
+  const language = typeof env.language === "function" ? env.language() : "en";
+  const locale = privateLocale(lib, language, weekStart);
+  const datesIn = (name) => (input, format, strict) => format === void 0 ? lib(input).locale(name) : lib(input, format, name, strict);
+  return { moment: datesIn(locale), englishMoment: datesIn("en"), now: () => env.now().clone().locale(locale) };
+}
+function readCalendarConfiguration(env) {
+  const settings = env.settings();
+  const periods = {};
+  for (const name of PERIODS) {
+    const { enabled, folder, format } = settings.periods[name];
+    periods[name] = { enabled, folder, format };
+  }
+  const { weekStart } = settings;
+  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
+}
+
 // src/diagnosis.ts
 var TRY_AGAIN = "Try again.";
 function logFailure(doing, error) {
@@ -692,46 +732,6 @@ function aggregateActivity(backup, moment2) {
   return activity;
 }
 
-// src/calendar.ts
-var LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
-function hasLocale(moment2, name) {
-  return moment2().locale(name).locale() === name;
-}
-function baseLocaleOf(moment2, language) {
-  const normalized = String(language || "").toLowerCase().replace(/_/g, "-");
-  const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
-  const base = normalized.split("-")[0];
-  if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
-  return candidates.find((name) => name && hasLocale(moment2, name)) || "en";
-}
-function privateLocale(moment2, language, weekStart) {
-  const base = baseLocaleOf(moment2, language);
-  const name = `x-spt-${base}-${weekStart}`;
-  if (!moment2.locales().includes(name)) {
-    const shared = moment2.locale();
-    moment2.defineLocale(name, { parentLocale: base, week: { dow: weekStart, doy: 6 + weekStart } });
-    moment2.locale(shared);
-  }
-  return name;
-}
-function privateDates(env, weekStart) {
-  const lib = env.moment;
-  const language = typeof env.language === "function" ? env.language() : "en";
-  const locale = privateLocale(lib, language, weekStart);
-  const datesIn = (name) => (input, format, strict) => format === void 0 ? lib(input).locale(name) : lib(input, format, name, strict);
-  return { moment: datesIn(locale), englishMoment: datesIn("en"), now: () => env.now().clone().locale(locale) };
-}
-function readCalendarConfiguration(env) {
-  const settings = env.settings();
-  const periods = {};
-  for (const name of PERIODS) {
-    const { enabled, folder, format } = settings.periods[name];
-    periods[name] = { enabled, folder, format };
-  }
-  const { weekStart } = settings;
-  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
-}
-
 // src/periods.ts
 var UNIT_BY_PERIOD = {
   daily: "day",
@@ -904,7 +904,7 @@ function statusRow(entry) {
   if (!reason) return { ...row, reasonText: null };
   return { ...row, reasonText: causeHint(describeReason(reason, { period, format })) };
 }
-function periodStatus(env, calendar = readCalendarConfiguration(env)) {
+function periodStatus(calendar) {
   return periodEntries(calendar).map(statusRow);
 }
 function periodRow(env, period) {
@@ -994,24 +994,24 @@ function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
     ...titleDiagnostics ? { diagnostics: titleDiagnostics } : {}
   };
 }
-async function findPeriodNotes(env, calendar, { skipUnlistable = false } = {}) {
+async function findPeriodNotes({ vault, calendar, recognize }, { skipUnlistable = false } = {}) {
   const paths = /* @__PURE__ */ new Set();
   for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
     try {
-      for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+      for (const path of await vault.list(folder)) paths.add(normalizePath(path));
     } catch (error) {
       if (!skipUnlistable) throw error;
     }
   }
   const notes = [];
   for (const path of [...paths].sort()) {
-    const recognition = recognizeNote(env, path, calendar);
+    const recognition = recognize(path);
     if (recognition.recognized) notes.push({ ...recognition, path });
   }
   return notes;
 }
-function keyOrTitleOf(env, path, calendar) {
-  const recognition = recognizeNote(env, path, calendar);
+function keyOrTitleOf(operation, path) {
+  const recognition = operation.recognize(path);
   return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }
 
@@ -1314,9 +1314,16 @@ async function buildSnapshot(env, { write: write2 }) {
 async function prepareSnapshot(env, options = {}) {
   const build = await rebuildSnapshot(env, options);
   if (build.ok) return { snapshot: build.snapshot, ageMs: build.ageMs, missing: null };
+  const loaded = await loadSnapshot(env);
+  if (!loaded.missing || build.reason === "no-filesystem") return loaded;
+  return missingSnapshot(build.reason);
+}
+async function loadSnapshot(env) {
   const read = await readSnapshot(env);
-  if (read.snapshot) return { snapshot: read.snapshot, ageMs: read.ageMs, missing: null };
-  const reason = build.reason === "no-filesystem" ? read.reason : build.reason;
+  if (!read.snapshot) return missingSnapshot(read.reason);
+  return { snapshot: read.snapshot, ageMs: read.ageMs, missing: null };
+}
+function missingSnapshot(reason) {
   return { snapshot: null, ageMs: null, missing: { reason, text: missingSnapshotText(reason) } };
 }
 async function readSnapshot(env) {
@@ -1796,7 +1803,7 @@ function renderBody({
   }
   return { body: chunks.join("\n\n"), sections: shown };
 }
-function renderPeriod({ period, days: periodDays }, snapshot, settings, { calendar, now }) {
+function renderPeriod({ period, days: periodDays }, snapshot, { settings, calendar, now }) {
   const { sections: switches } = settings.periods[period];
   const anyOn = APPLICABLE_SECTIONS[period].some((section) => {
     const base = SECTION_ADD_ONS[section];
@@ -2159,17 +2166,16 @@ function changedDuringWriteNotice(key) {
 function notFoundNotice() {
   return `${NOTICE_PREFIX}the note could not be read. Check that it still exists and try again; nothing was written.`;
 }
-async function decorateNote(env, path, action2, { prepared = null, calendar = null } = {}) {
+async function decorateNote(operation, path, action2) {
   const outcome = emptyOutcome(action2);
   try {
-    const calendarConfig = calendar || readCalendarConfiguration(env);
-    const content = await env.vault.read(path);
+    const { vault, settings } = operation;
+    const content = await vault.read(path);
     if (typeof content !== "string") {
       outcome.reason = "note-not-found";
       if (action2 === "refresh") outcome.notice = notFoundNotice();
       return outcome;
     }
-    const settings = env.settings();
     const markers = inspect(content, settings.insertion);
     if (action2 === "create") {
       if (markers.state === "complete") {
@@ -2177,7 +2183,7 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
         return outcome;
       }
     }
-    const recognition = recognizeNote(env, path, calendarConfig);
+    const recognition = operation.recognize(path);
     if (!recognition.recognized) {
       outcome.reason = recognition.reason;
       if (action2 === "refresh") {
@@ -2192,7 +2198,7 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
     }
     outcome.period = recognition.period;
     outcome.key = recognition.key;
-    const current = prepared || await prepareSnapshot(env);
+    const current = await operation.snapshot();
     const { snapshot, ageMs, missing } = current;
     outcome.snapshot = snapshotInfo(current);
     if (missing) {
@@ -2201,16 +2207,13 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
       outcome.notice = `${NOTICE_PREFIX}${missing.text}`;
       return outcome;
     }
-    const rendered = renderPeriod(recognition, snapshot, settings, {
-      calendar: calendarConfig,
-      now: calendarConfig.now()
-    });
+    const rendered = renderPeriod(recognition, snapshot, operation);
     if (rendered.nothing) {
       outcome.reason = "no-renderable-data";
       outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action2)}`;
       return outcome;
     }
-    const result = await write(env.vault, path, {
+    const result = await write(vault, path, {
       insertion: settings.insertion,
       existing: action2 === "create" ? "keep" : "replace",
       block: rendered.block
@@ -2248,6 +2251,44 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
     outcome.notice = `${NOTICE_PREFIX}the hours block could not be written; nothing was changed. ${TRY_AGAIN}`;
     return outcome;
   }
+}
+
+// src/operation.ts
+function copyOf(settings) {
+  const periods = {};
+  for (const period of PERIODS) {
+    const live = settings.periods[period];
+    periods[period] = { ...live, sections: { ...live.sections } };
+  }
+  return { ...settings, weekendDays: settings.weekendDays.slice(), periods };
+}
+function openOperation(env, mode) {
+  const settings = copyOf(env.settings());
+  const startedAt = env.now().clone();
+  const fixed = { ...env, settings: () => settings, now: () => startedAt.clone() };
+  const calendar = readCalendarConfiguration(fixed);
+  let prepared = null;
+  const recognitions = /* @__PURE__ */ new Map();
+  const operation = {
+    vault: env.vault,
+    settings,
+    calendar,
+    now: calendar.moment(startedAt),
+    snapshot() {
+      prepared ??= mode === "read-file" ? loadSnapshot(fixed) : prepareSnapshot(fixed, { write: mode === "build-and-save" });
+      return prepared;
+    },
+    recognize(path) {
+      let recognition = recognitions.get(path);
+      if (!recognition) {
+        recognition = recognizeNote(fixed, path, calendar);
+        recognitions.set(path, recognition);
+      }
+      return recognition;
+    },
+    findNotes: (options) => findPeriodNotes(operation, options)
+  };
+  return operation;
 }
 
 // src/backfill.ts
@@ -2295,33 +2336,32 @@ function candidateDays(snapshot) {
   }
   return [...days].sort();
 }
-function periodsToShow(calendar, period, days, snapshot, settings) {
+function periodsToShow(operation, period, days, snapshot) {
   const dates = /* @__PURE__ */ new Map();
   for (const day of days) {
-    const date = calendar.moment(day, "YYYY-MM-DD", true);
+    const date = operation.calendar.moment(day, "YYYY-MM-DD", true);
     if (!date.isValid()) continue;
     const firstDay = formatDayKey(firstDayOf(period, date));
     if (!dates.has(firstDay)) dates.set(firstDay, date);
   }
-  const now = calendar.now();
   const shown = /* @__PURE__ */ new Map();
   for (const [firstDay, date] of dates) {
     const held = { period, days: periodDaysAt(period, date) };
-    const rendered = renderPeriod(held, snapshot, settings, { calendar, now });
+    const rendered = renderPeriod(held, snapshot, operation);
     if (!rendered.nothing) shown.set(firstDay, { date, block: rendered.block });
   }
   return shown;
 }
-async function readText(env, path) {
+async function readText(vault, path) {
   try {
-    const content = await env.vault.read(path);
+    const content = await vault.read(path);
     return typeof content === "string" ? content : null;
   } catch {
     return null;
   }
 }
-async function planNote(env, { name, path, existing }, insertion) {
-  if (existing.length === 0 && !await env.vault.exists(path)) {
+async function planNote({ vault, settings }, { name, path, existing }) {
+  if (existing.length === 0 && !await vault.exists(path)) {
     return { name, path, state: "create", reason: null };
   }
   const skip = (at, reason) => ({
@@ -2333,8 +2373,8 @@ async function planNote(env, { name, path, existing }, insertion) {
   const target = existing.includes(path) ? path : existing[0] ?? path;
   const notes = await Promise.all(
     [target, ...existing.filter((other) => other !== target)].map(async (at) => {
-      const content = await readText(env, at);
-      return { at, markers: content === null ? null : inspect(content, insertion) };
+      const content = await readText(vault, at);
+      return { at, markers: content === null ? null : inspect(content, settings.insertion) };
     })
   );
   const complete = notes.find((note) => note.markers?.state === "complete");
@@ -2356,17 +2396,16 @@ function emptyPlan() {
     warning: BACKFILL_WARNING
   };
 }
-async function computePlan(env, prepared, calendar = null) {
+async function computePlan(operation, prepared) {
   const plan = emptyPlan();
   try {
+    const { calendar } = operation;
     const { snapshot } = prepared;
     plan.snapshot = snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
-    const calendarConfig = calendar || readCalendarConfiguration(env);
-    const settings = env.settings();
     const candidates = candidateDays(snapshot);
     const shownByPeriod = new Map(
-      PERIODS.map((period) => [period, periodsToShow(calendarConfig, period, candidates, snapshot, settings)])
+      PERIODS.map((period) => [period, periodsToShow(operation, period, candidates, snapshot)])
     );
     if (PERIODS.every((period) => shownByPeriod.get(period).size === 0)) {
       plan.summary = selectionSummary(plan, defaultSelection(plan));
@@ -2374,9 +2413,9 @@ async function computePlan(env, prepared, calendar = null) {
       return plan;
     }
     const statusByPeriod = new Map(
-      periodStatus(env, calendarConfig).map((entry) => [entry.period, entry])
+      periodStatus(calendar).map((entry) => [entry.period, entry])
     );
-    const existingNotes = await findPeriodNotes(env, calendarConfig);
+    const existingNotes = await operation.findNotes();
     for (const period of PERIODS) {
       const shown = shownByPeriod.get(period);
       if (shown.size === 0) continue;
@@ -2400,14 +2439,14 @@ async function computePlan(env, prepared, calendar = null) {
         continue;
       }
       for (const [firstDay, { date, block }] of shown) {
-        const name = periodNoteName(period, calendarConfig.periods[period].format, date);
-        const path = notePathOf(calendarConfig.periods[period].folder, name);
+        const name = periodNoteName(period, calendar.periods[period].format, date);
+        const path = notePathOf(calendar.periods[period].folder, name);
         const existing = existingNotes.filter((note2) => note2.period === period && note2.startDate === firstDay).map((note2) => note2.path);
         if (existing.length === 0) {
-          const recognition = recognizeNote(env, path, calendarConfig);
+          const recognition = operation.recognize(path);
           if (recognition.recognized && recognition.period !== period) continue;
         }
-        const note = { ...await planNote(env, { name, path, existing }, settings.insertion), block };
+        const note = { ...await planNote(operation, { name, path, existing }), block };
         row[note.state] += 1;
         row.notes.push(note);
       }
@@ -2433,23 +2472,24 @@ async function computePlan(env, prepared, calendar = null) {
   }
 }
 async function planBackfill(env) {
-  const prepared = await prepareSnapshot(env, { write: false });
+  const operation = openOperation(env, "build-in-memory");
+  const prepared = await operation.snapshot();
   if (prepared.missing) {
     const plan = emptyPlan();
     plan.summary = selectionSummary(plan, defaultSelection(plan));
     plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
     return plan;
   }
-  return computePlan(env, prepared);
+  return computePlan(operation, prepared);
 }
-async function ensureParentFolders(env, path) {
+async function ensureParentFolders(vault, path) {
   const segments = normalizePath(path).split("/");
   segments.pop();
   let accumulated = "";
   for (const segment of segments) {
     accumulated = accumulated ? `${accumulated}/${segment}` : segment;
     if (!accumulated) continue;
-    await env.vault.createFolder(accumulated);
+    await vault.createFolder(accumulated);
   }
 }
 async function executeBackfill(env, selection) {
@@ -2471,15 +2511,15 @@ async function executeBackfill(env, selection) {
     return result;
   }
   try {
-    const calendar = readCalendarConfiguration(env);
-    const prepared = await prepareSnapshot(env);
+    const operation = openOperation(env, "build-and-save");
+    const { vault, settings } = operation;
+    const prepared = await operation.snapshot();
     if (prepared.missing) {
       result.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
       return result;
     }
-    const plan = await computePlan(env, prepared, calendar);
+    const plan = await computePlan(operation, prepared);
     result.snapshot = snapshotInfo(prepared);
-    const { insertion } = env.settings();
     for (const row of plan.rows) {
       if (!row.usable || !selected.has(row.period)) continue;
       const periodResult = {
@@ -2496,7 +2536,7 @@ async function executeBackfill(env, selection) {
           continue;
         }
         try {
-          const recognition = recognizeNote(env, note.path, calendar);
+          const recognition = operation.recognize(note.path);
           if (!recognition.recognized) {
             periodResult.failed += 1;
             result.failed += 1;
@@ -2504,20 +2544,20 @@ async function executeBackfill(env, selection) {
             continue;
           }
           if (note.state === "create") {
-            await ensureParentFolders(env, note.path);
-            if (await env.vault.exists(note.path)) {
+            await ensureParentFolders(vault, note.path);
+            if (await vault.exists(note.path)) {
               periodResult.skipped += 1;
               result.skipped += 1;
               continue;
             }
-            await env.vault.write(note.path, `${note.block}
+            await vault.write(note.path, `${note.block}
 `);
             periodResult.created += 1;
             result.created += 1;
             continue;
           }
-          const writeResult = await write(env.vault, note.path, {
-            insertion,
+          const writeResult = await write(vault, note.path, {
+            insertion: settings.insertion,
             existing: "keep",
             block: note.block
           });
@@ -2576,9 +2616,9 @@ function noPeriodOutcome() {
     notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), "nothing was written")}`
   });
 }
-async function todayPaths(env, calendar) {
-  const today = formatDayKey(calendar.now());
-  const notes = (await findPeriodNotes(env, calendar, { skipUnlistable: true })).filter(
+async function todayPaths(operation) {
+  const today = formatDayKey(operation.now);
+  const notes = (await operation.findNotes({ skipUnlistable: true })).filter(
     (note) => note.days.includes(today)
   );
   return PERIODS.flatMap(
@@ -2623,8 +2663,8 @@ function summary({
     results
   };
 }
-async function refreshPaths(env, calendar, paths, scope) {
-  const prepared = await prepareSnapshot(env);
+async function refreshPaths(operation, paths, scope) {
+  const prepared = await operation.snapshot();
   if (prepared.missing) {
     return stoppedOutcome({
       status: "no-data",
@@ -2638,7 +2678,7 @@ async function refreshPaths(env, calendar, paths, scope) {
   let failed = 0;
   for (const path of paths) {
     try {
-      const outcome2 = await decorateNote(env, path, "refresh", { prepared, calendar });
+      const outcome2 = await decorateNote(operation, path, "refresh");
       const nothingToShow = outcome2.reason === "no-renderable-data";
       const success = outcome2.status === "written" || outcome2.status === "unchanged" || nothingToShow;
       if (outcome2.status === "written") written += 1;
@@ -2673,7 +2713,7 @@ async function refreshPaths(env, calendar, paths, scope) {
     written,
     skipped,
     failed,
-    failedNames: results.filter((result) => result.failed).map((result) => keyOrTitleOf(env, result.path, calendar))
+    failedNames: results.filter((result) => result.failed).map((result) => keyOrTitleOf(operation, result.path))
   });
   return {
     action: "refresh",
@@ -2681,16 +2721,14 @@ async function refreshPaths(env, calendar, paths, scope) {
     snapshot: snapshotInfo(prepared)
   };
 }
-async function refreshToday(env) {
-  const calendar = readCalendarConfiguration(env);
-  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
-  return refreshPaths(env, calendar, await todayPaths(env, calendar), " for today");
+async function refreshToday(operation) {
+  if (usablePeriods(operation.calendar).length === 0) return noPeriodOutcome();
+  return refreshPaths(operation, await todayPaths(operation), " for today");
 }
-async function refreshAll(env) {
-  const calendar = readCalendarConfiguration(env);
-  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
-  const notes = await findPeriodNotes(env, calendar, { skipUnlistable: true });
-  return refreshPaths(env, calendar, notes.map((note) => note.path), "");
+async function refreshAll(operation) {
+  if (usablePeriods(operation.calendar).length === 0) return noPeriodOutcome();
+  const notes = await operation.findNotes({ skipUnlistable: true });
+  return refreshPaths(operation, notes.map((note) => note.path), "");
 }
 
 // src/weekend.ts
@@ -2872,7 +2910,7 @@ async function setupHealth(env) {
     filesystem ? readBackups(env) : Promise.resolve(null)
   ]);
   const snapshot = snapshotFacts(env, read);
-  const periodStates = periodStatus(env).map(periodState);
+  const periodStates = periodStatus(readCalendarConfiguration(env)).map(periodState);
   const problems = [];
   let backupsFacts;
   if (!filesystem) {
@@ -3019,18 +3057,19 @@ function withSections(settings, period, sections) {
   const periods = { ...settings.periods, [period]: { ...settings.periods[period], sections } };
   return { ...settings, periods };
 }
-function withStillOn(settings, period, section) {
-  if (!section) return settings;
+function withStillOn(facts, period, section) {
+  const { settings, calendar, now } = facts;
+  if (!section) return facts;
   const sections = { ...settings.periods[period].sections, [section]: true };
-  return withSections(settings, period, sections);
+  return { settings: withSections(settings, period, sections), calendar, now };
 }
-function renderExample(calendar, settings, period) {
-  const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], "YYYY-MM-DD", true);
+function renderExample(facts, period) {
+  const { moment: moment2 } = facts.calendar;
+  const date = moment2(EXAMPLE_REFERENCE_DATES[period], "YYYY-MM-DD", true);
   const rendered = renderPeriod(
     { period, days: periodDaysAt(period, date) },
     exampleSnapshot(),
-    settings,
-    { calendar, now: calendar.moment(EXAMPLE_NOW, "YYYY-MM-DDTHH:mm:ss", true) }
+    { ...facts, now: moment2(EXAMPLE_NOW, "YYYY-MM-DDTHH:mm:ss", true) }
   );
   return { rendered, date };
 }
@@ -3040,7 +3079,8 @@ function titleAndPath(calendar, period, date) {
   const path = periodNotePath(period, config.folder, config.format, date);
   return { title: withoutExtension(basenameOf(path)), path };
 }
-function previewOf(calendar, settings, period, view, snapshot) {
+function previewOf(facts, period, view, snapshot) {
+  const { calendar, now } = facts;
   const label = viewLabel(period, view);
   const empty = { period, view, label, nothing: null, markdown: "", sections: [], parts: {} };
   const shownAs = (rendered, date2) => {
@@ -3049,29 +3089,25 @@ function previewOf(calendar, settings, period, view, snapshot) {
     return { ...note, markdown: rendered.body, sections: rendered.sections, parts: rendered.parts };
   };
   if (view === "example") {
-    const { rendered, date: date2 } = renderExample(calendar, settings, period);
+    const { rendered, date: date2 } = renderExample(facts, period);
     return shownAs(rendered, date2);
   }
   if (!snapshot) return { ...empty, available: false, title: "", path: "" };
-  const now = calendar.now();
   const date = view === "last" ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  return shownAs(renderPeriod({ period, days: periodDaysAt(period, date) }, snapshot, settings, { calendar, now }), date);
+  return shownAs(renderPeriod({ period, days: periodDaysAt(period, date) }, snapshot, facts), date);
 }
-async function notePreview(env, period, view, { stillOn = null } = {}) {
+async function notePreview(operation, period, view, { stillOn = null } = {}) {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
   if (!PREVIEW_VIEWS.includes(view)) throw new Error(`unknown preview view ${view}`);
-  const calendar = readCalendarConfiguration(env);
-  const settings = withStillOn(env.settings(), period, stillOn);
-  const snapshot = view === "example" ? null : (await readSnapshot(env)).snapshot;
-  return previewOf(calendar, settings, period, view, snapshot);
+  const snapshot = view === "example" ? null : (await operation.snapshot()).snapshot;
+  return previewOf(withStillOn(operation, period, stillOn), period, view, snapshot);
 }
-async function notePreviews(env, period, { stillOn = null } = {}) {
+async function notePreviews(operation, period, { stillOn = null } = {}) {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
-  const calendar = readCalendarConfiguration(env);
-  const settings = withStillOn(env.settings(), period, stillOn);
-  const { snapshot } = await readSnapshot(env);
+  const facts = withStillOn(operation, period, stillOn);
+  const { snapshot } = await operation.snapshot();
   return Object.fromEntries(
-    PREVIEW_VIEWS.map((view) => [view, previewOf(calendar, settings, period, view, snapshot)])
+    PREVIEW_VIEWS.map((view) => [view, previewOf(facts, period, view, snapshot)])
   );
 }
 function sampleSettings(settings, period, section) {
@@ -3090,15 +3126,13 @@ function sampleText(body) {
   return firstRow ? `${lines[0]}
 ${firstRow}` : lines[0];
 }
-function sectionSamples(env, periods = []) {
-  const calendar = readCalendarConfiguration(env);
-  const settings = env.settings();
+function sectionSamples({ settings, calendar, now }, periods = []) {
   const samples = {};
   const order = [...periods.filter((period) => PERIODS.includes(period)), ...PERIODS];
   for (const period of order) {
     for (const section of applicableSections(period)) {
       if (samples[section]) continue;
-      const { rendered } = renderExample(calendar, sampleSettings(settings, period, section), period);
+      const { rendered } = renderExample({ settings: sampleSettings(settings, period, section), calendar, now }, period);
       samples[section] = { period, text: rendered.nothing ? "" : sampleText(rendered.body) };
     }
   }
@@ -3264,7 +3298,7 @@ function createEngine(env) {
       return recognizeNote(env, path);
     },
     periodStatus() {
-      return periodStatus(env);
+      return periodStatus(readCalendarConfiguration(env));
     },
     applicableSections(period) {
       return applicableSections(period);
@@ -3275,17 +3309,17 @@ function createEngine(env) {
     readSnapshot() {
       return readSnapshot(env);
     },
-    onNoteCreated(path) {
-      return decorateNote(env, path, "create");
+    async onNoteCreated(path) {
+      return decorateNote(openOperation(env, "build-and-save"), path, "create");
     },
-    refreshNote(path) {
-      return decorateNote(env, path, "refresh");
+    async refreshNote(path) {
+      return decorateNote(openOperation(env, "build-and-save"), path, "refresh");
     },
-    refreshToday() {
-      return refreshToday(env);
+    async refreshToday() {
+      return refreshToday(openOperation(env, "build-and-save"));
     },
-    refreshAll() {
-      return refreshAll(env);
+    async refreshAll() {
+      return refreshAll(openOperation(env, "build-and-save"));
     },
     discoverBackups() {
       return discoverBackups(env);
@@ -3305,14 +3339,14 @@ function createEngine(env) {
     setupHealth() {
       return setupHealth(env);
     },
-    notePreview(period, view, options) {
-      return notePreview(env, period, view, options);
+    async notePreview(period, view, options) {
+      return notePreview(openOperation(env, "read-file"), period, view, options);
     },
-    notePreviews(period, options) {
-      return notePreviews(env, period, options);
+    async notePreviews(period, options) {
+      return notePreviews(openOperation(env, "read-file"), period, options);
     },
     sectionSamples(periods) {
-      return sectionSamples(env, periods);
+      return sectionSamples(openOperation(env, "read-file"), periods);
     },
     periodRow(period) {
       return periodRow(env, period);

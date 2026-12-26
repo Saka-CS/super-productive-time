@@ -131,6 +131,7 @@
  *                        the rest and never throw.
  */
 
+import { readCalendarConfiguration } from './calendar.ts';
 import * as periods from './periods.ts';
 import type { PeriodRow, PeriodStatus, Recognition } from './periods.ts';
 import type { Period } from './settings.ts';
@@ -155,6 +156,7 @@ import * as previewModule from './preview.ts';
 import type { NotePreview, PreviewOptions, PreviewView, SectionSample } from './preview.ts';
 import * as importModule from './import.ts';
 import type { ImportPlan, ImportSourceEntry } from './import.ts';
+import { openOperation } from './operation.ts';
 import type { EngineEnv } from './env.ts';
 
 /** The operations above, bound to one environment. */
@@ -167,7 +169,7 @@ export function createEngine(env: EngineEnv) {
     },
 
     periodStatus(): PeriodStatus[] {
-      return periods.periodStatus(env);
+      return periods.periodStatus(readCalendarConfiguration(env));
     },
 
     applicableSections(period: Period): SectionKey[] {
@@ -182,20 +184,20 @@ export function createEngine(env: EngineEnv) {
       return snapshotModule.readSnapshot(env);
     },
 
-    onNoteCreated(path: string): Promise<NoteOutcome> {
-      return decorateNote(env, path, 'create');
+    async onNoteCreated(path: string): Promise<NoteOutcome> {
+      return decorateNote(openOperation(env, 'build-and-save'), path, 'create');
     },
 
-    refreshNote(path: string): Promise<NoteOutcome> {
-      return decorateNote(env, path, 'refresh');
+    async refreshNote(path: string): Promise<NoteOutcome> {
+      return decorateNote(openOperation(env, 'build-and-save'), path, 'refresh');
     },
 
-    refreshToday(): Promise<RefreshOutcome> {
-      return refreshModule.refreshToday(env);
+    async refreshToday(): Promise<RefreshOutcome> {
+      return refreshModule.refreshToday(openOperation(env, 'build-and-save'));
     },
 
-    refreshAll(): Promise<RefreshOutcome> {
-      return refreshModule.refreshAll(env);
+    async refreshAll(): Promise<RefreshOutcome> {
+      return refreshModule.refreshAll(openOperation(env, 'build-and-save'));
     },
 
     discoverBackups(): Promise<BackupsStatus> {
@@ -222,16 +224,16 @@ export function createEngine(env: EngineEnv) {
       return setupHealth(env);
     },
 
-    notePreview(period: Period, view: PreviewView, options?: PreviewOptions): Promise<NotePreview> {
-      return previewModule.notePreview(env, period, view, options);
+    async notePreview(period: Period, view: PreviewView, options?: PreviewOptions): Promise<NotePreview> {
+      return previewModule.notePreview(openOperation(env, 'read-file'), period, view, options);
     },
 
-    notePreviews(period: Period, options?: PreviewOptions): Promise<Record<PreviewView, NotePreview>> {
-      return previewModule.notePreviews(env, period, options);
+    async notePreviews(period: Period, options?: PreviewOptions): Promise<Record<PreviewView, NotePreview>> {
+      return previewModule.notePreviews(openOperation(env, 'read-file'), period, options);
     },
 
     sectionSamples(periods?: readonly Period[]): Partial<Record<SectionKey, SectionSample>> {
-      return previewModule.sectionSamples(env, periods);
+      return previewModule.sectionSamples(openOperation(env, 'read-file'), periods);
     },
 
     periodRow(period: Period): PeriodRow {

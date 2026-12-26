@@ -3,19 +3,16 @@
 // Everything here is a no-op with an explanation when it cannot act. No
 // function throws; the adapter can call any of these from a vault event.
 
-import { recognizeNote } from './periods.ts';
 import type { UnrecognizedNote } from './periods.ts';
-import { readCalendarConfiguration } from './calendar.ts';
-import type { CalendarConfiguration } from './calendar.ts';
 import {
   TRY_AGAIN,
   logFailure,
   recognitionText,
   noRenderableActivityText,
 } from './diagnosis.ts';
-import type { EngineEnv } from './env.ts';
-import { prepareSnapshot, snapshotInfo, formatAge } from './snapshot.ts';
-import type { MissingSnapshotReason, PreparedSnapshot, SnapshotInfo } from './snapshot.ts';
+import type { Operation } from './operation.ts';
+import { snapshotInfo, formatAge } from './snapshot.ts';
+import type { MissingSnapshotReason, SnapshotInfo } from './snapshot.ts';
 import { renderPeriod } from './render.ts';
 import * as hoursBlock from './hours-block.ts';
 import type { MarkerReason, NoteMarkers, SkippedRegion } from './hours-block.ts';
@@ -49,20 +46,6 @@ export interface NoteOutcome {
   reason: NoteOutcomeReason | null;
   /** what to tell the person, or null to stay silent */
   notice: string | null;
-}
-
-/** What a bulk operation already built once. */
-interface SharedWork {
-  /**
-   * The snapshot, built and read once so every note renders from one snapshot
-   * instead of one backup per note.
-   */
-  prepared?: PreparedSnapshot | null;
-  /**
-   * The operation's calendar configuration; a single-note operation builds its
-   * own.
-   */
-  calendar?: CalendarConfiguration | null;
 }
 
 export const NOTICE_PREFIX = 'Super Productive Time: ';
@@ -131,24 +114,22 @@ function notFoundNotice(): string {
 }
 
 export async function decorateNote(
-  env: EngineEnv,
+  operation: Operation,
   path: string,
   action: NoteAction,
-  { prepared = null, calendar = null }: SharedWork = {},
 ): Promise<NoteOutcome> {
   const outcome = emptyOutcome(action);
 
   try {
-    const calendarConfig = calendar || readCalendarConfiguration(env);
+    const { vault, settings } = operation;
 
-    const content = await env.vault.read(path);
+    const content = await vault.read(path);
     if (typeof content !== 'string') {
       outcome.reason = 'note-not-found';
       if (action === 'refresh') outcome.notice = notFoundNotice();
       return outcome;
     }
 
-    const settings = env.settings();
     const markers = hoursBlock.inspect(content, settings.insertion);
 
     if (action === 'create') {
@@ -162,7 +143,7 @@ export async function decorateNote(
 
     // Only a periodic note's markers matter: any other note, a new one included,
     // is never told to repair them.
-    const recognition = recognizeNote(env, path, calendarConfig);
+    const recognition = operation.recognize(path);
     if (!recognition.recognized) {
       outcome.reason = recognition.reason;
       if (action === 'refresh') {
@@ -184,8 +165,8 @@ export async function decorateNote(
 
     // Desktop rebuilds before every render; a phone uses the snapshot sync
     // delivered. A failed rebuild is not fatal while an older snapshot stands.
-    // A bulk operation passes the one prepared snapshot it already built.
-    const current = prepared || (await prepareSnapshot(env));
+    // Every note of a bulk operation gets the same one.
+    const current = await operation.snapshot();
     const { snapshot, ageMs, missing } = current;
     outcome.snapshot = snapshotInfo(current);
 
@@ -197,10 +178,7 @@ export async function decorateNote(
     }
 
     // Nothing to show: write nothing, leave any block already there, and say so.
-    const rendered = renderPeriod(recognition, snapshot, settings, {
-      calendar: calendarConfig,
-      now: calendarConfig.now(),
-    });
+    const rendered = renderPeriod(recognition, snapshot, operation);
     if (rendered.nothing) {
       outcome.reason = 'no-renderable-data';
       outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action)}`;
@@ -209,7 +187,7 @@ export async function decorateNote(
 
     // The note may have changed since it was read above (sync, another command),
     // so the outcome reports only what the write says happened.
-    const result = await hoursBlock.write(env.vault, path, {
+    const result = await hoursBlock.write(vault, path, {
       insertion: settings.insertion,
       existing: action === 'create' ? 'keep' : 'replace',
       block: rendered.block,

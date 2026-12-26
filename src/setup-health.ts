@@ -12,6 +12,7 @@ import * as snapshotModule from './snapshot.ts';
 import type { SnapshotRead } from './snapshot.ts';
 import * as discoverModule from './discover.ts';
 import type { BackupsStatus } from './discover.ts';
+import { readCalendarConfiguration } from './calendar.ts';
 import type { EngineEnv } from './env.ts';
 import { PERIOD_LABELS } from './settings.ts';
 import type { Period } from './settings.ts';
@@ -235,7 +236,7 @@ export async function setupHealth(env: EngineEnv): Promise<SetupHealth> {
     filesystem ? readBackups(env) : Promise.resolve(null),
   ]);
   const snapshot = snapshotFacts(env, read);
-  const periodStates = periods.periodStatus(env).map(periodState);
+  const periodStates = periods.periodStatus(readCalendarConfiguration(env)).map(periodState);
   const problems: HealthProblem[] = [];
 
   // Backups: only a desktop reads them. Without them an existing snapshot
