@@ -14,7 +14,7 @@ import { readSnapshot } from './snapshot.ts';
 import type { StoredSnapshot } from './snapshot.ts';
 import { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath, withoutExtension } from './periods.ts';
 import { SECTION_ADD_ONS, applicableSections, renderPeriod } from './render.ts';
-import type { NothingReason, NothingToShow, RenderedBlock, SectionParts } from './render.ts';
+import type { NothingReason, PeriodRendering, SectionParts } from './render.ts';
 import type { SectionKey } from './sections.ts';
 import { PERIODS } from './settings.ts';
 import type { Period, PeriodSettings, PluginSettings } from './settings.ts';
@@ -95,7 +95,7 @@ function renderExample(
   calendar: CalendarConfiguration,
   settings: PluginSettings,
   period: Period,
-): { rendered: RenderedBlock | NothingToShow; date: moment.Moment } {
+): { rendered: PeriodRendering; date: moment.Moment } {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
   const rendered = renderPeriod(
     { period, days: periodDaysAt(period, date) },
@@ -131,7 +131,7 @@ function previewOf(
 ): NotePreview {
   const label = viewLabel(period, view);
   const empty = { period, view, label, nothing: null, markdown: '', sections: [], parts: {} };
-  const shownAs = (rendered: RenderedBlock | NothingToShow, date: moment.Moment): NotePreview => {
+  const shownAs = (rendered: PeriodRendering, date: moment.Moment): NotePreview => {
     const note = { ...empty, available: true, ...titleAndPath(calendar, period, date) };
     if (rendered.nothing) return { ...note, nothing: rendered.nothing };
     return { ...note, markdown: rendered.body, sections: rendered.sections, parts: rendered.parts };

@@ -133,7 +133,8 @@ Tasks created adds to Tasks done, Share change adds to Project table.
 the example.
 
 **Note preview** — The hours block a period's note would get under the current settings, shown
-before anything is written. It shows one of three views: last, so far or example.
+before anything is written, or why it would get none. It shows one of three views: last, so far or
+example.
 
 **Last** — The most recent completed period, from the hours snapshot.
 

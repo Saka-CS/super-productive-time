@@ -170,7 +170,7 @@ test('the activity backup carries every activity shape the acceptance run needs'
 test('the expected markdown is written by hand, not derived from the renderer', () => {
   const source = fs.readFileSync(path.join(__dirname, 'acceptance', 'expected.js'), 'utf8');
   assert.doesNotMatch(source, /require\(['"]\.\.\/\.\.\/super-productive-time/);
-  assert.doesNotMatch(source, /renderBlock|formatHours|periodTotals/);
+  assert.doesNotMatch(source, /renderPeriod|formatHours|render\.ts/);
 });
 
 test('the acceptance command and its record exist', () => {

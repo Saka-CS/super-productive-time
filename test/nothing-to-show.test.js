@@ -74,8 +74,8 @@ function blockIn(text) {
 test('the preview has no block and says why, while keeping the note name', async () => {
   const cases = [
     [withOnly(), TODAY_TRACKED, 'no-section-on'],
-    [withOnly('focusSessions'), TODAY_TRACKED, 'nothing-to-show'],
-    [withOnly('total', 'trackedDays'), { '2026-01-10': { Thesis: HOUR } }, 'nothing-to-show'],
+    [withOnly('focusSessions'), TODAY_TRACKED, 'sections-empty'],
+    [withOnly('total', 'trackedDays'), { '2026-01-10': { Thesis: HOUR } }, 'sections-empty'],
   ];
   for (const [settings, days, nothing] of cases) {
     const { env: e } = env({ settings, days });
@@ -87,6 +87,15 @@ test('the preview has no block and says why, while keeping the note name', async
     assert.deepEqual(preview.sections, []);
     assert.equal(preview.title, '2026-12-14');
     assert.equal(preview.path, DAILY);
+  }
+});
+
+test('an add-on left on without the section it adds to does not count as turned on', async () => {
+  for (const name of ['tasksCreated', 'shareChange']) {
+    const { env: e } = env({ settings: withOnly(name) });
+    const preview = await createEngine(e).notePreview('weekly', 'example');
+
+    assert.equal(preview.nothing, 'no-section-on', name);
   }
 });
 

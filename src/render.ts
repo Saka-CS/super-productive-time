@@ -19,7 +19,7 @@ import { hasWeekendShare } from './weekdays.ts';
 export { APPLICABLE_SECTIONS, SECTION_ADD_ONS };
 
 /** The part of a recognised note that rendering reads. */
-export type RenderedPeriod = Pick<RecognizedNote, 'period' | 'days'>;
+type PeriodToRender = Pick<RecognizedNote, 'period' | 'days'>;
 
 /** What one operation supplies to every block it renders. */
 export interface RenderContext {
@@ -49,7 +49,7 @@ type SectionPart = PartOf<'stat'> | PartOf<'table'> | ColumnPart;
 export type SectionParts = Partial<Record<SectionKey, SectionPart>>;
 
 /** A period's rendered hours block, and what it shows. */
-export interface RenderedBlock {
+interface RenderedBlock {
   nothing: null;
   /** the block, markers included */
   block: string;
@@ -63,13 +63,16 @@ export interface RenderedBlock {
   parts: SectionParts;
 }
 
-/** Why a period has no hours block: no section is on, or those that are have nothing to show. */
-export type NothingReason = 'no-section-on' | 'nothing-to-show';
+/** Why a period has no hours block: no section is on, or those that are on would show nothing. */
+export type NothingReason = 'no-section-on' | 'sections-empty';
 
 /** A period whose note gets no hours block. */
-export interface NothingToShow {
+interface NothingToShow {
   nothing: NothingReason;
 }
+
+/** What a period's note would get: its hours block, or nothing to show. */
+export type PeriodRendering = RenderedBlock | NothingToShow;
 
 /** A project's tracked hours in the period. */
 interface ProjectTotal {
@@ -796,13 +799,18 @@ function renderBody({
  * The text uses LF line endings; hours-block.ts gives it the note's own.
  */
 export function renderPeriod(
-  { period, days: periodDays }: RenderedPeriod,
+  { period, days: periodDays }: PeriodToRender,
   snapshot: StoredSnapshot | null,
   settings: PluginSettings,
   { calendar, now }: RenderContext,
-): RenderedBlock | NothingToShow {
+): PeriodRendering {
   const { sections: switches } = settings.periods[period];
-  if (!APPLICABLE_SECTIONS[period].some((section) => switches[section])) return { nothing: 'no-section-on' };
+  // An add-on left on without the section it adds to is not on: it cannot appear.
+  const anyOn = APPLICABLE_SECTIONS[period].some((section) => {
+    const base = SECTION_ADD_ONS[section];
+    return switches[section] && (!base || switches[base]);
+  });
+  if (!anyOn) return { nothing: 'no-section-on' };
 
   const { moment, weekendDays } = calendar;
   const days = (snapshot && snapshot.days) || {};
@@ -823,7 +831,7 @@ export function renderPeriod(
   // Focus and Tasks done are shown only with a positive count.
   const renderable =
     totals.totalMs > 0 ? sections.length > 0 : sections.includes('focusSessions') || sections.includes('tasksDone');
-  if (!renderable) return { nothing: 'nothing-to-show' };
+  if (!renderable) return { nothing: 'sections-empty' };
   return {
     nothing: null,
     block: `${MARKERS.start}\n${body}\n${MARKERS.end}`,

@@ -303,7 +303,7 @@ test('an unknown backfill reason falls back to the generic row without the raw c
   });
 });
 
-test('a plan with no tracked hours or enabled activity says how to create them', async () => {
+test('a plan with nothing to show says how to get something to backfill', async () => {
   const { env } = createEnv({
     now: NOW,
     calendar: fivePeriodConfig(),

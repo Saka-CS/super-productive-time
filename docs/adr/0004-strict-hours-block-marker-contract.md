@@ -133,8 +133,8 @@ arrived: the note is already fine, so there is nothing to ask the person to do.
 
 An existing note is written only when the outer comparison says a write is
 needed. The write goes through Obsidian's atomic process operation, whose callback
-re-reads the latest content, re-parses it, re-renders with the latest line ending,
-and re-applies the block:
+re-reads the latest content, re-parses it, and re-applies the rendered block with the
+latest line ending:
 
 - if the latest note is ambiguous or malformed, the callback returns it unchanged;
 - if it has a complete block and the operation is create or backfill, the callback

@@ -156,7 +156,7 @@ ticking it brings the line back (the glow, mark, strike-out and a hovered row's 
 checked by hand). A period with every section off shows `Nothing is turned on, so
 this note gets no block.`, and refreshing such a note leaves it unchanged. A view whose sections
 have nothing to show, such as Today before anything is tracked, stays in the data switch and shows
-`The sections turned on have nothing to show, so this note gets no block.`; ticking a section there
+`The sections turned on have nothing to show, so this note gets no block.`; ticking or clearing a section there
 switches to Example and says so. With every period off there is no card. On mobile, with no snapshot,
 only Example is offered.
 

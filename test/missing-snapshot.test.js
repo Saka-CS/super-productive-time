@@ -178,7 +178,7 @@ for (const item of CASES) {
   });
 }
 
-test('a snapshot whose period is empty still says the period has no tracked hours', async () => {
+test('a snapshot whose period is empty still says the period has nothing to show', async () => {
   const { env } = envFor({ options: { backups: { 'backup.json': backup() } } });
 
   const outcome = await createEngine(env).refreshNote(WEEKLY);

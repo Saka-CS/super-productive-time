@@ -104,10 +104,8 @@
  * `planBackfill()`       read-only plan for the backfill command. On desktop it
  *                        counts from a snapshot built in memory; it never
  *                        writes the snapshot or a note, or creates a folder. A row is
- *                        present only when that period has an eligible day:
- *                        tracked hours, or a positive focus or tasks-done
- *                        count whose section is enabled for that period. Notes
- *                        exist only for keys with an eligible day;
+ *                        present, and a note planned, only for periods with
+ *                        renderable activity (glossary);
  *                        `trackedDays` still counts tracked-hour days only.
  *                        Periods that are not set up carry zero counts and a
  *                        human-readable reason and cannot be selected.

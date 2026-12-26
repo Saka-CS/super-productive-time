@@ -123,7 +123,7 @@ test('refresh replaces only the region between the markers', async () => {
   );
 });
 
-test('a week with no tracked days and no enabled details leaves the note alone instead of rendering an empty table', async () => {
+test('a week with no tracked days and nothing else to show leaves the note alone instead of rendering an empty table', async () => {
   const { env, readFile, writes } = createEnv({
     now: NOW,
     calendar: weeklyOnlyConfig(),

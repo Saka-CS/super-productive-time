@@ -1798,7 +1798,11 @@ function renderBody({
 }
 function renderPeriod({ period, days: periodDays }, snapshot, settings, { calendar, now }) {
   const { sections: switches } = settings.periods[period];
-  if (!APPLICABLE_SECTIONS[period].some((section) => switches[section])) return { nothing: "no-section-on" };
+  const anyOn = APPLICABLE_SECTIONS[period].some((section) => {
+    const base = SECTION_ADD_ONS[section];
+    return switches[section] && (!base || switches[base]);
+  });
+  if (!anyOn) return { nothing: "no-section-on" };
   const { moment: moment2, weekendDays } = calendar;
   const days = snapshot && snapshot.days || {};
   const totals = periodTotals(days, periodDays);
@@ -1816,7 +1820,7 @@ function renderPeriod({ period, days: periodDays }, snapshot, settings, { calend
     now
   });
   const renderable = totals.totalMs > 0 ? sections.length > 0 : sections.includes("focusSessions") || sections.includes("tasksDone");
-  if (!renderable) return { nothing: "nothing-to-show" };
+  if (!renderable) return { nothing: "sections-empty" };
   return {
     nothing: null,
     block: `${MARKERS.start}
@@ -2300,11 +2304,13 @@ function periodsToShow(calendar, period, days, snapshot, settings) {
     if (!dates.has(firstDay)) dates.set(firstDay, date);
   }
   const now = calendar.now();
+  const shown = /* @__PURE__ */ new Map();
   for (const [firstDay, date] of dates) {
     const held = { period, days: periodDaysAt(period, date) };
-    if (renderPeriod(held, snapshot, settings, { calendar, now }).nothing) dates.delete(firstDay);
+    const rendered = renderPeriod(held, snapshot, settings, { calendar, now });
+    if (!rendered.nothing) shown.set(firstDay, { date, block: rendered.block });
   }
-  return dates;
+  return shown;
 }
 async function readText(env, path) {
   try {
@@ -2359,10 +2365,10 @@ async function computePlan(env, prepared, calendar = null) {
     const calendarConfig = calendar || readCalendarConfiguration(env);
     const settings = env.settings();
     const candidates = candidateDays(snapshot);
-    const datesByPeriod = new Map(
+    const shownByPeriod = new Map(
       PERIODS.map((period) => [period, periodsToShow(calendarConfig, period, candidates, snapshot, settings)])
     );
-    if (PERIODS.every((period) => datesByPeriod.get(period).size === 0)) {
+    if (PERIODS.every((period) => shownByPeriod.get(period).size === 0)) {
       plan.summary = selectionSummary(plan, defaultSelection(plan));
       plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
@@ -2372,8 +2378,8 @@ async function computePlan(env, prepared, calendar = null) {
     );
     const existingNotes = await findPeriodNotes(env, calendarConfig);
     for (const period of PERIODS) {
-      const dates = datesByPeriod.get(period);
-      if (dates.size === 0) continue;
+      const shown = shownByPeriod.get(period);
+      if (shown.size === 0) continue;
       const status = statusByPeriod.get(period);
       const usable = status.usable;
       const row = {
@@ -2393,7 +2399,7 @@ async function computePlan(env, prepared, calendar = null) {
         plan.rows.push(row);
         continue;
       }
-      for (const [firstDay, date] of dates) {
+      for (const [firstDay, { date, block }] of shown) {
         const name = periodNoteName(period, calendarConfig.periods[period].format, date);
         const path = notePathOf(calendarConfig.periods[period].folder, name);
         const existing = existingNotes.filter((note2) => note2.period === period && note2.startDate === firstDay).map((note2) => note2.path);
@@ -2401,7 +2407,7 @@ async function computePlan(env, prepared, calendar = null) {
           const recognition = recognizeNote(env, path, calendarConfig);
           if (recognition.recognized && recognition.period !== period) continue;
         }
-        const note = await planNote(env, { name, path, existing }, settings.insertion);
+        const note = { ...await planNote(env, { name, path, existing }, settings.insertion), block };
         row[note.state] += 1;
         row.notes.push(note);
       }
@@ -2473,10 +2479,7 @@ async function executeBackfill(env, selection) {
     }
     const plan = await computePlan(env, prepared, calendar);
     result.snapshot = snapshotInfo(prepared);
-    const { snapshot } = prepared;
-    const settings = env.settings();
-    const insertion = settings.insertion;
-    const now = calendar.now();
+    const { insertion } = env.settings();
     for (const row of plan.rows) {
       if (!row.usable || !selected.has(row.period)) continue;
       const periodResult = {
@@ -2500,12 +2503,6 @@ async function executeBackfill(env, selection) {
             result.errors.push({ path: note.path, reason: recognition.reason });
             continue;
           }
-          const rendered = renderPeriod(recognition, snapshot, settings, { calendar, now });
-          if (rendered.nothing) {
-            periodResult.skipped += 1;
-            result.skipped += 1;
-            continue;
-          }
           if (note.state === "create") {
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
@@ -2513,7 +2510,7 @@ async function executeBackfill(env, selection) {
               result.skipped += 1;
               continue;
             }
-            await env.vault.write(note.path, `${rendered.block}
+            await env.vault.write(note.path, `${note.block}
 `);
             periodResult.created += 1;
             result.created += 1;
@@ -2522,7 +2519,7 @@ async function executeBackfill(env, selection) {
           const writeResult = await write(env.vault, note.path, {
             insertion,
             existing: "keep",
-            block: rendered.block
+            block: note.block
           });
           if (writeResult.status !== "written") {
             periodResult.skipped += 1;
@@ -3858,7 +3855,7 @@ var GONE_REDUCED_MS = 250;
 var SCROLL_MARGIN_PX = 28;
 var NOTHING_TEXT = {
   "no-section-on": "Nothing is turned on, so this note gets no block.",
-  "nothing-to-show": "The sections turned on have nothing to show, so this note gets no block."
+  "sections-empty": "The sections turned on have nothing to show, so this note gets no block."
 };
 function createPreviewState() {
   return { period: null, view: "example" };

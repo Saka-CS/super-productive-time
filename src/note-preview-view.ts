@@ -72,7 +72,7 @@ const SCROLL_MARGIN_PX = 28;
 /** What the card says in place of the block when the note gets none. */
 const NOTHING_TEXT: Record<NothingReason, string> = {
   'no-section-on': 'Nothing is turned on, so this note gets no block.',
-  'nothing-to-show': 'The sections turned on have nothing to show, so this note gets no block.',
+  'sections-empty': 'The sections turned on have nothing to show, so this note gets no block.',
 };
 
 /** A fresh preview state: no period picked yet, Example. The tab keeps it while Settings stays open. */
