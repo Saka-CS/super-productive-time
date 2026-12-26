@@ -13,8 +13,8 @@ import type { EngineEnv } from './env.ts';
 import { readSnapshot } from './snapshot.ts';
 import type { StoredSnapshot } from './snapshot.ts';
 import { UNIT_BY_PERIOD, basenameOf, periodDaysAt, periodNotePath, withoutExtension } from './periods.ts';
-import { SECTION_ADD_ONS, applicableSections, renderBlockBody } from './render.ts';
-import type { RenderedBody, SectionParts } from './render.ts';
+import { SECTION_ADD_ONS, applicableSections, renderPeriod } from './render.ts';
+import type { NothingReason, NothingToShow, RenderedBlock, SectionParts } from './render.ts';
 import type { SectionKey } from './sections.ts';
 import { PERIODS } from './settings.ts';
 import type { Period, PeriodSettings, PluginSettings } from './settings.ts';
@@ -34,7 +34,9 @@ export interface NotePreview {
   available: boolean;
   title: string;
   path: string;
-  /** the block without its markers */
+  /** why the note gets no hours block; null when it gets one, or when the view is unavailable */
+  nothing: NothingReason | null;
+  /** the block without its markers; empty when there is none */
   markdown: string;
   /** the sections that actually appear in it, in block order */
   sections: SectionKey[];
@@ -93,15 +95,15 @@ function renderExample(
   calendar: CalendarConfiguration,
   settings: PluginSettings,
   period: Period,
-): RenderedBody & { date: moment.Moment } {
+): { rendered: RenderedBlock | NothingToShow; date: moment.Moment } {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], 'YYYY-MM-DD', true);
-  const rendered = renderBlockBody(
+  const rendered = renderPeriod(
     { period, days: periodDaysAt(period, date) },
     exampleSnapshot(),
     settings,
     { calendar, now: calendar.moment(EXAMPLE_NOW, 'YYYY-MM-DDTHH:mm:ss', true) },
   );
-  return { ...rendered, date };
+  return { rendered, date };
 }
 
 /**
@@ -128,20 +130,20 @@ function previewOf(
   snapshot: StoredSnapshot | null,
 ): NotePreview {
   const label = viewLabel(period, view);
+  const empty = { period, view, label, nothing: null, markdown: '', sections: [], parts: {} };
+  const shownAs = (rendered: RenderedBlock | NothingToShow, date: moment.Moment): NotePreview => {
+    const note = { ...empty, available: true, ...titleAndPath(calendar, period, date) };
+    if (rendered.nothing) return { ...note, nothing: rendered.nothing };
+    return { ...note, markdown: rendered.body, sections: rendered.sections, parts: rendered.parts };
+  };
   if (view === 'example') {
-    const { body, sections, parts, date } = renderExample(calendar, settings, period);
-    return { period, view, label, available: true, ...titleAndPath(calendar, period, date), markdown: body, sections, parts };
+    const { rendered, date } = renderExample(calendar, settings, period);
+    return shownAs(rendered, date);
   }
-  if (!snapshot) {
-    return { period, view, label, available: false, title: '', path: '', markdown: '', sections: [], parts: {} };
-  }
+  if (!snapshot) return { ...empty, available: false, title: '', path: '' };
   const now = calendar.now();
   const date = view === 'last' ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
-    calendar,
-    now,
-  });
-  return { period, view, label, available: true, ...titleAndPath(calendar, period, date), markdown: body, sections, parts };
+  return shownAs(renderPeriod({ period, days: periodDaysAt(period, date) }, snapshot, settings, { calendar, now }), date);
 }
 
 /**
@@ -226,8 +228,8 @@ export function sectionSamples(
   for (const period of order) {
     for (const section of applicableSections(period)) {
       if (samples[section]) continue;
-      const { body } = renderExample(calendar, sampleSettings(settings, period, section), period);
-      samples[section] = { period, text: sampleText(body) };
+      const { rendered } = renderExample(calendar, sampleSettings(settings, period, section), period);
+      samples[section] = { period, text: rendered.nothing ? '' : sampleText(rendered.body) };
     }
   }
   return samples;

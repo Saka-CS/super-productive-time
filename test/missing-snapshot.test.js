@@ -186,7 +186,7 @@ test('a snapshot whose period is empty still says the period has no tracked hour
   assert.equal(outcome.reason, 'no-renderable-data');
   assert.equal(
     outcome.notice,
-    `${PREFIX}2026-W51 has no tracked hours or enabled details; left the note unchanged.`,
+    `${PREFIX}2026-W51 has nothing to show in the sections turned on; left the note unchanged.`,
   );
 });
 

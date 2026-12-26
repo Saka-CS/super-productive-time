@@ -44,7 +44,8 @@
  *                        the note preview (src/preview.ts): the hours block
  *                        `period`'s note would get in `view` ('example',
  *                        'last' or 'soFar'), with its title, path, the
- *                        sections it shows and where each sits. Never writes.
+ *                        sections it shows and where each sits, or why the
+ *                        note gets no block (`nothing`). Never writes.
  * `notePreviews(period, {stillOn})`
  *                        every view of that note at once, keyed by view, from
  *                        one read of the hours snapshot.

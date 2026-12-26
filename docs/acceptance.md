@@ -154,7 +154,10 @@ Markdown. With the hours snapshot the load-time rebuild wrote, the data switch o
 Settings goes back to the Example. Clearing Daily Tasks done redraws the note without the tasks line,
 ticking it brings the line back (the glow, mark, strike-out and a hovered row's light of #72 are
 checked by hand). A period with every section off shows `Nothing is turned on, so
-this note gets no block.`; with every period off there is no card. On mobile, with no snapshot,
+this note gets no block.`, and refreshing such a note leaves it unchanged. A view whose sections
+have nothing to show, such as Today before anything is tracked, stays in the data switch and shows
+`The sections turned on have nothing to show, so this note gets no block.`; ticking a section there
+switches to Example and says so. With every period off there is no card. On mobile, with no snapshot,
 only Example is offered.
 
 ## Import (scenario U)
@@ -335,13 +338,13 @@ Checks, with every new section switched on for every period (plus `change` on ye
   5 / 31 = 0.1613, i.e. −0.0280 → `-0.03 h/day` and −17%.
 - **Old `No tracked time.` blocks** — on 2026-12-12 (renderable) the old block is replaced by the
   focus-only block and the journal around it is untouched; on 2026-12-09 (nothing renderable) the
-  note stays byte-identical with `Super Productive Time: 2026-12-09 has no tracked hours or enabled
-  details; left the note unchanged.`
+  note stays byte-identical with `Super Productive Time: 2026-12-09 has nothing to show in the
+  sections turned on; left the note unchanged.`
 - **Nothing renderable on create** — a new daily note for 2026-12-10 stays byte-identical with
-  `Super Productive Time: 2026-12-10 has no tracked hours or enabled details; nothing was added.`
+  `Super Productive Time: 2026-12-10 has nothing to show in the sections turned on; nothing was added.`
 - **Bulk refresh** — `Refresh all periodic notes` over the 12 notes reported `Super Productive Time:
-  refreshed 10 periodic notes (snapshot just now); skipped 2 notes with no tracked hours or enabled
-  details.` and changed no byte.
+  refreshed 10 periodic notes (snapshot just now); skipped 2 notes with nothing to show in
+  the sections turned on.` and changed no byte.
 - **Setup health** — the snapshot line reads `10 tracked days · 12 activity days`.
 - **Old snapshots** — removing `activity` from the snapshot and rebuilding on desktop fills it in
   again. On a phone with an older snapshot (no `activity`) and every section on, the daily note

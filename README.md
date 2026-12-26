@@ -75,7 +75,7 @@ All devices must use the same config folder name. If you uninstall the plugin, t
 
 ## Common problems
 
-**No hours appear in a note.** Check that this kind of note is switched on, that the note is in the folder you chose, and that its title matches the filename format (for a daily format such as `YYYY/MM/DD`, its folders must match too). A period with no tracked hours gets a block only if it has tasks done or focus sessions and that section is on.
+**No hours appear in a note.** Check that this kind of note is switched on, that the note is in the folder you chose, and that its title matches the filename format (for a daily format such as `YYYY/MM/DD`, its folders must match too). A note gets a block only if at least one section that is on has something to show. A period with no tracked hours needs tasks done or focus sessions, with that section on.
 
 **The phone shows no hours.** The snapshot file has not reached it. See [Sync and phones](#sync-and-phones).
 

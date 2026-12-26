@@ -27,6 +27,7 @@
 import { PERIODS, PERIOD_SHORT_LABELS, PREVIEW_VIEWS, SECTION_LABELS, periodsOn } from './engine.ts';
 import type { Engine } from './engine.ts';
 import type { NotePreview, PreviewOptions, PreviewView } from './preview.ts';
+import type { NothingReason } from './render.ts';
 import type { SectionKey } from './sections.ts';
 import type { Period, PluginSettings } from './settings.ts';
 import { card, navBlock } from './settings-frame-view.ts';
@@ -67,6 +68,12 @@ const GONE_MS = 900;
 const GONE_REDUCED_MS = 250;
 /** Room left above a part scrolled to, so the line before it still shows. */
 const SCROLL_MARGIN_PX = 28;
+
+/** What the card says in place of the block when the note gets none. */
+const NOTHING_TEXT: Record<NothingReason, string> = {
+  'no-section-on': 'Nothing is turned on, so this note gets no block.',
+  'nothing-to-show': 'The sections turned on have nothing to show, so this note gets no block.',
+};
 
 /** A fresh preview state: no period picked yet, Example. The tab keeps it while Settings stays open. */
 export function createPreviewState(): PreviewState {
@@ -360,8 +367,8 @@ export class NotePreviewView {
     next.createDiv({ cls: 'spt-preview-path', text: preview.path });
     next.createDiv({ cls: 'spt-preview-title', text: preview.title });
     const block = next.createDiv({ cls: ['spt-preview-block', 'markdown-rendered'] });
-    if (!stillOn && this.nothingOn(period)) {
-      block.createDiv({ cls: 'spt-preview-empty', text: 'Nothing is turned on, so this note gets no block.' });
+    if (preview.nothing) {
+      block.createDiv({ cls: 'spt-preview-empty', text: NOTHING_TEXT[preview.nothing] });
     } else {
       await this.renderMarkdown(preview.markdown, block);
     }
@@ -391,12 +398,6 @@ export class NotePreviewView {
     if (previous && previous !== period) this.slideIn(next, PERIODS.indexOf(period) > PERIODS.indexOf(previous));
     this.onShow(period);
     return true;
-  }
-
-  /** Whether `period` has no section turned on at all. */
-  nothingOn(period: Period): boolean {
-    const sections = this.settings.periods[period].sections;
-    return !this.engine.applicableSections(period).some((section) => sections[section]);
   }
 
   /**

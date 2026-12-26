@@ -315,9 +315,8 @@ test('a plan with no tracked hours or enabled activity says how to create them',
 
   assert.equal(
     plan.notice,
-    'Super Productive Time: there are no tracked hours or enabled activity to backfill. ' +
-      'Track time in Super Productivity, or turn on Focus or Tasks done for a period ' +
-        'that has them, then try again.',
+    'Super Productive Time: there is nothing to backfill in the sections turned on. ' +
+      'Track time in Super Productivity, or turn on more sections, then try again.',
   );
 });
 

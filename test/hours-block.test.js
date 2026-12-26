@@ -15,7 +15,6 @@ const NOTE = 'Daily/2026-07-03.md';
 const START = '<!-- sp-hours:start -->';
 const END = '<!-- sp-hours:end -->';
 
-const render = (eol) => [START, 'new numbers', END].join(eol);
 const NEW_BLOCK = `${START}\nnew numbers\n${END}`;
 
 const PLAIN = '# Friday\n';
@@ -37,7 +36,7 @@ function makeNote(content) {
       hoursBlock.write(harness.env.vault, NOTE, {
         insertion: 'after-frontmatter',
         existing,
-        render,
+        block: NEW_BLOCK,
         ...options,
       }),
   };

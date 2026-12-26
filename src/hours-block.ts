@@ -83,8 +83,8 @@ interface WriteOptions {
   insertion: Insertion;
   /** what happens to a complete block already in the note */
   existing: 'replace' | 'keep';
-  /** renders the block with the given line ending; runs again for the latest text */
-  render: (eol: string) => string;
+  /** the rendered block, markers included, in any line ending: the note's own is used */
+  block: string;
 }
 
 /** What `write` did; its comment explains each status. */
@@ -434,7 +434,7 @@ function insertBlock(content: string, block: string, insertion: Insertion, eol: 
  */
 function place(
   current: string,
-  { insertion, existing, render }: WriteOptions,
+  { insertion, existing, block: rendered }: WriteOptions,
 ): { content: string; result: WriteResult } {
   const parsed = parseMarkers(current, insertion);
 
@@ -446,7 +446,7 @@ function place(
   }
 
   const eol = detectEol(current);
-  const block = convertEol(render(eol), eol);
+  const block = convertEol(rendered, eol);
   const content =
     parsed.state === 'complete'
       ? `${current.slice(0, parsed.spanStart!)}${block}${current.slice(parsed.spanEnd!)}`
@@ -494,12 +494,12 @@ export function inspect(content: string, insertion: Insertion): NoteMarkers {
 export async function write(
   vault: VaultAdapter,
   path: string,
-  { insertion, existing, render }: WriteOptions,
+  { insertion, existing, block }: WriteOptions,
 ): Promise<WriteResult> {
   if (existing !== 'replace' && existing !== 'keep') {
     throw new Error(`the existing-block rule must be 'replace' or 'keep', not ${String(existing)}`);
   }
-  const options: WriteOptions = { insertion, existing, render };
+  const options: WriteOptions = { insertion, existing, block };
 
   const content = await vault.read(path);
   if (typeof content !== 'string') return { status: 'not-found' };

@@ -118,8 +118,9 @@ averages per occurrence of the weekday. Never "by weekday".
 matching window, stated in percentage points. Never "share shift", "mix delta" or "drift".
 
 **Renderable activity** — What a period has to show: tracked hours, or a positive focus-session or
-tasks-done count for a section that period shows. A period without renderable activity gets no
-hours block.
+tasks-done count, that at least one section turned on for that period would show. Tracked hours that
+no section would show are not renderable activity. A period without renderable activity gets no hours
+block.
 
 **Section** — One part of an hours block that is turned on or off per period: a stat line (such as
 Total or Focus), a table (such as Project table or Weekday table), or a column added to a table.

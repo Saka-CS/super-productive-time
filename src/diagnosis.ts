@@ -396,19 +396,17 @@ const MISSING_SNAPSHOT_FALLBACK = {
 };
 
 const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
-  cause: 'there are no tracked hours or enabled activity to backfill',
-  hint:
-    'Track time in Super Productivity, or turn on Focus or Tasks done for a period ' +
-    'that has them, then try again.',
+  cause: 'there is nothing to backfill in the sections turned on',
+  hint: 'Track time in Super Productivity, or turn on more sections, then try again.',
 };
 
 /**
- * A period with no renderable activity: no tracked hours and no enabled focus
- * or tasks-done section with a positive count. The cause names the consequence
+ * A period with no renderable activity: none of its sections turned on has
+ * anything to show, whether or not it has tracked hours. The cause names the consequence
  * itself and carries no hint, matching the spec's single-sentence warning.
  */
 const NO_RENDERABLE_ACTIVITY = (key: string, action: NoteAction): CauseHint => ({
-  cause: `${key} has no tracked hours or enabled details; ${
+  cause: `${key} has nothing to show in the sections turned on; ${
     action === 'create' ? 'nothing was added' : 'left the note unchanged'
   }`,
   hint: null,
@@ -420,7 +418,7 @@ const NO_RENDERABLE_ACTIVITY = (key: string, action: NoteAction): CauseHint => (
  * summary's failure guidance is reserved for real failures.
  */
 const NO_RENDERABLE_ACTIVITY_SKIPPED = (count: number): CauseHint => ({
-  cause: `skipped ${count} ${count === 1 ? 'note' : 'notes'} with no tracked hours or enabled details`,
+  cause: `skipped ${count} ${count === 1 ? 'note' : 'notes'} with nothing to show in the sections turned on`,
   hint: null,
 });
 

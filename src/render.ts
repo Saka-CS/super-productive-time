@@ -30,8 +30,6 @@ export interface RenderContext {
   calendar: CalendarConfiguration;
   /** the operation's clock reading, in the private locale */
   now: moment.Moment;
-  /** the note's line ending (LF when absent) */
-  eol?: string;
 }
 
 interface PartOf<Kind extends SectionKind> {
@@ -50,12 +48,27 @@ type SectionPart = PartOf<'stat'> | PartOf<'table'> | ColumnPart;
 /** Each shown section's place in the block. */
 export type SectionParts = Partial<Record<SectionKey, SectionPart>>;
 
-/** A block without its markers, and what it shows. */
-export interface RenderedBody {
+/** A period's rendered hours block, and what it shows. */
+export interface RenderedBlock {
+  nothing: null;
+  /** the block, markers included */
+  block: string;
+  /** the block without its markers */
   body: string;
-  /** the sections it actually shows, in block order */
+  /**
+   * the sections it actually shows, in block order; one switched on can still
+   * be missing, such as a table with no rows
+   */
   sections: SectionKey[];
   parts: SectionParts;
+}
+
+/** Why a period has no hours block: no section is on, or those that are have nothing to show. */
+export type NothingReason = 'no-section-on' | 'nothing-to-show';
+
+/** A period whose note gets no hours block. */
+export interface NothingToShow {
+  nothing: NothingReason;
 }
 
 /** A project's tracked hours in the period. */
@@ -170,7 +183,7 @@ function periodActivity(activity: unknown, periodDays: readonly string[]): Activ
 }
 
 /** Totals for one period, taken only from snapshot days inside the period. */
-export function periodTotals(days: Record<string, unknown>, periodDays: readonly string[]): PeriodTotals {
+function periodTotals(days: Record<string, unknown>, periodDays: readonly string[]): PeriodTotals {
   const projectMs = new Map<string, number>();
   const trackedByDay = new Map<string, number>();
   let totalMs = 0;
@@ -212,7 +225,7 @@ const TABLE_SECTIONS = sectionsOfKind('table');
 const SHARE_CHANGE_COLUMN = 3;
 
 /**
- * Where each of `shown` (sections in block order, as `renderBlockBody` gives
+ * Where each of `shown` (sections in block order, as `renderBody` gives
  * them) sits in the rendered block: `stat` is the index-th bold stat,
  * `table` the index-th table, and `column` one column of the index-th table.
  * An add-on lives inside the part it adds to.
@@ -610,8 +623,7 @@ function hoursTable(
   {
     totalMs = null,
     extra = [],
-    eol = '\n',
-  }: { totalMs?: number | null; extra?: readonly ExtraColumn[]; eol?: string } = {},
+  }: { totalMs?: number | null; extra?: readonly ExtraColumn[] } = {},
 ): string {
   const showShare = totalMs !== null && settings.showShare;
   const extraColumns = showShare ? extra : [];
@@ -631,7 +643,7 @@ function hoursTable(
       return `| ${cells.join(' | ')} |`;
     }),
   ];
-  return lines.join(eol);
+  return lines.join('\n');
 }
 
 function projectTable(
@@ -639,14 +651,13 @@ function projectTable(
   totalMs: number,
   settings: PluginSettings,
   shareChange: ShareChange | null,
-  eol = '\n',
 ): string {
   const rows = projects.map((entry) => ({ label: entry.title, ms: entry.ms }));
   // A share change is never shown without the shares it compares.
   const extra: ExtraColumn[] = shareChange
     ? [{ heading: 'Δ share', cell: (row) => formatShareChange(shareChange.changeOf(row.label)) }]
     : [];
-  return hoursTable('Project', rows, settings, { totalMs, extra, eol });
+  return hoursTable('Project', rows, settings, { totalMs, extra });
 }
 
 /**
@@ -664,7 +675,6 @@ function renderBody({
   settings,
   moment,
   now,
-  eol = '\n',
 }: {
   period: Period;
   totals: PeriodTotals;
@@ -676,8 +686,7 @@ function renderBody({
   settings: PluginSettings;
   moment: PrivateDates['moment'];
   now: moment.Moment;
-  eol?: string;
-}): Omit<RenderedBody, 'parts'> {
+}): Pick<RenderedBlock, 'body' | 'sections'> {
   const shown: SectionKey[] = [];
   const { sections } = settings.periods[period];
   const heading = settings.heading.trim();
@@ -737,127 +746,89 @@ function renderBody({
   const stats = statLines
     .filter((line) => line.length > 0)
     .map((line) => line.join(STAT_SEPARATOR));
-  if (stats.length > 0) chunks.push(stats.join(eol));
+  if (stats.length > 0) chunks.push(stats.join('\n'));
   // Project, week and month tables describe tracked hours; a zero-hour period
   // rendered for its activity details has none to show.
-  if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
+  if (totals.totalMs <= 0) return { body: chunks.join('\n\n'), sections: shown };
   if (sectionEnabled(period, sections, 'projectTable') && totals.projects.length > 0) {
     // Without the share column there is no share to compare (hoursTable).
     const projectShareChange =
       sectionEnabled(period, sections, 'shareChange') && settings.showShare ? shareChange : null;
-    chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange));
     shown.push('projectTable');
     if (projectShareChange) shown.push('shareChange');
   }
   if (sectionEnabled(period, sections, 'weekTable')) {
     const rows = weekRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) {
-      chunks.push(hoursTable('Week', rows, settings, { eol }));
+      chunks.push(hoursTable('Week', rows, settings));
       shown.push('weekTable');
     }
   }
   if (sectionEnabled(period, sections, 'monthTable')) {
     const rows = monthRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) {
-      chunks.push(hoursTable('Month', rows, settings, { eol }));
+      chunks.push(hoursTable('Month', rows, settings));
       shown.push('monthTable');
     }
   }
   if (sectionEnabled(period, sections, 'weekdayTable')) {
     const rows = weekdayRows(moment, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) {
-      chunks.push(hoursTable('Weekday', rows, settings, { totalMs: totals.totalMs, eol }));
+      chunks.push(hoursTable('Weekday', rows, settings, { totalMs: totals.totalMs }));
       shown.push('weekdayTable');
     }
   }
 
-  return { body: chunks.join(`${eol}${eol}`), sections: shown };
+  return { body: chunks.join('\n\n'), sections: shown };
 }
 
 /**
- * Renderable activity: the one decision whether a period has anything to show.
+ * What a period's note would get: its hours block, or nothing to show.
  *
- * True when the period has positive tracked hours, or when the snapshot carries
- * activity data and an enabled, applicable focus-sessions or tasks-done section
- * has a positive count over `periodDays`. Tasks created never counts: it only
- * annotates a shown Tasks done line (ADR-0008). Rendering, note decoration, bulk
- * refresh and backfill all ask this, so a period is never written by one
- * surface and skipped by another. `periodDays` may be a single day.
+ * Refresh, create, backfill and the note preview all ask this, so none of them
+ * can disagree about a period. There is nothing to show without renderable
+ * activity (glossary): tracked hours that at least one section shows, or a
+ * shown focus-sessions or tasks-done count. A zero-hour period with only
+ * Total or Tracked days to show has none, and Tasks created never counts: it
+ * only annotates a shown Tasks done line (ADR-0008).
  *
- * @param periodDays local `YYYY-MM-DD` days of the period
+ * The text uses LF line endings; hours-block.ts gives it the note's own.
  */
-export function hasRenderableActivity(
-  period: Period,
-  periodDays: readonly string[],
+export function renderPeriod(
+  { period, days: periodDays }: RenderedPeriod,
   snapshot: StoredSnapshot | null,
   settings: PluginSettings,
-): boolean {
-  const totals = periodTotals((snapshot && snapshot.days) || {}, periodDays);
-  if (totals.totalMs > 0) return true;
-  const activity = periodActivity(snapshot && snapshot.activity, periodDays);
-  if (!activity) return false;
-  const sections = settings.periods[period].sections;
-  return (
-    (sectionEnabled(period, sections, 'focusSessions') && activity.focusSessions > 0) ||
-    (sectionEnabled(period, sections, 'tasksDone') && activity.tasksDone > 0)
-  );
-}
+  { calendar, now }: RenderContext,
+): RenderedBlock | NothingToShow {
+  const { sections: switches } = settings.periods[period];
+  if (!APPLICABLE_SECTIONS[period].some((section) => switches[section])) return { nothing: 'no-section-on' };
 
-/** The canonical marker-delimited block for a recognition + snapshot. */
-export function renderBlock(
-  recognition: RenderedPeriod,
-  snapshot: StoredSnapshot | null,
-  settings: PluginSettings,
-  context: RenderContext,
-): string {
-  const eol = context.eol || '\n';
-  const { body } = renderBlockBody(recognition, snapshot, settings, context);
-  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
-}
-
-/**
- * The block's body without its markers, and the sections it actually shows,
- * in block order. A section switched on can still be missing: a table with no
- * rows, Focus with no sessions. Same `context` as `renderBlock`.
- *
- * `parts` says where each shown section sits in the block (`sectionParts`).
- */
-export function renderBlockBody(
-  recognition: RenderedPeriod,
-  snapshot: StoredSnapshot | null,
-  settings: PluginSettings,
-  context: RenderContext,
-): RenderedBody {
-  const { calendar, now } = context;
-  const eol = context.eol || '\n';
   const { moment, weekendDays } = calendar;
   const days = (snapshot && snapshot.days) || {};
-  const totals = periodTotals(days, recognition.days);
-  const windows = matchingWindows({
-    period: recognition.period,
-    periodDays: recognition.days,
-    moment,
-    now,
-  });
+  const totals = periodTotals(days, periodDays);
+  const windows = matchingWindows({ period, periodDays, moment, now });
   const { body, sections } = renderBody({
-    period: recognition.period,
+    period,
     totals,
-    activity: periodActivity(snapshot && snapshot.activity, recognition.days),
-    change: periodChange({
-      period: recognition.period,
-      days,
-      windows,
-      periodDays: recognition.days,
-      moment,
-      now,
-    }),
+    activity: periodActivity(snapshot && snapshot.activity, periodDays),
+    change: periodChange({ period, days, windows, periodDays, moment, now }),
     shareChange: periodShareChange({ days, totals, windows }),
     weekendDays,
-    periodDays: recognition.days,
+    periodDays,
     settings,
     moment,
     now,
-    eol,
   });
-  return { body, sections, parts: sectionParts(sections) };
+  // Focus and Tasks done are shown only with a positive count.
+  const renderable =
+    totals.totalMs > 0 ? sections.length > 0 : sections.includes('focusSessions') || sections.includes('tasksDone');
+  if (!renderable) return { nothing: 'nothing-to-show' };
+  return {
+    nothing: null,
+    block: `${MARKERS.start}\n${body}\n${MARKERS.end}`,
+    body,
+    sections,
+    parts: sectionParts(sections),
+  };
 }

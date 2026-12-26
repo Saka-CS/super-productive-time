@@ -135,15 +135,15 @@ test('the section list names only what the Example note shows, add-ons included'
   assert.deepEqual((await engine.notePreview('daily', 'example')).sections, ['total']);
 });
 
-test('with nothing turned on the Example note has an empty block and no sections', async () => {
+test('with nothing turned on the Example note has no block and no sections', async () => {
   const { engine, settings } = previewEngine();
-  settings.heading = '';
   for (const name of Object.keys(settings.periods.yearly.sections)) {
     settings.periods.yearly.sections[name] = false;
   }
 
   const preview = await engine.notePreview('yearly', 'example');
 
+  assert.equal(preview.nothing, 'no-section-on');
   assert.equal(preview.markdown, '');
   assert.deepEqual(preview.sections, []);
   assert.equal(preview.title, '2025');

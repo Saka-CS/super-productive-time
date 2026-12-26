@@ -14,6 +14,19 @@ Amends: ADR-0002
 > statements below that every new section defaults off, so that an update rewrites no note, are
 > superseded; the plugin is unpublished, so there are no notes to protect. Everything else still
 > holds.
+>
+> **Amended 2026-12-26:** Tracked hours alone no longer make a period renderable: at least one
+> section that is on must show them. "Tracked hours: render normally" below is superseded for a
+> period whose sections would all be missing, such as one with every section off, or with only Focus
+> on and no focus sessions. It used to get a block holding only the heading, which is the
+> meaningless block this record rejects under "Alternatives considered". Such a period is handled
+> like any other with nothing renderable: refresh leaves the note unchanged, so a block written
+> before the sections were turned off keeps its old numbers. Removing that block was rejected,
+> because a snapshot missing some days would then delete correct blocks. The predicate is no longer
+> a separate question: rendering returns either the block or nothing to show, and refresh, create,
+> backfill and the note preview all use that answer. Backfill asks it once per period, not per day,
+> because change exists only for a whole period. The warning now says the period has nothing to show
+> in the sections turned on.
 
 ## Context
 

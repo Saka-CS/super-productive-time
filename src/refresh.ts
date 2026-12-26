@@ -36,8 +36,8 @@ export interface RefreshOutcome {
   /** notes whose bytes changed */
   written: number;
   /**
-   * notes left alone because their period has no renderable activity (no
-   * tracked hours and no section turned on to show)
+   * notes left alone because their period has no renderable activity
+   * (nothing to show in the sections turned on)
    */
   skipped: number;
   /** notes that could not be refreshed */

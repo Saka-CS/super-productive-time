@@ -7,6 +7,7 @@
 // rewriting a note that already has a complete hours block. A note backfill
 // creates holds only the hours block: no template is ever read or applied.
 
+import type moment from 'moment';
 import { PERIODS } from './settings.ts';
 import type { Period, PluginSettings } from './settings.ts';
 import * as periods from './periods.ts';
@@ -16,8 +17,7 @@ import type { CalendarConfiguration } from './calendar.ts';
 import * as snapshotModule from './snapshot.ts';
 import type { AvailableSnapshot, SnapshotInfo, StoredSnapshot } from './snapshot.ts';
 import { DAY_KEY, formatDayKey, isPlainObject } from './backups.ts';
-import { renderBlock, hasRenderableActivity } from './render.ts';
-import type { RenderContext, RenderedPeriod } from './render.ts';
+import { renderPeriod } from './render.ts';
 import * as hoursBlock from './hours-block.ts';
 import type { MarkerReason } from './hours-block.ts';
 import { NOTICE_PREFIX } from './decorate.ts';
@@ -164,38 +164,31 @@ function candidateDays(snapshot: StoredSnapshot | null): string[] {
 }
 
 /**
- * The days eligible for one period: the same renderable-activity decision a
- * render makes, asked one day at a time. Tracked-hour days always qualify;
- * focus-only or tasks-only days qualify only when that period shows them.
+ * The periods of one kind that hold any of `days` and whose note would get an
+ * hours block, in order: a date inside each, by the period's first day. Days
+ * are grouped by that day, not by their formatted name: a format may write a
+ * period's days differently.
  */
-function eligibleDays(
-  period: Period,
-  days: string[],
-  snapshot: StoredSnapshot | null,
-  settings: PluginSettings,
-): string[] {
-  return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
-}
-
-/**
- * The note names of the periods holding `days`, one per period, in order, by
- * the period's first day. Days are grouped by that day, not by their formatted
- * name: a format may write a period's days differently.
- */
-function noteNames(
+function periodsToShow(
   calendar: CalendarConfiguration,
   period: Period,
   days: string[],
-): Map<string, string> {
-  const names = new Map<string, string>();
+  snapshot: StoredSnapshot,
+  settings: PluginSettings,
+): Map<string, moment.Moment> {
+  const dates = new Map<string, moment.Moment>();
   for (const day of days) {
     const date = calendar.moment(day, 'YYYY-MM-DD', true);
     if (!date.isValid()) continue;
     const firstDay = formatDayKey(periods.firstDayOf(period, date));
-    if (names.has(firstDay)) continue;
-    names.set(firstDay, periods.periodNoteName(period, calendar.periods[period].format, date));
+    if (!dates.has(firstDay)) dates.set(firstDay, date);
   }
-  return names;
+  const now = calendar.now();
+  for (const [firstDay, date] of dates) {
+    const held = { period, days: periods.periodDaysAt(period, date) };
+    if (renderPeriod(held, snapshot, settings, { calendar, now }).nothing) dates.delete(firstDay);
+  }
+  return dates;
 }
 
 /** A note's text, or null when it cannot be read. */
@@ -282,21 +275,22 @@ async function computePlan(
     plan.snapshot = snapshotModule.snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
 
-    // Section switches are per period, so eligibility is too. A period with
-    // no eligible day gets no row at all.
+    // Execution passes the configuration it already built; a plan builds its own.
+    const calendarConfig = calendar || readCalendarConfiguration(env);
+
+    // Section switches are per period, so what there is to show is too. A
+    // period kind with nothing to show gets no row at all.
     const settings = env.settings();
     const candidates = candidateDays(snapshot);
-    const eligibleByPeriod = new Map(
-      PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)]),
+    const datesByPeriod = new Map(
+      PERIODS.map((period) => [period, periodsToShow(calendarConfig, period, candidates, snapshot, settings)]),
     );
-    if (PERIODS.every((period) => eligibleByPeriod.get(period)!.length === 0)) {
+    if (PERIODS.every((period) => datesByPeriod.get(period)!.size === 0)) {
       plan.summary = selectionSummary(plan, defaultSelection(plan));
       plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
     }
 
-    // Execution passes the configuration it already built; a plan builds its own.
-    const calendarConfig = calendar || readCalendarConfiguration(env);
     const statusByPeriod = new Map(
       periods.periodStatus(env, calendarConfig).map((entry) => [entry.period, entry]),
     );
@@ -304,8 +298,8 @@ async function computePlan(
     const existingNotes = await periods.findPeriodNotes(env, calendarConfig);
 
     for (const period of PERIODS) {
-      const days = eligibleByPeriod.get(period)!;
-      if (days.length === 0) continue;
+      const dates = datesByPeriod.get(period)!;
+      if (dates.size === 0) continue;
 
       const status = statusByPeriod.get(period)!;
       const usable = status.usable;
@@ -332,7 +326,8 @@ async function computePlan(
         continue;
       }
 
-      for (const [firstDay, name] of noteNames(calendarConfig, period, days)) {
+      for (const [firstDay, date] of dates) {
+        const name = periods.periodNoteName(period, calendarConfig.periods[period].format, date);
         const path = periods.notePathOf(calendarConfig.periods[period].folder, name);
         const existing = existingNotes
           .filter((note) => note.period === period && note.startDate === firstDay)
@@ -402,16 +397,6 @@ async function ensureParentFolders(env: EngineEnv, path: string): Promise<void> 
     if (!accumulated) continue;
     await env.vault.createFolder(accumulated);
   }
-}
-
-/** A created note: the hours block alone, with LF line endings. */
-function contentForCreate(
-  recognition: RenderedPeriod,
-  snapshot: StoredSnapshot,
-  settings: PluginSettings,
-  context: RenderContext,
-): string {
-  return `${renderBlock(recognition, snapshot, settings, { ...context, eol: '\n' })}\n`;
 }
 
 /**
@@ -487,11 +472,16 @@ export async function executeBackfill(
             continue;
           }
 
+          // The plan left out periods with nothing to show; only the day
+          // changing since can bring one here.
+          const rendered = renderPeriod(recognition, snapshot, settings, { calendar, now });
+          if (rendered.nothing) {
+            periodResult.skipped += 1;
+            result.skipped += 1;
+            continue;
+          }
+
           if (note.state === 'create') {
-            const content = contentForCreate(recognition, snapshot, settings, {
-              calendar,
-              now,
-            });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
               // The path became occupied after planning; never create over it.
@@ -499,7 +489,8 @@ export async function executeBackfill(
               result.skipped += 1;
               continue;
             }
-            await env.vault.write(note.path, content);
+            // A created note holds the hours block alone, with LF line endings.
+            await env.vault.write(note.path, `${rendered.block}\n`);
             periodResult.created += 1;
             result.created += 1;
             continue;
@@ -512,12 +503,7 @@ export async function executeBackfill(
           const writeResult = await hoursBlock.write(env.vault, note.path, {
             insertion,
             existing: 'keep',
-            render: (eol) =>
-              renderBlock(recognition, snapshot, settings, {
-                calendar,
-                now: calendar.now(),
-                eol,
-              }),
+            block: rendered.block,
           });
           if (writeResult.status !== 'written') {
             periodResult.skipped += 1;
