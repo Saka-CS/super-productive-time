@@ -1,8 +1,8 @@
 // Plugin settings and their defaults.
 //
-// The settings tab edits this shape in place and the engine reads it live
-// through `settings()` on the injected environment, so a change applies on the
-// next operation. Each period's switch, folder and filename format live here
+// The settings tab edits this shape in place and the engine copies
+// it through `settings()` on the injected environment when an operation starts,
+// so a change applies on the next one. Each period's switch, folder and filename format live here
 // (ADR-0009): no other plugin is read.
 
 import {

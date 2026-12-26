@@ -3,7 +3,8 @@
 // `createEngine(env)` receives one object. The adapter builds it from Obsidian,
 // and tests build the same object by hand. Getters are functions because the
 // values are live: the settings tab mutates the plugin settings object in
-// place, and the engine reads no other plugin.
+// place, and the engine reads no other plugin. `openOperation` (operation.ts)
+// reads the settings and the clock once for each operation.
 
 import type moment from 'moment';
 import type { PluginSettings } from './settings.ts';
@@ -104,9 +105,9 @@ export interface EngineEnv {
 
   /**
    * The plugin's own settings (see settings.ts), including each period's
-   * `{ enabled, folder, format }`. Read live on every operation; only
-   * `readCalendarConfiguration` (calendar.ts) turns the period fields into the
-   * operation's calendar configuration.
+   * `{ enabled, folder, format }`. An operation copies them when it starts;
+   * only import, the rebuild action, the backups status and
+   * `sectionBlocker` read them live.
    */
   settings: () => PluginSettings;
 

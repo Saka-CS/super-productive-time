@@ -18,9 +18,8 @@ import { PERIODS } from './settings.ts';
 import type { Period } from './settings.ts';
 import { causeHint, describeReason } from './diagnosis.ts';
 import { formatDayKey } from './backups.ts';
-import { readCalendarConfiguration } from './calendar.ts';
 import type { CalendarConfiguration, PrivateDates } from './calendar.ts';
-import type { EngineEnv } from './env.ts';
+import type { Operation } from './operation.ts';
 
 /** The moment unit one period spans. */
 type PeriodUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
@@ -405,7 +404,8 @@ function readPeriodKey(
 function matchesFormat(dates: PrivateDates, entry: PeriodEntry, path: string): boolean {
   if (!entry.format) return false;
   // Counted in a written name, because a token such as `L` writes slashes too.
-  const parts = dates.now().format(pathFormat(entry.format)).split('/').length;
+  // Any date will do.
+  const parts = dates.moment(PROBE_DAYS[0]).format(pathFormat(entry.format)).split('/').length;
   const trailing = withoutExtension(path).split('/').slice(-parts).join('/');
   return readPeriodKey(dates, entry, trailing) !== null;
 }
@@ -447,21 +447,16 @@ function statusRow(entry: PeriodEntry): PeriodStatus {
   return { ...row, reasonText: causeHint(describeReason(reason, { period, format })) };
 }
 
-/** `calendar` is the operation's configuration; a lone status read builds its own. */
-export function periodStatus(
-  env: EngineEnv,
-  calendar: CalendarConfiguration = readCalendarConfiguration(env),
-): PeriodStatus[] {
+export function periodStatus(calendar: CalendarConfiguration): PeriodStatus[] {
   return periodEntries(calendar).map(statusRow);
 }
 
 /**
  * One period's row on the settings tab's Notes page: the line under its name
- * and whether the row (and its folder box) warns. Read live, so the tab can
- * redraw the row on every keystroke.
+ * and whether the row (and its folder box) warns. The tab redraws the row on
+ * every keystroke, each time as a new operation.
  */
-export function periodRow(env: EngineEnv, period: Period): PeriodRow {
-  const calendar = readCalendarConfiguration(env);
+export function periodRow({ calendar, now }: Pick<Operation, 'calendar' | 'now'>, period: Period): PeriodRow {
   const entry = periodEntries(calendar).find((candidate) => candidate.period === period)!;
   if (entry.reason === 'disabled-in-settings') return { line: 'Off', warn: false, folderWarn: false };
   if (entry.reason === 'empty-folder') {
@@ -473,7 +468,7 @@ export function periodRow(env: EngineEnv, period: Period): PeriodRow {
     const line = entry.reason === 'mismatching-format' ? `${causeSentence} ${hintHere}` : causeSentence;
     return { line, warn: true, folderWarn: false, ...(readMore ? { readMore } : {}) };
   }
-  const path = periodNotePath(period, entry.folder, entry.format, calendar.now());
+  const path = periodNotePath(period, entry.folder, entry.format, now);
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 
@@ -500,13 +495,8 @@ export function periodDaysAt(period: Period, date: moment.Moment): string[] {
 /**
  * Recognises `path` as a periodic note. The result carries the seven (or
  * month/year) day keys, because every later operation aggregates by day.
- * `calendar` is the operation's configuration; a lone recognition builds its own.
  */
-export function recognizeNote(
-  env: EngineEnv,
-  path: string,
-  calendar: CalendarConfiguration = readCalendarConfiguration(env),
-): Recognition {
+export function recognizeNote(calendar: CalendarConfiguration, path: string): Recognition {
   const normalized = normalizePath(path);
 
   if (!/\.md$/i.test(normalized)) {
@@ -583,6 +573,11 @@ export interface ExistingNote extends RecognizedNote {
   path: string;
 }
 
+/** How `findPeriodNotes` treats a folder that cannot be listed. */
+export interface FindOptions {
+  skipUnlistable?: boolean;
+}
+
 /**
  * The existing notes of every usable period, sorted by path: whatever is
  * recognised in the period folders, under any name and in any subfolder. A
@@ -593,14 +588,13 @@ export interface ExistingNote extends RecognizedNote {
  * as empty, for a caller that only updates notes.
  */
 export async function findPeriodNotes(
-  env: EngineEnv,
-  calendar: CalendarConfiguration,
-  { skipUnlistable = false }: { skipUnlistable?: boolean } = {},
+  { vault, calendar, recognize }: Pick<Operation, 'vault' | 'calendar' | 'recognize'>,
+  { skipUnlistable = false }: FindOptions = {},
 ): Promise<ExistingNote[]> {
   const paths = new Set<string>();
   for (const folder of new Set(usablePeriods(calendar).map((entry) => entry.folder))) {
     try {
-      for (const path of await env.vault.list(folder)) paths.add(normalizePath(path));
+      for (const path of await vault.list(folder)) paths.add(normalizePath(path));
     } catch (error) {
       if (!skipUnlistable) throw error;
     }
@@ -608,14 +602,14 @@ export async function findPeriodNotes(
 
   const notes: ExistingNote[] = [];
   for (const path of [...paths].sort()) {
-    const recognition = recognizeNote(env, path, calendar);
+    const recognition = recognize(path);
     if (recognition.recognized) notes.push({ ...recognition, path });
   }
   return notes;
 }
 
 /** What a notice calls the note at `path`: its period key, or its title when it is not a periodic note. */
-export function keyOrTitleOf(env: EngineEnv, path: string, calendar: CalendarConfiguration): string {
-  const recognition = recognizeNote(env, path, calendar);
+export function keyOrTitleOf(operation: Pick<Operation, 'recognize'>, path: string): string {
+  const recognition = operation.recognize(path);
   return recognition.recognized ? recognition.key : withoutExtension(basenameOf(path));
 }

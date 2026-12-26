@@ -181,20 +181,27 @@ async function buildSnapshot(env: EngineEnv, { write }: BuildOptions): Promise<S
 
 /**
  * The snapshot one operation renders from: the one just built, or else the
- * file as it stands, or else why there is neither. Bulk operations reuse one
- * prepared result so a directory of notes renders from a single backup instead
- * of one read per note. Never throws.
+ * file as it stands, or else why there is neither. Never throws.
  */
 export async function prepareSnapshot(env: EngineEnv, options: BuildOptions = {}): Promise<PreparedSnapshot> {
   const build = await rebuildSnapshot(env, options);
   if (build.ok) return { snapshot: build.snapshot, ageMs: build.ageMs, missing: null };
 
-  const read = await readSnapshot(env);
-  if (read.snapshot) return { snapshot: read.snapshot, ageMs: read.ageMs, missing: null };
-
+  const loaded = await loadSnapshot(env);
   // A phone never builds, so what is wrong is the file it was waiting for. A
   // desktop builds that file, so what is wrong is why it could not.
-  const reason = build.reason === 'no-filesystem' ? read.reason : build.reason;
+  if (!loaded.missing || build.reason === 'no-filesystem') return loaded;
+  return missingSnapshot(build.reason);
+}
+
+/** The snapshot of an operation that never builds one: the file as it stands. Never throws. */
+export async function loadSnapshot(env: EngineEnv): Promise<PreparedSnapshot> {
+  const read = await readSnapshot(env);
+  if (!read.snapshot) return missingSnapshot(read.reason);
+  return { snapshot: read.snapshot, ageMs: read.ageMs, missing: null };
+}
+
+function missingSnapshot(reason: MissingSnapshotReason): PreparedSnapshot {
   return { snapshot: null, ageMs: null, missing: { reason, text: missingSnapshotText(reason) } };
 }
 

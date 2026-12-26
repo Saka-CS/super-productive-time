@@ -143,7 +143,7 @@ import * as discoverModule from './discover.ts';
 import type { BackupsStatus } from './discover.ts';
 import * as backfillModule from './backfill.ts';
 import type { BackfillPlan, BackfillResult } from './backfill.ts';
-import { decorateNote } from './decorate.ts';
+import { decorateSingleNote } from './decorate.ts';
 import type { NoteOutcome } from './decorate.ts';
 import * as refreshModule from './refresh.ts';
 import type { RefreshOutcome } from './refresh.ts';
@@ -155,6 +155,7 @@ import * as previewModule from './preview.ts';
 import type { NotePreview, PreviewOptions, PreviewView, SectionSample } from './preview.ts';
 import * as importModule from './import.ts';
 import type { ImportPlan, ImportSourceEntry } from './import.ts';
+import { openOperation } from './operation.ts';
 import type { EngineEnv } from './env.ts';
 
 /** The operations above, bound to one environment. */
@@ -163,11 +164,11 @@ export type Engine = ReturnType<typeof createEngine>;
 export function createEngine(env: EngineEnv) {
   return {
     recognizeNote(path: string): Recognition {
-      return periods.recognizeNote(env, path);
+      return openOperation(env, 'read-file').recognize(path);
     },
 
     periodStatus(): PeriodStatus[] {
-      return periods.periodStatus(env);
+      return periods.periodStatus(openOperation(env, 'read-file').calendar);
     },
 
     applicableSections(period: Period): SectionKey[] {
@@ -183,19 +184,19 @@ export function createEngine(env: EngineEnv) {
     },
 
     onNoteCreated(path: string): Promise<NoteOutcome> {
-      return decorateNote(env, path, 'create');
+      return decorateSingleNote(env, path, 'create');
     },
 
     refreshNote(path: string): Promise<NoteOutcome> {
-      return decorateNote(env, path, 'refresh');
+      return decorateSingleNote(env, path, 'refresh');
     },
 
-    refreshToday(): Promise<RefreshOutcome> {
-      return refreshModule.refreshToday(env);
+    async refreshToday(): Promise<RefreshOutcome> {
+      return refreshModule.refreshToday(openOperation(env, 'build-and-save'));
     },
 
-    refreshAll(): Promise<RefreshOutcome> {
-      return refreshModule.refreshAll(env);
+    async refreshAll(): Promise<RefreshOutcome> {
+      return refreshModule.refreshAll(openOperation(env, 'build-and-save'));
     },
 
     discoverBackups(): Promise<BackupsStatus> {
@@ -215,27 +216,27 @@ export function createEngine(env: EngineEnv) {
     },
 
     weekendStrip(): WeekStrip {
-      return weekendModule.weekendStrip(env);
+      return weekendModule.weekendStrip(openOperation(env, 'read-file'));
     },
 
-    setupHealth(): Promise<SetupHealth> {
-      return setupHealth(env);
+    async setupHealth(): Promise<SetupHealth> {
+      return setupHealth(env, openOperation(env, 'read-file'));
     },
 
-    notePreview(period: Period, view: PreviewView, options?: PreviewOptions): Promise<NotePreview> {
-      return previewModule.notePreview(env, period, view, options);
+    async notePreview(period: Period, view: PreviewView, options?: PreviewOptions): Promise<NotePreview> {
+      return previewModule.notePreview(openOperation(env, 'read-file'), period, view, options);
     },
 
-    notePreviews(period: Period, options?: PreviewOptions): Promise<Record<PreviewView, NotePreview>> {
-      return previewModule.notePreviews(env, period, options);
+    async notePreviews(period: Period, options?: PreviewOptions): Promise<Record<PreviewView, NotePreview>> {
+      return previewModule.notePreviews(openOperation(env, 'read-file'), period, options);
     },
 
     sectionSamples(periods?: readonly Period[]): Partial<Record<SectionKey, SectionSample>> {
-      return previewModule.sectionSamples(env, periods);
+      return previewModule.sectionSamples(openOperation(env, 'read-file'), periods);
     },
 
     periodRow(period: Period): PeriodRow {
-      return periods.periodRow(env, period);
+      return periods.periodRow(openOperation(env, 'read-file'), period);
     },
 
     sectionBlocker(period: Period, section: SectionKey): string | null {

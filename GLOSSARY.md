@@ -104,6 +104,10 @@ not part of the vault's notes.
 **Plugin-folder sync** — A sync method carrying the plugin folder to another device. It is how a
 phone gets the hours snapshot, and most methods need it turned on per device.
 
+**Operation** — One thing the plugin does from start to finish, such as a refresh, a backfill plan, a
+backfill write or a note preview. It uses the settings and the time it started with, and one hours
+snapshot throughout. A setting changed meanwhile applies to the next operation.
+
 **Period total** — The sum of tracked hours inside one period.
 
 **Weekend share** — The fraction of a period total tracked on weekend days. Never just "weekend",

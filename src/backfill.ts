@@ -1,19 +1,18 @@
 // Backfill: writing history into periodic notes behind a warning.
 //
-// Planning is derived entirely from the live snapshot and the operation's
-// calendar configuration. It counts what would happen to every period key that
-// has renderable activity and writes nothing. Execution saves the refreshed
+// Planning and execution are two operations: execution plans again, from the
+// newest hours and the notes as they are when the person confirms. A plan comes
+// entirely from its operation's snapshot and settings. It counts what would
+// happen to every period key that has renderable activity and writes nothing. Execution saves the refreshed
 // snapshot on desktop, then writes exactly the rows a person selected, never
 // rewriting a note that already has a complete hours block. A note backfill
 // creates holds only the hours block: no template is ever read or applied.
 
 import type moment from 'moment';
 import { PERIODS } from './settings.ts';
-import type { Period, PluginSettings } from './settings.ts';
+import type { Period } from './settings.ts';
 import * as periods from './periods.ts';
 import type { PeriodReason, UnrecognizedNote } from './periods.ts';
-import { readCalendarConfiguration } from './calendar.ts';
-import type { CalendarConfiguration } from './calendar.ts';
 import * as snapshotModule from './snapshot.ts';
 import type { AvailableSnapshot, SnapshotInfo, StoredSnapshot } from './snapshot.ts';
 import { DAY_KEY, formatDayKey, isPlainObject } from './backups.ts';
@@ -32,7 +31,9 @@ import {
   BACKFILL_FAILED_RETRY,
   BACKFILL_WARNING,
 } from './diagnosis.ts';
-import type { EngineEnv } from './env.ts';
+import type { EngineEnv, VaultAdapter } from './env.ts';
+import { openOperation } from './operation.ts';
+import type { Operation } from './operation.ts';
 
 /** How many notes a plan creates, modifies and skips. */
 interface BackfillTotals {
@@ -172,33 +173,31 @@ function candidateDays(snapshot: StoredSnapshot | null): string[] {
  * period's days differently.
  */
 function periodsToShow(
-  calendar: CalendarConfiguration,
+  operation: Operation,
   period: Period,
   days: string[],
   snapshot: StoredSnapshot,
-  settings: PluginSettings,
 ): Map<string, { date: moment.Moment; block: string }> {
   const dates = new Map<string, moment.Moment>();
   for (const day of days) {
-    const date = calendar.moment(day, 'YYYY-MM-DD', true);
+    const date = operation.calendar.moment(day, 'YYYY-MM-DD', true);
     if (!date.isValid()) continue;
     const firstDay = formatDayKey(periods.firstDayOf(period, date));
     if (!dates.has(firstDay)) dates.set(firstDay, date);
   }
-  const now = calendar.now();
   const shown = new Map<string, { date: moment.Moment; block: string }>();
   for (const [firstDay, date] of dates) {
     const held = { period, days: periods.periodDaysAt(period, date) };
-    const rendered = renderPeriod(held, snapshot, settings, { calendar, now });
+    const rendered = renderPeriod(held, snapshot, operation);
     if (!rendered.nothing) shown.set(firstDay, { date, block: rendered.block });
   }
   return shown;
 }
 
 /** A note's text, or null when it cannot be read. */
-async function readText(env: EngineEnv, path: string): Promise<string | null> {
+async function readText(vault: VaultAdapter, path: string): Promise<string | null> {
   try {
-    const content = await env.vault.read(path);
+    const content = await vault.read(path);
     return typeof content === 'string' ? content : null;
   } catch {
     return null;
@@ -214,12 +213,11 @@ async function readText(env: EngineEnv, path: string): Promise<string | null> {
  * a new note.
  */
 async function planNote(
-  env: EngineEnv,
+  { vault, settings }: Operation,
   { name, path, existing }: { name: string; path: string; existing: string[] },
-  insertion: PluginSettings['insertion'],
 ): Promise<Omit<PlannedNote, 'block'>> {
   // A note at `path` that is not recognised as this period's is still in the way.
-  if (existing.length === 0 && !(await env.vault.exists(path))) {
+  if (existing.length === 0 && !(await vault.exists(path))) {
     return { name, path, state: 'create', reason: null };
   }
 
@@ -232,8 +230,8 @@ async function planNote(
   const target = existing.includes(path) ? path : (existing[0] ?? path);
   const notes = await Promise.all(
     [target, ...existing.filter((other) => other !== target)].map(async (at) => {
-      const content = await readText(env, at);
-      return { at, markers: content === null ? null : hoursBlock.inspect(content, insertion) };
+      const content = await readText(vault, at);
+      return { at, markers: content === null ? null : hoursBlock.inspect(content, settings.insertion) };
     }),
   );
 
@@ -262,32 +260,38 @@ function emptyPlan(): BackfillPlan {
   };
 }
 
+/** `plan` with its rows dropped, because it could not be completed. */
+function failedPlan(plan: BackfillPlan, error: unknown): BackfillPlan {
+  logFailure('preparing the backfill plan', error);
+  plan.rows = [];
+  plan.totals = emptyTotals();
+  plan.summary = selectionSummary(plan, defaultSelection(plan));
+  plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
+  return plan;
+}
+
 /**
  * Builds the plan from the operation's prepared snapshot: in memory only for the
  * plan the modal shows, persisted once for execution. Planning itself never
  * writes, so cancelling leaves the vault byte-identical.
  */
 async function computePlan(
-  env: EngineEnv,
+  operation: Operation,
   prepared: AvailableSnapshot,
-  calendar: CalendarConfiguration | null = null,
 ): Promise<BackfillPlan> {
   const plan = emptyPlan();
 
   try {
+    const { calendar } = operation;
     const { snapshot } = prepared;
     plan.snapshot = snapshotModule.snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
 
-    // Execution passes the configuration it already built; a plan builds its own.
-    const calendarConfig = calendar || readCalendarConfiguration(env);
-
     // Section switches are per period, so what there is to show is too. A
     // period kind with nothing to show gets no row at all.
-    const settings = env.settings();
     const candidates = candidateDays(snapshot);
     const shownByPeriod = new Map(
-      PERIODS.map((period) => [period, periodsToShow(calendarConfig, period, candidates, snapshot, settings)]),
+      PERIODS.map((period) => [period, periodsToShow(operation, period, candidates, snapshot)]),
     );
     if (PERIODS.every((period) => shownByPeriod.get(period)!.size === 0)) {
       plan.summary = selectionSummary(plan, defaultSelection(plan));
@@ -296,10 +300,10 @@ async function computePlan(
     }
 
     const statusByPeriod = new Map(
-      periods.periodStatus(env, calendarConfig).map((entry) => [entry.period, entry]),
+      periods.periodStatus(calendar).map((entry) => [entry.period, entry]),
     );
 
-    const existingNotes = await periods.findPeriodNotes(env, calendarConfig);
+    const existingNotes = await operation.findNotes();
 
     for (const period of PERIODS) {
       const shown = shownByPeriod.get(period)!;
@@ -331,18 +335,18 @@ async function computePlan(
       }
 
       for (const [firstDay, { date, block }] of shown) {
-        const name = periods.periodNoteName(period, calendarConfig.periods[period].format, date);
-        const path = periods.notePathOf(calendarConfig.periods[period].folder, name);
+        const name = periods.periodNoteName(period, calendar.periods[period].format, date);
+        const path = periods.notePathOf(calendar.periods[period].folder, name);
         const existing = existingNotes
           .filter((note) => note.period === period && note.startDate === firstDay)
           .map((note) => note.path);
         if (existing.length === 0) {
           // A note belongs to the one period recognition gives it, so a note
           // name that reads as another period's is not this period's to write.
-          const recognition = periods.recognizeNote(env, path, calendarConfig);
+          const recognition = operation.recognize(path);
           if (recognition.recognized && recognition.period !== period) continue;
         }
-        const note = { ...(await planNote(env, { name, path, existing }, settings.insertion)), block };
+        const note = { ...(await planNote(operation, { name, path, existing })), block };
         row[note.state] += 1;
         row.notes.push(note);
       }
@@ -361,12 +365,7 @@ async function computePlan(
     plan.summary = selectionSummary(plan, defaultSelection(plan));
     return plan;
   } catch (error) {
-    logFailure('preparing the backfill plan', error);
-    plan.rows = [];
-    plan.totals = emptyTotals();
-    plan.summary = selectionSummary(plan, defaultSelection(plan));
-    plan.notice = `${NOTICE_PREFIX}the backfill plan could not be prepared. ${TRY_AGAIN}`;
-    return plan;
+    return failedPlan(plan, error);
   }
 }
 
@@ -381,25 +380,31 @@ async function computePlan(
  * advising a vault backup.
  */
 export async function planBackfill(env: EngineEnv): Promise<BackfillPlan> {
-  const prepared = await snapshotModule.prepareSnapshot(env, { write: false });
+  let operation: Operation;
+  try {
+    operation = openOperation(env, 'build-in-memory');
+  } catch (error) {
+    return failedPlan(emptyPlan(), error);
+  }
+  const prepared = await operation.snapshot();
   if (prepared.missing) {
     const plan = emptyPlan();
     plan.summary = selectionSummary(plan, defaultSelection(plan));
     plan.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
     return plan;
   }
-  return computePlan(env, prepared);
+  return computePlan(operation, prepared);
 }
 
 /** Creates every missing ancestor folder, root first. Idempotent. */
-async function ensureParentFolders(env: EngineEnv, path: string): Promise<void> {
+async function ensureParentFolders(vault: VaultAdapter, path: string): Promise<void> {
   const segments = periods.normalizePath(path).split('/');
   segments.pop();
   let accumulated = '';
   for (const segment of segments) {
     accumulated = accumulated ? `${accumulated}/${segment}` : segment;
     if (!accumulated) continue;
-    await env.vault.createFolder(accumulated);
+    await vault.createFolder(accumulated);
   }
 }
 
@@ -433,18 +438,16 @@ export async function executeBackfill(
   }
 
   try {
-    // One calendar configuration for the whole backfill: the plan, with every
-    // block it renders, and recognition share it.
-    const calendar = readCalendarConfiguration(env);
-    const prepared = await snapshotModule.prepareSnapshot(env);
+    const operation = openOperation(env, 'build-and-save');
+    const { vault, settings } = operation;
+    const prepared = await operation.snapshot();
     if (prepared.missing) {
       result.notice = `${NOTICE_PREFIX}${prepared.missing.text}`;
       return result;
     }
 
-    const plan = await computePlan(env, prepared, calendar);
+    const plan = await computePlan(operation, prepared);
     result.snapshot = snapshotModule.snapshotInfo(prepared);
-    const { insertion } = env.settings();
 
     for (const row of plan.rows) {
       if (!row.usable || !selected.has(row.period)) continue;
@@ -465,7 +468,7 @@ export async function executeBackfill(
         }
 
         try {
-          const recognition = periods.recognizeNote(env, note.path, calendar);
+          const recognition = operation.recognize(note.path);
           if (!recognition.recognized) {
             periodResult.failed += 1;
             result.failed += 1;
@@ -474,15 +477,15 @@ export async function executeBackfill(
           }
 
           if (note.state === 'create') {
-            await ensureParentFolders(env, note.path);
-            if (await env.vault.exists(note.path)) {
+            await ensureParentFolders(vault, note.path);
+            if (await vault.exists(note.path)) {
               // The path became occupied after planning; never create over it.
               periodResult.skipped += 1;
               result.skipped += 1;
               continue;
             }
             // A created note holds the hours block alone, with LF line endings.
-            await env.vault.write(note.path, `${note.block}\n`);
+            await vault.write(note.path, `${note.block}\n`);
             periodResult.created += 1;
             result.created += 1;
             continue;
@@ -492,8 +495,8 @@ export async function executeBackfill(
           // that arrived (most likely by sync) is kept, and a note that
           // vanished is not recreated: whatever was not written is skipped,
           // never modified and never failed.
-          const writeResult = await hoursBlock.write(env.vault, note.path, {
-            insertion,
+          const writeResult = await hoursBlock.write(vault, note.path, {
+            insertion: settings.insertion,
             existing: 'keep',
             block: note.block,
           });

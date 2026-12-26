@@ -9,10 +9,11 @@
 import * as periods from './periods.ts';
 import type { PeriodReason, PeriodStatus } from './periods.ts';
 import * as snapshotModule from './snapshot.ts';
-import type { SnapshotRead } from './snapshot.ts';
+import type { MissingSnapshotReason, PreparedSnapshot } from './snapshot.ts';
 import * as discoverModule from './discover.ts';
 import type { BackupsStatus } from './discover.ts';
 import type { EngineEnv } from './env.ts';
+import type { Operation } from './operation.ts';
 import { PERIOD_LABELS } from './settings.ts';
 import type { Period } from './settings.ts';
 import { describeReason, safeBackupCause } from './diagnosis.ts';
@@ -47,7 +48,7 @@ interface SnapshotHealth {
   path: string;
   available: boolean;
   /** null when the snapshot is available */
-  reason: SnapshotRead['reason'];
+  reason: MissingSnapshotReason | null;
   ageMs: number | null;
   built: string;
   trackedDays: number;
@@ -112,12 +113,12 @@ function builtText(ageMs: number | null): string {
   return `Snapshot built ${age.replace(/ old$/, ' ago')}`;
 }
 
-function snapshotFacts(env: EngineEnv, read: SnapshotRead): Omit<SnapshotHealth, 'kind'> {
+function snapshotFacts(env: EngineEnv, read: PreparedSnapshot): Omit<SnapshotHealth, 'kind'> {
   const snapshot = read.snapshot;
   return {
     path: env.snapshotFile.path,
     available: Boolean(snapshot),
-    reason: snapshot ? null : read.reason || 'no-snapshot',
+    reason: read.missing ? read.missing.reason : null,
     ageMs: snapshot ? read.ageMs : null,
     built: snapshot ? builtText(read.ageMs) : 'No snapshot yet',
     trackedDays: snapshotModule.trackedDayCount(snapshot),
@@ -228,14 +229,18 @@ async function readBackups(env: EngineEnv): Promise<BackupsStatus | null> {
   }
 }
 
-export async function setupHealth(env: EngineEnv): Promise<SetupHealth> {
+/**
+ * `operation` supplies the periods and the snapshot, and `env` what backup
+ * detection needs. Both are read as the operation starts.
+ */
+export async function setupHealth(env: EngineEnv, operation: Operation): Promise<SetupHealth> {
   const filesystem = discoverModule.hasFilesystem(env);
   const [read, backups] = await Promise.all([
-    snapshotModule.readSnapshot(env),
+    operation.snapshot(),
     filesystem ? readBackups(env) : Promise.resolve(null),
   ]);
   const snapshot = snapshotFacts(env, read);
-  const periodStates = periods.periodStatus(env).map(periodState);
+  const periodStates = periods.periodStatus(operation.calendar).map(periodState);
   const problems: HealthProblem[] = [];
 
   // Backups: only a desktop reads them. Without them an existing snapshot

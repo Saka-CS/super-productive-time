@@ -1,15 +1,13 @@
 // Bulk refresh: repairing many existing periodic notes in one operation.
 //
-// Neither operation creates a note. Each one builds the snapshot at most once,
-// then hands that same snapshot to the ordinary single-note refresh, so marker
-// handling, rendering and insertion keep living in one place.
+// Neither operation creates a note. Each one runs the ordinary single-note
+// refresh on every note, so marker handling, rendering and insertion keep
+// living in one place, and all of them share the operation's one snapshot.
 
 import { PERIODS } from './settings.ts';
-import { usablePeriods, findPeriodNotes, keyOrTitleOf } from './periods.ts';
+import { usablePeriods, keyOrTitleOf } from './periods.ts';
 import { formatDayKey } from './backups.ts';
-import { readCalendarConfiguration } from './calendar.ts';
-import type { CalendarConfiguration } from './calendar.ts';
-import { prepareSnapshot, formatAge, snapshotInfo } from './snapshot.ts';
+import { formatAge, snapshotInfo } from './snapshot.ts';
 import type { MissingSnapshotReason, SnapshotInfo } from './snapshot.ts';
 import { decorateNote, NOTICE_PREFIX } from './decorate.ts';
 import type { NoteOutcome } from './decorate.ts';
@@ -19,7 +17,7 @@ import {
   noRenderableActivitySkippedClause,
   logFailure,
 } from './diagnosis.ts';
-import type { EngineEnv } from './env.ts';
+import type { Operation } from './operation.ts';
 
 /** What a bulk refresh did to one note. */
 interface RefreshedNote extends Pick<NoteOutcome, 'status' | 'reason' | 'changed' | 'notice'> {
@@ -102,9 +100,9 @@ function noPeriodOutcome(): RefreshOutcome {
 }
 
 /** Existing notes of the usable periods containing today, in period order. Missing ones are not reported. */
-async function todayPaths(env: EngineEnv, calendar: CalendarConfiguration): Promise<string[]> {
-  const today = formatDayKey(calendar.now());
-  const notes = (await findPeriodNotes(env, calendar, { skipUnlistable: true })).filter((note) =>
+async function todayPaths(operation: Operation): Promise<string[]> {
+  const today = formatDayKey(operation.now);
+  const notes = (await operation.findNotes({ skipUnlistable: true })).filter((note) =>
     note.days.includes(today),
   );
   return PERIODS.flatMap((period) =>
@@ -163,12 +161,11 @@ function summary({
 }
 
 async function refreshPaths(
-  env: EngineEnv,
-  calendar: CalendarConfiguration,
+  operation: Operation,
   paths: string[],
   scope: string,
 ): Promise<RefreshOutcome> {
-  const prepared = await prepareSnapshot(env);
+  const prepared = await operation.snapshot();
   if (prepared.missing) {
     return stoppedOutcome({
       status: 'no-data',
@@ -184,7 +181,7 @@ async function refreshPaths(
 
   for (const path of paths) {
     try {
-      const outcome = await decorateNote(env, path, 'refresh', { prepared, calendar });
+      const outcome = await decorateNote(operation, path, 'refresh');
       // A period with nothing renderable is skipped, not failed: there was
       // simply nothing to write.
       const nothingToShow = outcome.reason === 'no-renderable-data';
@@ -226,7 +223,7 @@ async function refreshPaths(
     failed,
     failedNames: results
       .filter((result) => result.failed)
-      .map((result) => keyOrTitleOf(env, result.path, calendar)),
+      .map((result) => keyOrTitleOf(operation, result.path)),
   });
 
   return {
@@ -237,18 +234,16 @@ async function refreshPaths(
 }
 
 /** Refreshes the existing notes of the five periods that contain today. */
-export async function refreshToday(env: EngineEnv): Promise<RefreshOutcome> {
-  const calendar = readCalendarConfiguration(env);
-  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
+export async function refreshToday(operation: Operation): Promise<RefreshOutcome> {
+  if (usablePeriods(operation.calendar).length === 0) return noPeriodOutcome();
 
-  return refreshPaths(env, calendar, await todayPaths(env, calendar), ' for today');
+  return refreshPaths(operation, await todayPaths(operation), ' for today');
 }
 
 /** Refreshes every recognized periodic note that already exists. */
-export async function refreshAll(env: EngineEnv): Promise<RefreshOutcome> {
-  const calendar = readCalendarConfiguration(env);
-  if (usablePeriods(calendar).length === 0) return noPeriodOutcome();
+export async function refreshAll(operation: Operation): Promise<RefreshOutcome> {
+  if (usablePeriods(operation.calendar).length === 0) return noPeriodOutcome();
 
-  const notes = await findPeriodNotes(env, calendar, { skipUnlistable: true });
-  return refreshPaths(env, calendar, notes.map((note) => note.path), '');
+  const notes = await operation.findNotes({ skipUnlistable: true });
+  return refreshPaths(operation, notes.map((note) => note.path), '');
 }

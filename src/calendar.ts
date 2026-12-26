@@ -3,15 +3,13 @@
 // week start and language).
 //
 // `readCalendarConfiguration` is the only place that turns the plugin's
-// settings into this configuration. Every operation (recognition, status,
-// refresh, rendering, backfill) builds it once at its start and hands the same
-// object down; nothing caches it across operations, so a change in the
-// settings tab takes effect on the next one.
+// settings into this configuration, and `openOperation` (operation.ts) its only
+// caller: each operation builds it once at its start. Nothing caches it across
+// operations, so a change in the settings tab takes effect on the next one.
 
 import type moment from 'moment';
 import type { EngineEnv, MomentLibrary } from './env.ts';
-import { PERIODS } from './settings.ts';
-import type { Period } from './settings.ts';
+import type { Period, PluginSettings } from './settings.ts';
 
 /** One period's switch, folder and filename format. */
 interface PeriodConfiguration {
@@ -32,8 +30,6 @@ export interface PrivateDates {
    * read back some languages' month names, whatever the format
    */
   englishMoment: PrivateDates['moment'];
-  /** the clock in the private locale */
-  now: () => moment.Moment;
 }
 
 export interface CalendarConfiguration extends PrivateDates {
@@ -92,31 +88,24 @@ function privateLocale(moment: MomentLibrary, language: string, weekStart: numbe
 }
 
 /**
- * The operation's dates: a moment factory and clock in the private locale.
+ * The operation's dates: a moment factory in the private locale.
  * `moment(input)` and `moment(input, format, strict)` behave like moment's own
  * but always parse and format with the plugin's week convention and language,
  * whatever the shared locale is.
  */
-function privateDates(env: EngineEnv, weekStart: number): PrivateDates {
+function privateDates(env: Pick<EngineEnv, 'moment' | 'language'>, weekStart: number): PrivateDates {
   const lib = env.moment;
   const language = typeof env.language === 'function' ? env.language() : 'en';
   const locale = privateLocale(lib, language, weekStart);
   const datesIn = (name: string): PrivateDates['moment'] => (input, format, strict) =>
     format === undefined ? lib(input).locale(name) : lib(input, format, name, strict);
-  return { moment: datesIn(locale), englishMoment: datesIn('en'), now: () => env.now().clone().locale(locale) };
+  return { moment: datesIn(locale), englishMoment: datesIn('en') };
 }
 
-/**
- * Builds the calendar configuration for one operation from the plugin's
- * settings, copied so an edit during the operation does not reach it.
- */
-export function readCalendarConfiguration(env: EngineEnv): CalendarConfiguration {
-  const settings = env.settings();
-  const periods = {} as Record<Period, PeriodConfiguration>;
-  for (const name of PERIODS) {
-    const { enabled, folder, format } = settings.periods[name];
-    periods[name] = { enabled, folder, format };
-  }
-  const { weekStart } = settings;
-  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
+/** Builds one operation's calendar configuration from its own copy of the settings. */
+export function readCalendarConfiguration(
+  env: Pick<EngineEnv, 'moment' | 'language'>,
+  { periods, weekendDays, weekStart }: PluginSettings,
+): CalendarConfiguration {
+  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
 }
