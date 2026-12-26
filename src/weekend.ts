@@ -6,8 +6,7 @@
 // is empty or has all seven days. The adapter only draws this and calls the
 // helpers below; it decides nothing about order, joins or wording.
 
-import { readCalendarConfiguration } from './calendar.ts';
-import type { EngineEnv } from './env.ts';
+import type { Operation } from './operation.ts';
 import { DAY_NAMES, hasWeekendShare } from './weekdays.ts';
 
 const NOTE = 'Notes show no weekend share while the weekend is empty or has all seven days.';
@@ -67,9 +66,8 @@ export interface WeekStrip {
 /** What a key does on the strip: move the focus to a cell, or toggle the focused one. */
 type WeekStripKeyAction = { focus: number } | { toggle: true };
 
-/** The strip for the current settings, read live. */
-export function weekendStrip(env: EngineEnv): WeekStrip {
-  const calendar = readCalendarConfiguration(env);
+/** The strip for the operation's settings. */
+export function weekendStrip({ calendar }: Pick<Operation, 'calendar'>): WeekStrip {
   const { weekStart, weekendDays } = calendar;
   const order = weekOrder(weekStart);
   const sunday = calendar.moment(A_SUNDAY, 'YYYY-MM-DD', true);

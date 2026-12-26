@@ -251,46 +251,6 @@ function mergeSettings(stored = {}) {
   return merged;
 }
 
-// src/calendar.ts
-var LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
-function hasLocale(moment2, name) {
-  return moment2().locale(name).locale() === name;
-}
-function baseLocaleOf(moment2, language) {
-  const normalized = String(language || "").toLowerCase().replace(/_/g, "-");
-  const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
-  const base = normalized.split("-")[0];
-  if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
-  return candidates.find((name) => name && hasLocale(moment2, name)) || "en";
-}
-function privateLocale(moment2, language, weekStart) {
-  const base = baseLocaleOf(moment2, language);
-  const name = `x-spt-${base}-${weekStart}`;
-  if (!moment2.locales().includes(name)) {
-    const shared = moment2.locale();
-    moment2.defineLocale(name, { parentLocale: base, week: { dow: weekStart, doy: 6 + weekStart } });
-    moment2.locale(shared);
-  }
-  return name;
-}
-function privateDates(env, weekStart) {
-  const lib = env.moment;
-  const language = typeof env.language === "function" ? env.language() : "en";
-  const locale = privateLocale(lib, language, weekStart);
-  const datesIn = (name) => (input, format, strict) => format === void 0 ? lib(input).locale(name) : lib(input, format, name, strict);
-  return { moment: datesIn(locale), englishMoment: datesIn("en"), now: () => env.now().clone().locale(locale) };
-}
-function readCalendarConfiguration(env) {
-  const settings = env.settings();
-  const periods = {};
-  for (const name of PERIODS) {
-    const { enabled, folder, format } = settings.periods[name];
-    periods[name] = { enabled, folder, format };
-  }
-  const { weekStart } = settings;
-  return { periods, weekendDays: settings.weekendDays.slice(), weekStart, ...privateDates(env, weekStart) };
-}
-
 // src/diagnosis.ts
 var TRY_AGAIN = "Try again.";
 function logFailure(doing, error) {
@@ -880,7 +840,7 @@ function readPeriodKey(dates, entry, datedPath) {
 }
 function matchesFormat(dates, entry, path) {
   if (!entry.format) return false;
-  const parts = dates.now().format(pathFormat(entry.format)).split("/").length;
+  const parts = dates.moment(PROBE_DAYS[0]).format(pathFormat(entry.format)).split("/").length;
   const trailing = withoutExtension(path).split("/").slice(-parts).join("/");
   return readPeriodKey(dates, entry, trailing) !== null;
 }
@@ -907,8 +867,7 @@ function statusRow(entry) {
 function periodStatus(calendar) {
   return periodEntries(calendar).map(statusRow);
 }
-function periodRow(env, period) {
-  const calendar = readCalendarConfiguration(env);
+function periodRow({ calendar, now }, period) {
   const entry = periodEntries(calendar).find((candidate) => candidate.period === period);
   if (entry.reason === "disabled-in-settings") return { line: "Off", warn: false, folderWarn: false };
   if (entry.reason === "empty-folder") {
@@ -919,7 +878,7 @@ function periodRow(env, period) {
     const line = entry.reason === "mismatching-format" ? `${causeSentence} ${hintHere}` : causeSentence;
     return { line, warn: true, folderWarn: false, ...readMore ? { readMore } : {} };
   }
-  const path = periodNotePath(period, entry.folder, entry.format, calendar.now());
+  const path = periodNotePath(period, entry.folder, entry.format, now);
   return { line: `Today's note: ${path}`, warn: false, folderWarn: false };
 }
 function rangeDays(parsed, unit) {
@@ -936,7 +895,7 @@ function rangeDays(parsed, unit) {
 function periodDaysAt(period, date) {
   return rangeDays(date, UNIT_BY_PERIOD[period]);
 }
-function recognizeNote(env, path, calendar = readCalendarConfiguration(env)) {
+function recognizeNote(calendar, path) {
   const normalized = normalizePath(path);
   if (!/\.md$/i.test(normalized)) {
     return { recognized: false, reason: "not-a-markdown-note" };
@@ -2253,6 +2212,39 @@ async function decorateNote(operation, path, action2) {
   }
 }
 
+// src/calendar.ts
+var LANGUAGE_ALIASES = { zh: "zh-cn", no: "nb" };
+function hasLocale(moment2, name) {
+  return moment2().locale(name).locale() === name;
+}
+function baseLocaleOf(moment2, language) {
+  const normalized = String(language || "").toLowerCase().replace(/_/g, "-");
+  const candidates = [LANGUAGE_ALIASES[normalized] || normalized];
+  const base = normalized.split("-")[0];
+  if (base !== normalized) candidates.push(LANGUAGE_ALIASES[base] || base);
+  return candidates.find((name) => name && hasLocale(moment2, name)) || "en";
+}
+function privateLocale(moment2, language, weekStart) {
+  const base = baseLocaleOf(moment2, language);
+  const name = `x-spt-${base}-${weekStart}`;
+  if (!moment2.locales().includes(name)) {
+    const shared = moment2.locale();
+    moment2.defineLocale(name, { parentLocale: base, week: { dow: weekStart, doy: 6 + weekStart } });
+    moment2.locale(shared);
+  }
+  return name;
+}
+function privateDates(env, weekStart) {
+  const lib = env.moment;
+  const language = typeof env.language === "function" ? env.language() : "en";
+  const locale = privateLocale(lib, language, weekStart);
+  const datesIn = (name) => (input, format, strict) => format === void 0 ? lib(input).locale(name) : lib(input, format, name, strict);
+  return { moment: datesIn(locale), englishMoment: datesIn("en") };
+}
+function readCalendarConfiguration(env, { periods, weekendDays, weekStart }) {
+  return { periods, weekendDays, weekStart, ...privateDates(env, weekStart) };
+}
+
 // src/operation.ts
 function copyOf(settings) {
   const periods = {};
@@ -2265,8 +2257,8 @@ function copyOf(settings) {
 function openOperation(env, mode) {
   const settings = copyOf(env.settings());
   const startedAt = env.now().clone();
+  const calendar = readCalendarConfiguration(env, settings);
   const fixed = { ...env, settings: () => settings, now: () => startedAt.clone() };
-  const calendar = readCalendarConfiguration(fixed);
   let prepared = null;
   const recognitions = /* @__PURE__ */ new Map();
   const operation = {
@@ -2281,7 +2273,7 @@ function openOperation(env, mode) {
     recognize(path) {
       let recognition = recognitions.get(path);
       if (!recognition) {
-        recognition = recognizeNote(fixed, path, calendar);
+        recognition = recognizeNote(calendar, path);
         recognitions.set(path, recognition);
       }
       return recognition;
@@ -2747,8 +2739,7 @@ var weekOrder = (weekStart) => Array.from({ length: 7 }, (_, index) => (weekStar
 function describe(order, weekendDays) {
   return `${weekendInWords(order, weekendDays)}. Used for the weekend share.`;
 }
-function weekendStrip(env) {
-  const calendar = readCalendarConfiguration(env);
+function weekendStrip({ calendar }) {
   const { weekStart, weekendDays } = calendar;
   const order = weekOrder(weekStart);
   const sunday = calendar.moment(A_SUNDAY, "YYYY-MM-DD", true);
@@ -2818,7 +2809,7 @@ function snapshotFacts(env, read) {
   return {
     path: env.snapshotFile.path,
     available: Boolean(snapshot),
-    reason: snapshot ? null : read.reason || "no-snapshot",
+    reason: read.missing ? read.missing.reason : null,
     ageMs: snapshot ? read.ageMs : null,
     built: snapshot ? builtText(read.ageMs) : "No snapshot yet",
     trackedDays: trackedDayCount(snapshot),
@@ -2903,14 +2894,14 @@ async function readBackups(env) {
     return null;
   }
 }
-async function setupHealth(env) {
+async function setupHealth(env, operation) {
   const filesystem = hasFilesystem(env);
   const [read, backups] = await Promise.all([
-    readSnapshot(env),
+    operation.snapshot(),
     filesystem ? readBackups(env) : Promise.resolve(null)
   ]);
   const snapshot = snapshotFacts(env, read);
-  const periodStates = periodStatus(readCalendarConfiguration(env)).map(periodState);
+  const periodStates = periodStatus(operation.calendar).map(periodState);
   const problems = [];
   let backupsFacts;
   if (!filesystem) {
@@ -3295,10 +3286,10 @@ function applyImport(env, plan) {
 function createEngine(env) {
   return {
     recognizeNote(path) {
-      return recognizeNote(env, path);
+      return openOperation(env, "read-file").recognize(path);
     },
     periodStatus() {
-      return periodStatus(readCalendarConfiguration(env));
+      return periodStatus(openOperation(env, "read-file").calendar);
     },
     applicableSections(period) {
       return applicableSections(period);
@@ -3334,10 +3325,10 @@ function createEngine(env) {
       return executeBackfill(env, selection);
     },
     weekendStrip() {
-      return weekendStrip(env);
+      return weekendStrip(openOperation(env, "read-file"));
     },
-    setupHealth() {
-      return setupHealth(env);
+    async setupHealth() {
+      return setupHealth(env, openOperation(env, "read-file"));
     },
     async notePreview(period, view, options) {
       return notePreview(openOperation(env, "read-file"), period, view, options);
@@ -3349,7 +3340,7 @@ function createEngine(env) {
       return sectionSamples(openOperation(env, "read-file"), periods);
     },
     periodRow(period) {
-      return periodRow(env, period);
+      return periodRow(openOperation(env, "read-file"), period);
     },
     sectionBlocker(period, section) {
       return sectionBlocker(env.settings(), period, section);

@@ -61,10 +61,10 @@ function copyOf(settings: PluginSettings): PluginSettings {
 export function openOperation(env: EngineEnv, mode: SnapshotMode): Operation {
   const settings = copyOf(env.settings());
   const startedAt = env.now().clone();
-  // What the calendar configuration and the snapshot build read, the backups
-  // folder included, is fixed as well.
+  const calendar = readCalendarConfiguration(env, settings);
+  // The snapshot's build and age come from the same settings, the backups folder
+  // included, and the same time.
   const fixed: EngineEnv = { ...env, settings: () => settings, now: () => startedAt.clone() };
-  const calendar = readCalendarConfiguration(fixed);
 
   let prepared: Promise<PreparedSnapshot> | null = null;
   const recognitions = new Map<string, Recognition>();
@@ -84,7 +84,7 @@ export function openOperation(env: EngineEnv, mode: SnapshotMode): Operation {
     recognize(path) {
       let recognition = recognitions.get(path);
       if (!recognition) {
-        recognition = recognizeNote(fixed, path, calendar);
+        recognition = recognizeNote(calendar, path);
         recognitions.set(path, recognition);
       }
       return recognition;

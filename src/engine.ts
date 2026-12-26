@@ -131,7 +131,6 @@
  *                        the rest and never throw.
  */
 
-import { readCalendarConfiguration } from './calendar.ts';
 import * as periods from './periods.ts';
 import type { PeriodRow, PeriodStatus, Recognition } from './periods.ts';
 import type { Period } from './settings.ts';
@@ -165,11 +164,11 @@ export type Engine = ReturnType<typeof createEngine>;
 export function createEngine(env: EngineEnv) {
   return {
     recognizeNote(path: string): Recognition {
-      return periods.recognizeNote(env, path);
+      return openOperation(env, 'read-file').recognize(path);
     },
 
     periodStatus(): PeriodStatus[] {
-      return periods.periodStatus(readCalendarConfiguration(env));
+      return periods.periodStatus(openOperation(env, 'read-file').calendar);
     },
 
     applicableSections(period: Period): SectionKey[] {
@@ -217,11 +216,11 @@ export function createEngine(env: EngineEnv) {
     },
 
     weekendStrip(): WeekStrip {
-      return weekendModule.weekendStrip(env);
+      return weekendModule.weekendStrip(openOperation(env, 'read-file'));
     },
 
-    setupHealth(): Promise<SetupHealth> {
-      return setupHealth(env);
+    async setupHealth(): Promise<SetupHealth> {
+      return setupHealth(env, openOperation(env, 'read-file'));
     },
 
     async notePreview(period: Period, view: PreviewView, options?: PreviewOptions): Promise<NotePreview> {
@@ -237,7 +236,7 @@ export function createEngine(env: EngineEnv) {
     },
 
     periodRow(period: Period): PeriodRow {
-      return periods.periodRow(env, period);
+      return periods.periodRow(openOperation(env, 'read-file'), period);
     },
 
     sectionBlocker(period: Period, section: SectionKey): string | null {
