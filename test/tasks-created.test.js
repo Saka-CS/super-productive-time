@@ -290,7 +290,7 @@ test('creating or refreshing a created-only period adds nothing and reports a sk
 
 test('a bulk refresh counts created-only notes as skipped', async () => {
   const files = Object.fromEntries(Object.values(NOTES).map((note) => [note, '']));
-  const { env, writes } = createdOnlyEnv(files, { desktop: false });
+  const { env, writes } = createdOnlyEnv(files);
 
   const outcome = await createEngine(env).refreshAll();
 

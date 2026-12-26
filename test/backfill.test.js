@@ -10,6 +10,7 @@ const {
   createEnv,
   fivePeriodConfig,
   weeklyOnlyConfig,
+  snapshotOf,
   backup,
   task,
 } = require('./helpers.js');
@@ -307,6 +308,7 @@ test('a plan with no tracked hours or enabled activity says how to create them',
     now: NOW,
     calendar: fivePeriodConfig(),
     backups: null,
+    snapshot: snapshotOf({}, NOW),
   });
 
   const plan = await createEngine(env).planBackfill();
@@ -338,28 +340,6 @@ test('an empty selection (a cancelled dialog) writes nothing and says how to pro
     result.notice,
     'Super Productive Time: nothing was selected; no notes were written. ' +
       'Select at least one period and try again.',
-  );
-  assert.deepEqual(writes, []);
-});
-
-test('execution that loses the snapshot says how to make it available again', async () => {
-  const { env, writes } = createEnv({
-    now: NOW,
-    calendar: fivePeriodConfig(),
-    backups: null,
-  });
-
-  const result = await createEngine(env).executeBackfill([
-    'daily',
-  ]);
-
-  assert.equal(result.created, 0);
-  assert.equal(result.modified, 0);
-  assert.equal(
-    result.notice,
-    'Super Productive Time: no hours snapshot is available; nothing was written. ' +
-      'Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, ' +
-      'then try again.',
   );
   assert.deepEqual(writes, []);
 });

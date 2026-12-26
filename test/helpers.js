@@ -86,14 +86,42 @@ function settingsWithCalendar(base, calendar, weekStart) {
   return { ...withWeek, periods };
 }
 
+/** Where `createEnv` puts its backups: a folder detection looks in on Linux. */
+const BACKUPS_FOLDER = '/home/person/.config/superProductivity/backups';
+
+/**
+ * An in-memory `discovery`: a Linux profile whose disk holds only `folders`
+ * (folder → filename → parsed JSON or raw text). It reports no file times, so
+ * backups are ordered by filename.
+ */
+function backupsProfile(folders) {
+  return {
+    platform: 'linux',
+    home: '/home/person',
+    env: {},
+    async listDir(directory) {
+      if (!Object.hasOwn(folders, directory)) {
+        const error = new Error(`ENOENT: no such file or directory, scandir '${directory}'`);
+        error.code = 'ENOENT';
+        throw error;
+      }
+      return Object.keys(folders[directory]);
+    },
+    async readFile(directory, name) {
+      const entry = folders[directory][name];
+      if (entry === undefined) throw new Error(`missing backup ${name}`);
+      return typeof entry === 'string' ? entry : JSON.stringify(entry);
+    },
+  };
+}
+
 /**
  * Builds a fake environment for the engine.
  *
  * @param {Object} [options]
  * @param {Object<string,string>} [options.files] initial vault files (path → content)
  * @param {string[]} [options.folders] initial vault folders
- * @param {Object<string, (object|string)>|null} [options.backups] backup filename → parsed JSON or raw text; null means "no filesystem capability" (mobile)
- * @param {boolean} [options.desktop] whether this is a desktop app; defaults to `backups !== null`, so an env without backups is mobile
+ * @param {Object<string, (object|string)>|null} [options.backups] backup filename → parsed JSON or raw text, held in the one folder detection finds; null means a phone, which has no filesystem
  * @param {object|null} [options.calendar] each period's `{enabled, folder, format}`, laid over `settings`
  * @param {object} [options.settings] plugin settings; defaults to a fresh install's
  * @param {number|null} [options.weekStart] the week-start setting laid over `settings`; defaults to the suite's Sunday, null keeps the settings' own
@@ -109,7 +137,6 @@ function createEnv(options = {}) {
     files = {},
     folders = [],
     backups = null,
-    desktop = backups !== null,
     calendar = null,
     settings = null,
     weekStart = SUITE_WEEK_START,
@@ -181,26 +208,13 @@ function createEnv(options = {}) {
     },
   };
 
-  const backupsCapability =
-    backups === null
-      ? null
-      : {
-          async list() {
-            return Object.keys(backups);
-          },
-          async read(name) {
-            const entry = backups[name];
-            if (entry === undefined) throw new Error(`missing backup ${name}`);
-            return typeof entry === 'string' ? entry : JSON.stringify(entry);
-          },
-        };
+  const discovery = backups === null ? null : backupsProfile({ [BACKUPS_FOLDER]: backups });
 
   const env = {
     vault,
     moment,
-    backups: () => backupsCapability,
+    discovery: () => discovery,
     snapshotFile,
-    isDesktop: () => desktop,
     settings: () => settingsWithCalendar(baseSettings, calendar, weekStart),
     language: () => language,
     now: () => moment(now),

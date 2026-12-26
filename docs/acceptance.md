@@ -250,9 +250,9 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   install, carries the same fix as a single-note refresh; a partial failure keeps the failed note names and adds
   `Refresh those notes individually for details.`
 - **Markers and snapshots (I)** — duplicate, incomplete and reversed markers keep their line numbers
-  and say how to repair them; unclosed frontmatter says to close it with `---`; the desktop
-  no-readable-backup and no-snapshot cases name the backup folder, Detect, desktop refresh and mobile
-  sync.
+  and say how to repair them; unclosed frontmatter says to close it with `---`; on desktop, a create
+  and a refresh with no readable backup and no snapshot give the same cause and name the backup folder
+  and Detect.
 - **Setup health (J)** — setup health on General shows one headline (`2 things need attention`,
   `1 thing needs attention`, `Everything is set up`, `Nothing is being written`), the backups line
   (`<folder> · Detected automatically`), the snapshot line (`2 tracked days · 3 activity days`) and
@@ -273,7 +273,7 @@ Notice and panel strings, including the `Super Productive Time: ` prefix and the
   the cause and points at the backup folder setting; refresh, bulk, backfill, new-note and settings
   catch-alls all end with retry or report guidance.
 - **Backfill warnings and results (L)** — disabled rows name the period, cause, fix and
-  `Nothing will be written.`, including every row on a fresh install; missing tracked hours, nothing selected and a lost snapshot each say
+  `Nothing will be written.`, including every row on a fresh install; a missing snapshot, missing tracked hours, nothing selected and a lost snapshot each say
   how to proceed; failed results tell the person to run the backfill again.
 
 ## Activity values (scenario M)
@@ -395,11 +395,11 @@ Run with `Platform.isDesktopApp === false`, i.e. no filesystem capability at all
 
 - The plugin loaded without calling `window.require('fs')` even once, wrote no snapshot, and left the
   vault's note tree empty.
-- A new daily note with no snapshot had nothing to render: it stayed byte-identical and the Notice
-  read `Super Productive Time: 2026-12-14 has no tracked hours or enabled details; nothing was
-  added.`
+- A new daily note with no snapshot stayed byte-identical and the Notice read `Super Productive
+  Time: no hours snapshot has reached this device; nothing was written. Turn on plugin-folder sync on
+  this device and wait for sync, then try again.`
 - Refreshing a note that carried an old `No tracked time.` block, still with no snapshot, left it
-  byte-identical and said to refresh on desktop or wait for sync.
+  byte-identical and gave the same Notice.
 - With a snapshot planted in the vault as if sync had delivered it, a new daily note rendered its
   numbers and reported `(snapshot 2 days old)`.
 - A note that arrived already containing markers was left byte-identical on create — the sync
@@ -468,7 +468,7 @@ For a person with Obsidian installed. Items marked **automated** are also proven
 11. On a phone (or with the vault synced to one), create a periodic note and confirm the block appears
     with synced numbers, that a note with nothing to show is left unchanged with the "nothing was
     added" warning, and that refreshing an existing block with no snapshot leaves it byte for byte
-    with the "left the note unchanged" warning. — *automated against the platform flag;
+    and says no hours snapshot has reached this device. — *automated against the platform flag;
     real-hardware sync is manual.*
 12. On the **Notes** page, confirm Daily offers only Total, Focus, Tasks done, Tasks created and Project table,
     Yearly has no Compared with last period, Tasks done and Tasks created start on, and Average,

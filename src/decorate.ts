@@ -11,13 +11,11 @@ import {
   TRY_AGAIN,
   logFailure,
   recognitionText,
-  noReadableBackupText,
-  noSnapshotDesktopText,
   noRenderableActivityText,
 } from './diagnosis.ts';
 import type { EngineEnv } from './env.ts';
 import { prepareSnapshot, snapshotInfo, formatAge } from './snapshot.ts';
-import type { BuildFailureReason, PreparedSnapshot, SnapshotInfo, SnapshotRead } from './snapshot.ts';
+import type { MissingSnapshotReason, PreparedSnapshot, SnapshotInfo } from './snapshot.ts';
 import { renderBlock, hasRenderableActivity } from './render.ts';
 import * as hoursBlock from './hours-block.ts';
 import type { MarkerReason, NoteMarkers, SkippedRegion } from './hours-block.ts';
@@ -30,8 +28,7 @@ export type NoteAction = 'create' | 'refresh';
 type NoteOutcomeReason =
   | MarkerReason
   | UnrecognizedNote['reason']
-  | BuildFailureReason
-  | NonNullable<SnapshotRead['reason']>
+  | MissingSnapshotReason
   | 'note-not-found'
   | 'already-has-markers'
   | 'no-renderable-data'
@@ -121,14 +118,8 @@ function emptyOutcome(action: NoteAction): NoteOutcome {
   };
 }
 
-function ageClause(read: SnapshotRead): string {
-  return read.snapshot
-    ? `snapshot ${formatAge(read.ageMs)}`
-    : 'no hours snapshot available';
-}
-
-function unchangedNotice(key: string, read: SnapshotRead): string {
-  return `${NOTICE_PREFIX}${key} is already up to date (${ageClause(read)}).`;
+function unchangedNotice(key: string, ageMs: number | null): string {
+  return `${NOTICE_PREFIX}${key} is already up to date (snapshot ${formatAge(ageMs)}).`;
 }
 
 function changedDuringWriteNotice(key: string): string {
@@ -191,30 +182,24 @@ export async function decorateNote(
     outcome.period = recognition.period;
     outcome.key = recognition.key;
 
-    // Desktop rebuilds before every render; mobile has no capability and uses
-    // the snapshot already in the vault. A failed rebuild is not fatal. A bulk
-    // operation passes the one prepared snapshot it already built.
-    const current = prepared && prepared.read ? prepared : await prepareSnapshot(env);
-    const { capability, build, read } = current;
-    outcome.snapshot = snapshotInfo(read);
+    // Desktop rebuilds before every render; a phone uses the snapshot sync
+    // delivered. A failed rebuild is not fatal while an older snapshot stands.
+    // A bulk operation passes the one prepared snapshot it already built.
+    const current = prepared || (await prepareSnapshot(env));
+    const { snapshot, ageMs, missing } = current;
+    outcome.snapshot = snapshotInfo(current);
 
-    // On desktop, no readable backup and no snapshot means there is nothing
-    // trustworthy to render. Leave the note alone and explain why.
-    const noReadableBackup = Boolean(build) && build.reason === 'no-readable-backup';
-    if (!read.snapshot && (capability || noReadableBackup)) {
+    if (missing) {
       outcome.status = 'no-data';
-      outcome.reason = (build && build.reason) || read.reason || 'no-snapshot';
-      outcome.notice =
-        action === 'create'
-          ? `${NOTICE_PREFIX}${noReadableBackupText()}`
-          : `${NOTICE_PREFIX}${noSnapshotDesktopText()}`;
+      outcome.reason = missing.reason;
+      outcome.notice = `${NOTICE_PREFIX}${missing.text}`;
       return outcome;
     }
 
-    // Nothing renderable (no tracked hours, no section turned on with a positive
-    // count, or no snapshot at all on mobile): write nothing, not even an old
+    // Nothing renderable (no tracked hours and no section turned on with a
+    // positive count): write nothing, not even an old
     // `No tracked time.` replacement, and say why.
-    if (!hasRenderableActivity(recognition.period, recognition.days, read.snapshot, settings)) {
+    if (!hasRenderableActivity(recognition.period, recognition.days, snapshot, settings)) {
       outcome.reason = 'no-renderable-data';
       outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action)}`;
       return outcome;
@@ -226,7 +211,7 @@ export async function decorateNote(
       insertion: settings.insertion,
       existing: action === 'create' ? 'keep' : 'replace',
       render: (eol) =>
-        renderBlock(recognition, read.snapshot, settings, {
+        renderBlock(recognition, snapshot, settings, {
           calendar: calendarConfig,
           now: calendarConfig.now(),
           eol,
@@ -255,7 +240,7 @@ export async function decorateNote(
     if (result.status === 'unchanged') {
       outcome.status = 'unchanged';
       outcome.reason = 'up-to-date';
-      outcome.notice = unchangedNotice(recognition.key, read);
+      outcome.notice = unchangedNotice(recognition.key, ageMs);
       return outcome;
     }
 
@@ -263,7 +248,7 @@ export async function decorateNote(
     outcome.changed = true;
     const verb = action === 'create' ? 'added hours block to' : 'refreshed hours block in';
     const skipped = result.markers.state === 'none' ? skippedText(result.markers) : '';
-    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (${ageClause(read)}).${skipped}`;
+    outcome.notice = `${NOTICE_PREFIX}${verb} ${recognition.key} (snapshot ${formatAge(ageMs)}).${skipped}`;
     return outcome;
   } catch (error) {
     logFailure('writing the hours block', error);

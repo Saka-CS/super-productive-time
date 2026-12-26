@@ -77,7 +77,6 @@ function noteFiles(content = '') {
 function mobileEnv(extra = {}) {
   return createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     files: { ...noteFiles(), ...extra.files },
@@ -89,29 +88,26 @@ test('mobile creating a note in each of the five periods with no snapshot writes
   const files = noteFiles();
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     files,
   });
-  // Literally no filesystem capability: not even a getter to call.
-  delete env.backups;
   const engine = createEngine(env);
 
   for (const [period, path] of Object.entries(PERIOD_NOTES)) {
     const outcome = await engine.onNoteCreated(path);
 
-    assert.equal(outcome.status, 'skipped', period);
+    assert.equal(outcome.status, 'no-data', period);
     assert.equal(outcome.period, period);
-    assert.equal(outcome.reason, 'no-renderable-data', period);
-    assert.match(outcome.notice, /has no tracked hours or enabled details; nothing was added\.$/, period);
+    assert.equal(outcome.reason, 'no-snapshot', period);
+    assert.match(outcome.notice, /no hours snapshot has reached this device; nothing was written\./, period);
     assert.equal(readFile(path), '', period);
   }
 
   assert.deepEqual(writes, []);
 });
 
-test('mobile refresh with an existing block and no snapshot leaves the note alone with the no-renderable-data warning', async () => {
+test('mobile refresh with an existing block and no snapshot leaves the note alone and says none has arrived', async () => {
   const content = `Intro.\n\n${NO_TIME_BLOCK}\n\nOutro.\n`;
   const { env, readFile, writes } = mobileEnv({
     files: { [PERIOD_NOTES.daily]: content },
@@ -119,12 +115,13 @@ test('mobile refresh with an existing block and no snapshot leaves the note alon
 
   const outcome = await createEngine(env).refreshNote(PERIOD_NOTES.daily);
 
-  assert.equal(outcome.status, 'skipped');
-  assert.equal(outcome.reason, 'no-renderable-data');
+  assert.equal(outcome.status, 'no-data');
+  assert.equal(outcome.reason, 'no-snapshot');
   assert.equal(outcome.changed, false);
   assert.equal(
     outcome.notice,
-    'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; left the note unchanged.',
+    'Super Productive Time: no hours snapshot has reached this device; nothing was written. ' +
+      'Turn on plugin-folder sync on this device and wait for sync, then try again.',
   );
   assert.deepEqual(writes, [], 'nothing may be written without a snapshot');
   assert.equal(readFile(PERIOD_NOTES.daily), content);
@@ -133,14 +130,12 @@ test('mobile refresh with an existing block and no snapshot leaves the note alon
 test('given the same snapshot, mobile and desktop render byte-identical blocks in all five periods', async () => {
   const desktop = createEnv({
     now: NOW,
-    desktop: true,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     backups: { '2026-12-14_095500.json': backupWithDays() },
     files: noteFiles('---\ntags: journal\n---\n'),
   });
   const mobile = createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),
@@ -173,23 +168,13 @@ test('given the same snapshot, mobile and desktop render byte-identical blocks i
   assert.deepEqual(mobile.snapshotWrites, []);
 });
 
-test('the shared rendering path never touches the backups capability on mobile', async () => {
+test('every note operation works on a phone from the synced snapshot alone', async () => {
   const { env, readFile } = createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),
     files: { ...noteFiles() },
-  });
-
-  let touched = 0;
-  Object.defineProperty(env, 'backups', {
-    configurable: true,
-    get() {
-      touched += 1;
-      throw new Error('the filesystem capability was touched on mobile');
-    },
   });
 
   const engine = createEngine(env);
@@ -208,15 +193,12 @@ test('the shared rendering path never touches the backups capability on mobile',
   assert.equal(all.failed, 0);
   const health = await engine.setupHealth();
   assert.equal(health.snapshot.available, true);
-
-  assert.equal(touched, 0, 'mobile must never call env.backups()');
 });
 
 test('rendering from a synced snapshot reports its age so staleness is visible', async () => {
   const age = 3 * 24 * HOUR;
   const { env, readFile } = createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot('2026-12-11T10:00:00+03:00'),
@@ -258,7 +240,6 @@ test('a note that already has markers, as one that arrived by sync would, is nev
   ].join('\n');
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    desktop: true,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     // A fresher desktop backup is available; the stale synced block must win.
     backups: { '2026-12-14_095500.json': backupWithDays() },
@@ -278,7 +259,6 @@ test('a note with one malformed marker is reported and left byte for byte alone 
   const malformed = 'Intro.\n\n<!-- sp-hours:start -->\nstale numbers\n';
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),
@@ -302,7 +282,6 @@ test('creating a second note in the same period, and re-firing create for either
   const second = '99 - Meta/01 - Periodic Notes/Daily/2026-12-13.md';
   const { env, readFile, writes } = createEnv({
     now: NOW,
-    desktop: false,
     backups: null,
     calendar: fivePeriodConfig({ withQuarterly: true }),
     snapshot: snapshot(),

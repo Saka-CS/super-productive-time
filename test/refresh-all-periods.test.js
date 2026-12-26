@@ -458,31 +458,35 @@ test('one failing note is reported without aborting the rest of the refresh', as
   assert.equal(writesTo(failing).length, 0);
 });
 
-test('a bulk refresh reads the newest backup once for the whole operation', async () => {
-  const { env } = createEnv({
-    now: NOW,
-    calendar: fivePeriodConfig(),
-    backups: { '2026-12-14_095500.json': backupWithDays() },
-    files: {
-      [YESTERDAY_NOTE]: noteWithStaleBlock('yesterday'),
-      [WEEKLY_NOTE]: noteWithStaleBlock('week'),
-      [MONTHLY_NOTE]: noteWithStaleBlock('month'),
-    },
+test('a bulk refresh reads the backups once for the whole operation, however many notes it covers', async () => {
+  const readsFor = async (files) => {
+    const { env } = createEnv({
+      now: NOW,
+      calendar: fivePeriodConfig(),
+      backups: { '2026-12-14_095500.json': backupWithDays() },
+      files,
+    });
+    const profile = env.discovery();
+    let reads = 0;
+    env.discovery = () => ({
+      ...profile,
+      async readFile(directory, name) {
+        reads += 1;
+        return profile.readFile(directory, name);
+      },
+    });
+    const outcome = await createEngine(env).refreshAll();
+    assert.equal(outcome.refreshed, Object.keys(files).length);
+    return reads;
+  };
+
+  const one = await readsFor({ [WEEKLY_NOTE]: noteWithStaleBlock('week') });
+  const three = await readsFor({
+    [YESTERDAY_NOTE]: noteWithStaleBlock('yesterday'),
+    [WEEKLY_NOTE]: noteWithStaleBlock('week'),
+    [MONTHLY_NOTE]: noteWithStaleBlock('month'),
   });
 
-  const capability = env.backups();
-  let reads = 0;
-  env.backups = () => ({
-    async list() {
-      return capability.list();
-    },
-    async read(name) {
-      reads += 1;
-      return capability.read(name);
-    },
-  });
-
-  await createEngine(env).refreshAll();
-
-  assert.equal(reads, 1);
+  assert.ok(one > 0);
+  assert.equal(three, one);
 });

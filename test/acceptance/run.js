@@ -1006,17 +1006,18 @@ async function scenarioE(runRoot) {
     assert.equal(ctx.exists(SNAPSHOT_PATH), false);
   });
 
-  await check('a new note with no snapshot is left unchanged with a nothing-was-added warning', async () => {
+  await check('a new note with no snapshot is left unchanged and says none has arrived', async () => {
     const note = await createPeriodNote(ctx, 'daily', '2026-12-14');
     assert.equal(note.text, note.preDecoration, 'nothing may be added without renderable data');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; nothing was added.',
+      'Super Productive Time: no hours snapshot has reached this device; nothing was written. ' +
+        'Turn on plugin-folder sync on this device and wait for sync, then try again.',
     );
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must not write a snapshot');
   });
 
-  await check('a mobile refresh with an existing block and no snapshot is left unchanged with the zero-hour warning', async () => {
+  await check('a mobile refresh with an existing block and no snapshot is left unchanged and says none has arrived', async () => {
     const dailyPath = ctx.periodPath('daily', '2026-12-14');
     // A block written by an earlier version, before sync brought a snapshot.
     ctx.write(dailyPath, `${START}\n## Tracked hours\n\nNo tracked time.\n${END}\n\n${ctx.read(dailyPath)}`);
@@ -1027,7 +1028,8 @@ async function scenarioE(runRoot) {
     await waitFor(() => ctx.notes().length > 0, 'the mobile no-snapshot Notice');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; left the note unchanged.',
+      'Super Productive Time: no hours snapshot has reached this device; nothing was written. ' +
+        'Turn on plugin-folder sync on this device and wait for sync, then try again.',
     );
     assert.equal(ctx.read(dailyPath), before, 'the existing block must survive byte for byte');
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'mobile must still write no snapshot');
@@ -1529,15 +1531,15 @@ async function scenarioI(runRoot) {
 
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: no readable Super Productivity backup was found; the note was ' +
-        'left unchanged. Choose your backup folder in Super Productive Time settings or use ' +
-        'Detect, then try again.',
+      'Super Productive Time: no readable Super Productivity backup was found; nothing was ' +
+        'written. Choose your backup folder in Super Productive Time settings or use Detect, ' +
+        'then try again.',
     );
     assert.equal(note.text, note.preDecoration, 'the note was left unchanged');
     assert.equal(ctx.exists(SNAPSHOT_PATH), false, 'no snapshot can be built without a backup');
   });
 
-  await check('desktop refresh with no snapshot says where to get one', async () => {
+  await check('desktop refresh with no snapshot gives the same cause and fix', async () => {
     const dailyPath = ctx.periodPath('daily', '2026-12-14');
     const before = ctx.read(dailyPath);
 
@@ -1546,9 +1548,9 @@ async function scenarioI(runRoot) {
 
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: no hours snapshot is available; the note was left unchanged. ' +
-        'Refresh on desktop after choosing your Super Productivity backup folder, or wait for ' +
-        'sync on mobile.',
+      'Super Productive Time: no readable Super Productivity backup was found; nothing was ' +
+        'written. Choose your backup folder in Super Productive Time settings or use Detect, ' +
+        'then try again.',
     );
     assert.equal(ctx.read(dailyPath), before, 'the note was left unchanged');
     facts.scenarioI = { markerCases: MARKER_CASES.length };
@@ -2286,7 +2288,22 @@ async function scenarioL(runRoot) {
 
   const notices = await setup({ runRoot, label: 'l-backfill-notices', desktop: false });
 
+  await check('backfill with no snapshot says why there is none', async () => {
+    notices.clearNotices();
+    await notices.command('backfill').callback();
+    await waitFor(() => notices.notes().length > 0, 'the missing-snapshot Notice');
+    assert.equal(
+      notices.lastNotice(),
+      'Super Productive Time: no hours snapshot has reached this device; nothing was written. ' +
+        'Turn on plugin-folder sync on this device and wait for sync, then try again.',
+    );
+  });
+
   await check('backfill with no tracked hours says how to create them', async () => {
+    notices.write(
+      SNAPSHOT_PATH,
+      JSON.stringify({ generatedAt: '2026-12-14T09:00:00+03:00', sourceBackup: null, days: {} }),
+    );
     notices.clearNotices();
     await notices.command('backfill').callback();
     await waitFor(() => notices.notes().length > 0, 'the no-tracked-hours Notice');
@@ -2337,9 +2354,8 @@ async function scenarioL(runRoot) {
 
     assert.equal(
       notices.lastNotice(),
-      'Super Productive Time: no hours snapshot is available; nothing was written. ' +
-        'Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, ' +
-          'then try again.',
+      'Super Productive Time: no hours snapshot has reached this device; nothing was written. ' +
+        'Turn on plugin-folder sync on this device and wait for sync, then try again.',
     );
     assert.equal(
       treeHash(notices.vaultRoot, Object.values(FOLDER)),

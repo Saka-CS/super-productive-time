@@ -10,7 +10,7 @@ import { formatDayKey } from './backups.ts';
 import { readCalendarConfiguration } from './calendar.ts';
 import type { CalendarConfiguration } from './calendar.ts';
 import { prepareSnapshot, formatAge, snapshotInfo } from './snapshot.ts';
-import type { SnapshotInfo, SnapshotRead } from './snapshot.ts';
+import type { MissingSnapshotReason, SnapshotInfo } from './snapshot.ts';
 import { decorateNote, NOTICE_PREFIX } from './decorate.ts';
 import type { NoteOutcome } from './decorate.ts';
 import {
@@ -30,7 +30,7 @@ interface RefreshedNote extends Pick<NoteOutcome, 'status' | 'reason' | 'changed
 /** What a bulk refresh did. */
 export interface RefreshOutcome {
   action: 'refresh';
-  status: 'written' | 'unchanged' | 'skipped' | 'error';
+  status: 'written' | 'unchanged' | 'skipped' | 'no-data' | 'error';
   /** notes processed (written or already up to date) */
   refreshed: number;
   /** notes whose bytes changed */
@@ -45,7 +45,12 @@ export interface RefreshOutcome {
   /** whether any vault file was written */
   changed: boolean;
   snapshot: SnapshotInfo | null;
-  reason: 'no-usable-period' | 'some-notes-failed' | 'nothing-to-refresh' | null;
+  reason:
+    | 'no-usable-period'
+    | MissingSnapshotReason
+    | 'some-notes-failed'
+    | 'nothing-to-refresh'
+    | null;
   /** what to tell the person */
   notice: string;
   /** one entry per note */
@@ -56,7 +61,7 @@ export interface RefreshOutcome {
 interface RefreshTally {
   /** which notes the refresh covered, in words, after a space; empty for all */
   scope: string;
-  read: SnapshotRead;
+  ageMs: number | null;
   total: number;
   results: RefreshedNote[];
   written: number;
@@ -70,21 +75,30 @@ function plural(count: number, singular: string, many: string): string {
   return count === 1 ? singular : many;
 }
 
-/** The outcome when no period is usable: nothing can be refreshed. */
-function noPeriodOutcome(): RefreshOutcome {
+/** The outcome of a refresh that stopped before touching any note. */
+function stoppedOutcome(
+  stopped: Pick<RefreshOutcome, 'status' | 'reason' | 'notice'>,
+): RefreshOutcome {
   return {
     action: 'refresh',
-    status: 'skipped',
     refreshed: 0,
     written: 0,
     skipped: 0,
     failed: 0,
     changed: false,
     snapshot: null,
+    results: [],
+    ...stopped,
+  };
+}
+
+/** The outcome when no period is usable: nothing can be refreshed. */
+function noPeriodOutcome(): RefreshOutcome {
+  return stoppedOutcome({
+    status: 'skipped',
     reason: 'no-usable-period',
     notice: `${NOTICE_PREFIX}${withConsequence(noPeriodsReady(), 'nothing was written')}`,
-    results: [],
-  };
+  });
 }
 
 /** Existing notes of the usable periods containing today, in period order. Missing ones are not reported. */
@@ -100,7 +114,7 @@ async function todayPaths(env: EngineEnv, calendar: CalendarConfiguration): Prom
 
 function summary({
   scope,
-  read,
+  ageMs,
   total,
   results,
   written,
@@ -109,12 +123,11 @@ function summary({
   failedNames,
 }: RefreshTally): Omit<RefreshOutcome, 'action' | 'snapshot'> {
   const refreshed = total - skipped - failed;
-  const age = read.snapshot ? `snapshot ${formatAge(read.ageMs)}` : 'no hours snapshot available';
   let notice = `${NOTICE_PREFIX}refreshed ${refreshed} ${plural(
     refreshed,
     'periodic note',
     'periodic notes',
-  )}${scope} (${age})`;
+  )}${scope} (snapshot ${formatAge(ageMs)})`;
 
   if (skipped > 0) notice += `; ${noRenderableActivitySkippedClause(skipped)}`;
 
@@ -156,6 +169,14 @@ async function refreshPaths(
   scope: string,
 ): Promise<RefreshOutcome> {
   const prepared = await prepareSnapshot(env);
+  if (prepared.missing) {
+    return stoppedOutcome({
+      status: 'no-data',
+      reason: prepared.missing.reason,
+      notice: `${NOTICE_PREFIX}${prepared.missing.text}`,
+    });
+  }
+
   const results: RefreshedNote[] = [];
   let written = 0;
   let skipped = 0;
@@ -197,7 +218,7 @@ async function refreshPaths(
 
   const outcome = summary({
     scope,
-    read: prepared.read,
+    ageMs: prepared.ageMs,
     total: paths.length,
     results,
     written,
@@ -211,7 +232,7 @@ async function refreshPaths(
   return {
     action: 'refresh',
     ...outcome,
-    snapshot: snapshotInfo(prepared.read),
+    snapshot: snapshotInfo(prepared),
   };
 }
 

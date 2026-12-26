@@ -119,25 +119,33 @@ const BACKUP_REASON_FALLBACKS: Record<string, string> = {
   'no-readable-backup': 'no readable Super Productivity backup was found',
 };
 
+/** Why the snapshot could not be built, shared by the load-time and note Notices. */
+const BUILD_FAILURE_CAUSES = {
+  'backups-unreadable': 'the backups directory could not be read',
+  'no-readable-backup': 'no readable Super Productivity backup was found',
+  'snapshot-write-failed': 'the hours snapshot could not be written',
+  'discovery-failed': 'backup detection could not run',
+};
+
 /**
  * Load-time snapshot rebuild failures a person can act on. "No backups" is a
  * normal state and is deliberately absent, so it stays quiet on every start.
  */
 const SNAPSHOT_BUILD_FAILURES: Record<string, CauseWithHint> = {
   'backups-unreadable': {
-    cause: 'the backups directory could not be read',
+    cause: BUILD_FAILURE_CAUSES['backups-unreadable'],
     hint: CHOOSE_BACKUP_FOLDER,
   },
   'no-readable-backup': {
-    cause: 'no readable Super Productivity backup was found',
+    cause: BUILD_FAILURE_CAUSES['no-readable-backup'],
     hint: CHOOSE_BACKUP_FOLDER,
   },
   'snapshot-write-failed': {
-    cause: 'the hours snapshot could not be written',
+    cause: BUILD_FAILURE_CAUSES['snapshot-write-failed'],
     hint: 'Check that the plugin folder is writable, then refresh a periodic note.',
   },
   'discovery-failed': {
-    cause: 'backup detection could not run',
+    cause: BUILD_FAILURE_CAUSES['discovery-failed'],
     hint: 'Enter your backup folder in Super Productive Time settings, then refresh a periodic note.',
   },
 };
@@ -338,16 +346,53 @@ export function withConsequence(parts: CauseWithHint, consequence: string): stri
 // Surface paragraphs that repeat a cause and hint on a Notices-and-modal
 // surface. They live here with the rest of the prose so they cannot drift.
 
-const NO_READABLE_BACKUP = {
-  cause: 'no readable Super Productivity backup was found; the note was left unchanged',
-  hint: 'Choose your backup folder in Super Productive Time settings or use Detect, then try again.',
+const CHOOSE_BACKUP_FOLDER_AND_RETRY =
+  'Choose your backup folder in Super Productive Time settings or use Detect, then try again.';
+
+const NO_BACKUPS_FOUND = {
+  cause: 'no Super Productivity backups were found; nothing was written',
+  hint: CHOOSE_BACKUP_FOLDER_AND_RETRY,
 };
 
-const NO_SNAPSHOT_DESKTOP = {
-  cause: 'no hours snapshot is available; the note was left unchanged',
-  hint:
-    'Refresh on desktop after choosing your Super Productivity backup folder, or wait for sync ' +
-    'on mobile.',
+const DAMAGED_SNAPSHOT = {
+  cause: 'the hours snapshot on this device could not be read; nothing was written',
+  hint: 'Rebuild it on desktop and wait for sync, then try again.',
+};
+
+/**
+ * Why an operation has no hours snapshot to render from. The file's own
+ * reasons reach a person only on a phone, which cannot build one.
+ */
+const MISSING_SNAPSHOT: Record<string, CauseWithHint> = {
+  'no-snapshot': {
+    cause: 'no hours snapshot has reached this device; nothing was written',
+    hint: 'Turn on plugin-folder sync on this device and wait for sync, then try again.',
+  },
+  'invalid-snapshot': DAMAGED_SNAPSHOT,
+  'snapshot-unreadable': DAMAGED_SNAPSHOT,
+  'no-candidates': NO_BACKUPS_FOUND,
+  'no-backups-found': NO_BACKUPS_FOUND,
+  'no-readable-backup': {
+    cause: `${BUILD_FAILURE_CAUSES['no-readable-backup']}; nothing was written`,
+    hint: CHOOSE_BACKUP_FOLDER_AND_RETRY,
+  },
+  'backups-unreadable': {
+    cause: `${BUILD_FAILURE_CAUSES['backups-unreadable']}; nothing was written`,
+    hint: CHOOSE_BACKUP_FOLDER_AND_RETRY,
+  },
+  'discovery-failed': {
+    cause: `${BUILD_FAILURE_CAUSES['discovery-failed']}; nothing was written`,
+    hint: 'Enter your backup folder in Super Productive Time settings, then try again.',
+  },
+  'snapshot-write-failed': {
+    cause: `${BUILD_FAILURE_CAUSES['snapshot-write-failed']}; nothing was written to your notes`,
+    hint: 'Check that the plugin folder is writable, then try again.',
+  },
+};
+
+const MISSING_SNAPSHOT_FALLBACK = {
+  cause: 'the hours snapshot could not be built; nothing was written',
+  hint: TRY_AGAIN,
 };
 
 const NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
@@ -384,13 +429,6 @@ const NOTHING_SELECTED = {
   hint: 'Select at least one period and try again.',
 };
 
-const NO_BACKFILL_SNAPSHOT = {
-  cause: 'no hours snapshot is available; nothing was written',
-  hint:
-    'Refresh on desktop, or turn on plugin-folder sync on this device and wait for sync, ' +
-    'then try again.',
-};
-
 /**
  * The backfill modal's warning. Backfill creates and changes notes in bulk, so
  * the person is told to back up their vault before confirming.
@@ -401,12 +439,9 @@ export const BACKFILL_WARNING =
 /** Appended to a backfill result that kept some notes unwritten. */
 export const BACKFILL_FAILED_RETRY = ' Run the backfill again to retry failed notes.';
 
-export function noReadableBackupText(): string {
-  return causeHint(NO_READABLE_BACKUP);
-}
-
-export function noSnapshotDesktopText(): string {
-  return causeHint(NO_SNAPSHOT_DESKTOP);
+/** Why there is no hours snapshot, that nothing was written, and the fix. */
+export function missingSnapshotText(reason: string): string {
+  return causeHint(MISSING_SNAPSHOT[reason] || MISSING_SNAPSHOT_FALLBACK);
 }
 
 export function noRenderableActivityToBackfillText(): string {
@@ -429,10 +464,6 @@ export function noRenderableActivitySkippedClause(count: number): string {
 
 export function nothingSelectedText(): string {
   return causeHint(NOTHING_SELECTED);
-}
-
-export function noBackfillSnapshotText(): string {
-  return causeHint(NO_BACKFILL_SNAPSHOT);
 }
 
 /**

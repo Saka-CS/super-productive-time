@@ -131,8 +131,7 @@ test('period status rows carry the shared cause and hint with their period label
   }
 });
 
-test('with no snapshot, setup health says so and never builds one or touches the backups', async () => {
-  let backupsAsked = false;
+test('with no snapshot, setup health says so and never builds one', async () => {
   const { env, writes, snapshotWrites } = createEnv({
     now: NOW,
     snapshotPath: SNAPSHOT_PATH,
@@ -144,10 +143,6 @@ test('with no snapshot, setup health says so and never builds one or touches the
       }),
     },
   });
-  env.backups = () => {
-    backupsAsked = true;
-    return null;
-  };
 
   const { snapshot: facts } = await createEngine(env).setupHealth();
 
@@ -157,7 +152,6 @@ test('with no snapshot, setup health says so and never builds one or touches the
   assert.equal(facts.built, 'No snapshot yet');
   assert.equal(facts.trackedDays, 0);
   assert.equal(facts.reason, 'no-snapshot');
-  assert.equal(backupsAsked, false);
   assert.deepEqual(writes, []);
   assert.deepEqual(snapshotWrites, []);
 });

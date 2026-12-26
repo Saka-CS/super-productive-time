@@ -451,7 +451,6 @@ export default class SuperProductiveTimePlugin extends Plugin {
       readImportSource: this.createImportSourceReader(),
 
       discovery: () => this.discoveryCapability(),
-      isDesktop: () => Platform.isDesktopApp,
       settings: () => this.settings,
       language: displayLanguage,
       now: () => moment(),
