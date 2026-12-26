@@ -449,15 +449,15 @@ var MISSING_SNAPSHOT_FALLBACK = {
   hint: TRY_AGAIN
 };
 var NO_RENDERABLE_ACTIVITY_TO_BACKFILL = {
-  cause: "there are no tracked hours or enabled activity to backfill",
-  hint: "Track time in Super Productivity, or turn on Focus or Tasks done for a period that has them, then try again."
+  cause: "there is nothing to backfill in the sections turned on",
+  hint: "Track time in Super Productivity, or turn on more sections, then try again."
 };
 var NO_RENDERABLE_ACTIVITY = (key, action2) => ({
-  cause: `${key} has no tracked hours or enabled details; ${action2 === "create" ? "nothing was added" : "left the note unchanged"}`,
+  cause: `${key} has nothing to show in the sections turned on; ${action2 === "create" ? "nothing was added" : "left the note unchanged"}`,
   hint: null
 });
 var NO_RENDERABLE_ACTIVITY_SKIPPED = (count) => ({
-  cause: `skipped ${count} ${count === 1 ? "note" : "notes"} with no tracked hours or enabled details`,
+  cause: `skipped ${count} ${count === 1 ? "note" : "notes"} with nothing to show in the sections turned on`,
   hint: null
 });
 var NOTHING_SELECTED = {
@@ -1681,8 +1681,7 @@ function sharePercent(ms, totalMs) {
 }
 function hoursTable(labelHeading, rows, settings, {
   totalMs = null,
-  extra = [],
-  eol = "\n"
+  extra = []
 } = {}) {
   const showShare = totalMs !== null && settings.showShare;
   const extraColumns = showShare ? extra : [];
@@ -1702,12 +1701,12 @@ function hoursTable(labelHeading, rows, settings, {
       return `| ${cells.join(" | ")} |`;
     })
   ];
-  return lines.join(eol);
+  return lines.join("\n");
 }
-function projectTable(projects, totalMs, settings, shareChange, eol = "\n") {
+function projectTable(projects, totalMs, settings, shareChange) {
   const rows = projects.map((entry) => ({ label: entry.title, ms: entry.ms }));
   const extra = shareChange ? [{ heading: "\u0394 share", cell: (row) => formatShareChange(shareChange.changeOf(row.label)) }] : [];
-  return hoursTable("Project", rows, settings, { totalMs, extra, eol });
+  return hoursTable("Project", rows, settings, { totalMs, extra });
 }
 function renderBody({
   period,
@@ -1719,8 +1718,7 @@ function renderBody({
   periodDays,
   settings,
   moment: moment2,
-  now,
-  eol = "\n"
+  now
 }) {
   const shown = [];
   const { sections } = settings.periods[period];
@@ -1767,83 +1765,71 @@ function renderBody({
   }
   const statLines = period === "daily" ? [[...primary, ...secondary]] : [primary, secondary];
   const stats = statLines.filter((line) => line.length > 0).map((line) => line.join(STAT_SEPARATOR));
-  if (stats.length > 0) chunks.push(stats.join(eol));
-  if (totals.totalMs <= 0) return { body: chunks.join(`${eol}${eol}`), sections: shown };
+  if (stats.length > 0) chunks.push(stats.join("\n"));
+  if (totals.totalMs <= 0) return { body: chunks.join("\n\n"), sections: shown };
   if (sectionEnabled(period, sections, "projectTable") && totals.projects.length > 0) {
     const projectShareChange = sectionEnabled(period, sections, "shareChange") && settings.showShare ? shareChange : null;
-    chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange, eol));
+    chunks.push(projectTable(totals.projects, totals.totalMs, settings, projectShareChange));
     shown.push("projectTable");
     if (projectShareChange) shown.push("shareChange");
   }
   if (sectionEnabled(period, sections, "weekTable")) {
     const rows = weekRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) {
-      chunks.push(hoursTable("Week", rows, settings, { eol }));
+      chunks.push(hoursTable("Week", rows, settings));
       shown.push("weekTable");
     }
   }
   if (sectionEnabled(period, sections, "monthTable")) {
     const rows = monthRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) {
-      chunks.push(hoursTable("Month", rows, settings, { eol }));
+      chunks.push(hoursTable("Month", rows, settings));
       shown.push("monthTable");
     }
   }
   if (sectionEnabled(period, sections, "weekdayTable")) {
     const rows = weekdayRows(moment2, periodDays, totals.trackedByDay, showZeroRows);
     if (rows.length > 0) {
-      chunks.push(hoursTable("Weekday", rows, settings, { totalMs: totals.totalMs, eol }));
+      chunks.push(hoursTable("Weekday", rows, settings, { totalMs: totals.totalMs }));
       shown.push("weekdayTable");
     }
   }
-  return { body: chunks.join(`${eol}${eol}`), sections: shown };
+  return { body: chunks.join("\n\n"), sections: shown };
 }
-function hasRenderableActivity(period, periodDays, snapshot, settings) {
-  const totals = periodTotals(snapshot && snapshot.days || {}, periodDays);
-  if (totals.totalMs > 0) return true;
-  const activity = periodActivity(snapshot && snapshot.activity, periodDays);
-  if (!activity) return false;
-  const sections = settings.periods[period].sections;
-  return sectionEnabled(period, sections, "focusSessions") && activity.focusSessions > 0 || sectionEnabled(period, sections, "tasksDone") && activity.tasksDone > 0;
-}
-function renderBlock(recognition, snapshot, settings, context) {
-  const eol = context.eol || "\n";
-  const { body } = renderBlockBody(recognition, snapshot, settings, context);
-  return `${MARKERS.start}${eol}${body}${eol}${MARKERS.end}`;
-}
-function renderBlockBody(recognition, snapshot, settings, context) {
-  const { calendar, now } = context;
-  const eol = context.eol || "\n";
+function renderPeriod({ period, days: periodDays }, snapshot, settings, { calendar, now }) {
+  const { sections: switches } = settings.periods[period];
+  const anyOn = APPLICABLE_SECTIONS[period].some((section) => {
+    const base = SECTION_ADD_ONS[section];
+    return switches[section] && (!base || switches[base]);
+  });
+  if (!anyOn) return { nothing: "no-section-on" };
   const { moment: moment2, weekendDays } = calendar;
   const days = snapshot && snapshot.days || {};
-  const totals = periodTotals(days, recognition.days);
-  const windows = matchingWindows({
-    period: recognition.period,
-    periodDays: recognition.days,
+  const totals = periodTotals(days, periodDays);
+  const windows = matchingWindows({ period, periodDays, moment: moment2, now });
+  const { body, sections } = renderBody({
+    period,
+    totals,
+    activity: periodActivity(snapshot && snapshot.activity, periodDays),
+    change: periodChange({ period, days, windows, periodDays, moment: moment2, now }),
+    shareChange: periodShareChange({ days, totals, windows }),
+    weekendDays,
+    periodDays,
+    settings,
     moment: moment2,
     now
   });
-  const { body, sections } = renderBody({
-    period: recognition.period,
-    totals,
-    activity: periodActivity(snapshot && snapshot.activity, recognition.days),
-    change: periodChange({
-      period: recognition.period,
-      days,
-      windows,
-      periodDays: recognition.days,
-      moment: moment2,
-      now
-    }),
-    shareChange: periodShareChange({ days, totals, windows }),
-    weekendDays,
-    periodDays: recognition.days,
-    settings,
-    moment: moment2,
-    now,
-    eol
-  });
-  return { body, sections, parts: sectionParts(sections) };
+  const renderable = totals.totalMs > 0 ? sections.length > 0 : sections.includes("focusSessions") || sections.includes("tasksDone");
+  if (!renderable) return { nothing: "sections-empty" };
+  return {
+    nothing: null,
+    block: `${MARKERS.start}
+${body}
+${MARKERS.end}`,
+    body,
+    sections,
+    parts: sectionParts(sections)
+  };
 }
 
 // src/hours-block.ts
@@ -2081,7 +2067,7 @@ function insertBlock(content, block, insertion, eol) {
   if (endsWithLineTerminator(content)) return `${before}${block}${eol}`;
   return `${before}${block}`;
 }
-function place(current, { insertion, existing, render }) {
+function place(current, { insertion, existing, block: rendered }) {
   const parsed = parseMarkers(current, insertion);
   if (parsed.refused) {
     return { content: current, result: { status: "refused" } };
@@ -2090,7 +2076,7 @@ function place(current, { insertion, existing, render }) {
     return { content: current, result: { status: "kept" } };
   }
   const eol = detectEol(current);
-  const block = convertEol(render(eol), eol);
+  const block = convertEol(rendered, eol);
   const content = parsed.state === "complete" ? `${current.slice(0, parsed.spanStart)}${block}${current.slice(parsed.spanEnd)}` : insertBlock(current, block, insertion, eol);
   if (content === current) return { content, result: { status: "unchanged" } };
   return { content, result: { status: "written", markers: markerDetail(parsed) } };
@@ -2101,11 +2087,11 @@ function markerDetail({ state, refused, reason, line, starts, ambiguity, skipped
 function inspect(content, insertion) {
   return markerDetail(parseMarkers(content, insertion));
 }
-async function write(vault, path, { insertion, existing, render }) {
+async function write(vault, path, { insertion, existing, block }) {
   if (existing !== "replace" && existing !== "keep") {
     throw new Error(`the existing-block rule must be 'replace' or 'keep', not ${String(existing)}`);
   }
-  const options = { insertion, existing, render };
+  const options = { insertion, existing, block };
   const content = await vault.read(path);
   if (typeof content !== "string") return { status: "not-found" };
   const first = place(content, options);
@@ -2215,7 +2201,11 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
       outcome.notice = `${NOTICE_PREFIX}${missing.text}`;
       return outcome;
     }
-    if (!hasRenderableActivity(recognition.period, recognition.days, snapshot, settings)) {
+    const rendered = renderPeriod(recognition, snapshot, settings, {
+      calendar: calendarConfig,
+      now: calendarConfig.now()
+    });
+    if (rendered.nothing) {
       outcome.reason = "no-renderable-data";
       outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action2)}`;
       return outcome;
@@ -2223,11 +2213,7 @@ async function decorateNote(env, path, action2, { prepared = null, calendar = nu
     const result = await write(env.vault, path, {
       insertion: settings.insertion,
       existing: action2 === "create" ? "keep" : "replace",
-      render: (eol) => renderBlock(recognition, snapshot, settings, {
-        calendar: calendarConfig,
-        now: calendarConfig.now(),
-        eol
-      })
+      block: rendered.block
     });
     if (result.status === "not-found") {
       outcome.reason = "note-not-found";
@@ -2309,19 +2295,22 @@ function candidateDays(snapshot) {
   }
   return [...days].sort();
 }
-function eligibleDays(period, days, snapshot, settings) {
-  return days.filter((day) => hasRenderableActivity(period, [day], snapshot, settings));
-}
-function noteNames(calendar, period, days) {
-  const names = /* @__PURE__ */ new Map();
+function periodsToShow(calendar, period, days, snapshot, settings) {
+  const dates = /* @__PURE__ */ new Map();
   for (const day of days) {
     const date = calendar.moment(day, "YYYY-MM-DD", true);
     if (!date.isValid()) continue;
     const firstDay = formatDayKey(firstDayOf(period, date));
-    if (names.has(firstDay)) continue;
-    names.set(firstDay, periodNoteName(period, calendar.periods[period].format, date));
+    if (!dates.has(firstDay)) dates.set(firstDay, date);
   }
-  return names;
+  const now = calendar.now();
+  const shown = /* @__PURE__ */ new Map();
+  for (const [firstDay, date] of dates) {
+    const held = { period, days: periodDaysAt(period, date) };
+    const rendered = renderPeriod(held, snapshot, settings, { calendar, now });
+    if (!rendered.nothing) shown.set(firstDay, { date, block: rendered.block });
+  }
+  return shown;
 }
 async function readText(env, path) {
   try {
@@ -2373,24 +2362,24 @@ async function computePlan(env, prepared, calendar = null) {
     const { snapshot } = prepared;
     plan.snapshot = snapshotInfo(prepared);
     plan.trackedDays = trackedDays(snapshot).length;
+    const calendarConfig = calendar || readCalendarConfiguration(env);
     const settings = env.settings();
     const candidates = candidateDays(snapshot);
-    const eligibleByPeriod = new Map(
-      PERIODS.map((period) => [period, eligibleDays(period, candidates, snapshot, settings)])
+    const shownByPeriod = new Map(
+      PERIODS.map((period) => [period, periodsToShow(calendarConfig, period, candidates, snapshot, settings)])
     );
-    if (PERIODS.every((period) => eligibleByPeriod.get(period).length === 0)) {
+    if (PERIODS.every((period) => shownByPeriod.get(period).size === 0)) {
       plan.summary = selectionSummary(plan, defaultSelection(plan));
       plan.notice = `${NOTICE_PREFIX}${noRenderableActivityToBackfillText()}`;
       return plan;
     }
-    const calendarConfig = calendar || readCalendarConfiguration(env);
     const statusByPeriod = new Map(
       periodStatus(env, calendarConfig).map((entry) => [entry.period, entry])
     );
     const existingNotes = await findPeriodNotes(env, calendarConfig);
     for (const period of PERIODS) {
-      const days = eligibleByPeriod.get(period);
-      if (days.length === 0) continue;
+      const shown = shownByPeriod.get(period);
+      if (shown.size === 0) continue;
       const status = statusByPeriod.get(period);
       const usable = status.usable;
       const row = {
@@ -2410,14 +2399,15 @@ async function computePlan(env, prepared, calendar = null) {
         plan.rows.push(row);
         continue;
       }
-      for (const [firstDay, name] of noteNames(calendarConfig, period, days)) {
+      for (const [firstDay, { date, block }] of shown) {
+        const name = periodNoteName(period, calendarConfig.periods[period].format, date);
         const path = notePathOf(calendarConfig.periods[period].folder, name);
         const existing = existingNotes.filter((note2) => note2.period === period && note2.startDate === firstDay).map((note2) => note2.path);
         if (existing.length === 0) {
           const recognition = recognizeNote(env, path, calendarConfig);
           if (recognition.recognized && recognition.period !== period) continue;
         }
-        const note = await planNote(env, { name, path, existing }, settings.insertion);
+        const note = { ...await planNote(env, { name, path, existing }, settings.insertion), block };
         row[note.state] += 1;
         row.notes.push(note);
       }
@@ -2462,10 +2452,6 @@ async function ensureParentFolders(env, path) {
     await env.vault.createFolder(accumulated);
   }
 }
-function contentForCreate(recognition, snapshot, settings, context) {
-  return `${renderBlock(recognition, snapshot, settings, { ...context, eol: "\n" })}
-`;
-}
 async function executeBackfill(env, selection) {
   const result = {
     created: 0,
@@ -2493,10 +2479,7 @@ async function executeBackfill(env, selection) {
     }
     const plan = await computePlan(env, prepared, calendar);
     result.snapshot = snapshotInfo(prepared);
-    const { snapshot } = prepared;
-    const settings = env.settings();
-    const insertion = settings.insertion;
-    const now = calendar.now();
+    const { insertion } = env.settings();
     for (const row of plan.rows) {
       if (!row.usable || !selected.has(row.period)) continue;
       const periodResult = {
@@ -2521,17 +2504,14 @@ async function executeBackfill(env, selection) {
             continue;
           }
           if (note.state === "create") {
-            const content = contentForCreate(recognition, snapshot, settings, {
-              calendar,
-              now
-            });
             await ensureParentFolders(env, note.path);
             if (await env.vault.exists(note.path)) {
               periodResult.skipped += 1;
               result.skipped += 1;
               continue;
             }
-            await env.vault.write(note.path, content);
+            await env.vault.write(note.path, `${note.block}
+`);
             periodResult.created += 1;
             result.created += 1;
             continue;
@@ -2539,11 +2519,7 @@ async function executeBackfill(env, selection) {
           const writeResult = await write(env.vault, note.path, {
             insertion,
             existing: "keep",
-            render: (eol) => renderBlock(recognition, snapshot, settings, {
-              calendar,
-              now: calendar.now(),
-              eol
-            })
+            block: note.block
           });
           if (writeResult.status !== "written") {
             periodResult.skipped += 1;
@@ -3050,13 +3026,13 @@ function withStillOn(settings, period, section) {
 }
 function renderExample(calendar, settings, period) {
   const date = calendar.moment(EXAMPLE_REFERENCE_DATES[period], "YYYY-MM-DD", true);
-  const rendered = renderBlockBody(
+  const rendered = renderPeriod(
     { period, days: periodDaysAt(period, date) },
     exampleSnapshot(),
     settings,
     { calendar, now: calendar.moment(EXAMPLE_NOW, "YYYY-MM-DDTHH:mm:ss", true) }
   );
-  return { ...rendered, date };
+  return { rendered, date };
 }
 function titleAndPath(calendar, period, date) {
   const config = calendar.periods[period];
@@ -3066,20 +3042,20 @@ function titleAndPath(calendar, period, date) {
 }
 function previewOf(calendar, settings, period, view, snapshot) {
   const label = viewLabel(period, view);
+  const empty = { period, view, label, nothing: null, markdown: "", sections: [], parts: {} };
+  const shownAs = (rendered, date2) => {
+    const note = { ...empty, available: true, ...titleAndPath(calendar, period, date2) };
+    if (rendered.nothing) return { ...note, nothing: rendered.nothing };
+    return { ...note, markdown: rendered.body, sections: rendered.sections, parts: rendered.parts };
+  };
   if (view === "example") {
-    const { body: body2, sections: sections2, parts: parts2, date: date2 } = renderExample(calendar, settings, period);
-    return { period, view, label, available: true, ...titleAndPath(calendar, period, date2), markdown: body2, sections: sections2, parts: parts2 };
+    const { rendered, date: date2 } = renderExample(calendar, settings, period);
+    return shownAs(rendered, date2);
   }
-  if (!snapshot) {
-    return { period, view, label, available: false, title: "", path: "", markdown: "", sections: [], parts: {} };
-  }
+  if (!snapshot) return { ...empty, available: false, title: "", path: "" };
   const now = calendar.now();
   const date = view === "last" ? now.clone().subtract(1, UNIT_BY_PERIOD[period]) : now.clone();
-  const { body, sections, parts } = renderBlockBody({ period, days: periodDaysAt(period, date) }, snapshot, settings, {
-    calendar,
-    now
-  });
-  return { period, view, label, available: true, ...titleAndPath(calendar, period, date), markdown: body, sections, parts };
+  return shownAs(renderPeriod({ period, days: periodDaysAt(period, date) }, snapshot, settings, { calendar, now }), date);
 }
 async function notePreview(env, period, view, { stillOn = null } = {}) {
   if (!PERIODS.includes(period)) throw new Error(`unknown period ${period}`);
@@ -3122,8 +3098,8 @@ function sectionSamples(env, periods = []) {
   for (const period of order) {
     for (const section of applicableSections(period)) {
       if (samples[section]) continue;
-      const { body } = renderExample(calendar, sampleSettings(settings, period, section), period);
-      samples[section] = { period, text: sampleText(body) };
+      const { rendered } = renderExample(calendar, sampleSettings(settings, period, section), period);
+      samples[section] = { period, text: rendered.nothing ? "" : sampleText(rendered.body) };
     }
   }
   return samples;
@@ -3877,6 +3853,10 @@ var SLIDE_PX = 36;
 var GONE_MS = 900;
 var GONE_REDUCED_MS = 250;
 var SCROLL_MARGIN_PX = 28;
+var NOTHING_TEXT = {
+  "no-section-on": "Nothing is turned on, so this note gets no block.",
+  "sections-empty": "The sections turned on have nothing to show, so this note gets no block."
+};
 function createPreviewState() {
   return { period: null, view: "example" };
 }
@@ -4100,8 +4080,8 @@ var NotePreviewView = class {
     next.createDiv({ cls: "spt-preview-path", text: preview.path });
     next.createDiv({ cls: "spt-preview-title", text: preview.title });
     const block = next.createDiv({ cls: ["spt-preview-block", "markdown-rendered"] });
-    if (!stillOn && this.nothingOn(period)) {
-      block.createDiv({ cls: "spt-preview-empty", text: "Nothing is turned on, so this note gets no block." });
+    if (preview.nothing) {
+      block.createDiv({ cls: "spt-preview-empty", text: NOTHING_TEXT[preview.nothing] });
     } else {
       await this.renderMarkdown(preview.markdown, block);
     }
@@ -4126,11 +4106,6 @@ var NotePreviewView = class {
     if (previous && previous !== period) this.slideIn(next, PERIODS.indexOf(period) > PERIODS.indexOf(previous));
     this.onShow(period);
     return true;
-  }
-  /** Whether `period` has no section turned on at all. */
-  nothingOn(period) {
-    const sections = this.settings.periods[period].sections;
-    return !this.engine.applicableSections(period).some((section) => sections[section]);
   }
   /**
    * A segmented switch in `bar`: one button per `[key, label]`, the picked

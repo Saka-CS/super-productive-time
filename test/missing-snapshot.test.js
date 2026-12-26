@@ -178,7 +178,7 @@ for (const item of CASES) {
   });
 }
 
-test('a snapshot whose period is empty still says the period has no tracked hours', async () => {
+test('a snapshot whose period is empty still says the period has nothing to show', async () => {
   const { env } = envFor({ options: { backups: { 'backup.json': backup() } } });
 
   const outcome = await createEngine(env).refreshNote(WEEKLY);
@@ -186,7 +186,7 @@ test('a snapshot whose period is empty still says the period has no tracked hour
   assert.equal(outcome.reason, 'no-renderable-data');
   assert.equal(
     outcome.notice,
-    `${PREFIX}2026-W51 has no tracked hours or enabled details; left the note unchanged.`,
+    `${PREFIX}2026-W51 has nothing to show in the sections turned on; left the note unchanged.`,
   );
 });
 

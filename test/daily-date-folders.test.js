@@ -189,7 +189,7 @@ test('notices name a note by its path when its title is not a full date', async 
   );
   assert.match(
     await refreshed('YYYY/MM/DD', 'Daily/2025/03/04.md', snapshotOf({}, NOW)),
-    /: 2025\/03\/04 has no tracked hours/,
+    /: 2025\/03\/04 has nothing to show/,
   );
   assert.match(
     await refreshed('YYYY/MM/YYYY-MM-DD', 'Daily/2025/03/2025-03-04.md', daySnapshot),

@@ -174,7 +174,7 @@ for (const [label, settings, activity] of NOTHING_TO_SHOW) {
       assert.equal(outcome.changed, false);
       assert.equal(
         outcome.notice,
-        'Super Productive Time: 2026-W51 has no tracked hours or enabled details; left the note unchanged.',
+        'Super Productive Time: 2026-W51 has nothing to show in the sections turned on; left the note unchanged.',
       );
       assert.deepEqual(writes, []);
       assert.equal(readFile(NOTES.weekly), content);
@@ -216,7 +216,7 @@ test('creating a zero-hour note with nothing renderable adds nothing and warns',
   assert.equal(outcome.changed, false);
   assert.equal(
     outcome.notice,
-    'Super Productive Time: 2026-12-14 has no tracked hours or enabled details; nothing was added.',
+    'Super Productive Time: 2026-12-14 has nothing to show in the sections turned on; nothing was added.',
   );
   assert.deepEqual(writes, []);
   assert.equal(readFile(NOTES.daily), content);
@@ -268,7 +268,7 @@ test('a bulk refresh counts notes with nothing renderable as skipped, not failed
   assert.equal(
     outcome.notice,
     'Super Productive Time: refreshed 1 periodic note (snapshot 1 hour old); ' +
-      'skipped 2 notes with no tracked hours or enabled details.',
+      'skipped 2 notes with nothing to show in the sections turned on.',
   );
   const skipped = outcome.results.filter((result) => result.status === 'skipped');
   assert.deepEqual(skipped.map((result) => [result.path, result.reason, result.failed]), [
@@ -300,7 +300,7 @@ test('a bulk refresh keeps failure guidance for real failures alongside a skippe
   assert.equal(
     outcome.notice,
     'Super Productive Time: refreshed 0 periodic notes (snapshot 1 hour old); ' +
-      'skipped 1 note with no tracked hours or enabled details; ' +
+      'skipped 1 note with nothing to show in the sections turned on; ' +
       '1 note could not be refreshed: 2026-W51. Refresh those notes individually for details.',
   );
 });
@@ -311,6 +311,6 @@ test('desktop with no readable backup and no snapshot keeps its no-data Notice a
   const outcome = await createEngine(e).refreshNote(NOTES.daily);
 
   assert.equal(outcome.status, 'no-data');
-  assert.doesNotMatch(outcome.notice, /no tracked hours or enabled details/);
+  assert.doesNotMatch(outcome.notice, /nothing to show in the sections turned on/);
   assert.deepEqual(writes, []);
 });

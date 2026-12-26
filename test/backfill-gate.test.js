@@ -1,9 +1,8 @@
 'use strict';
 
-// Backfill's renderable-activity gate: a day is eligible for a period when it
-// has tracked hours, or when that period's focus-sessions or tasks-done
-// section is enabled and the day has a positive count. Only eligible days
-// become plan rows and notes. Driven only through the engine's public
+// Backfill's renderable-activity gate: a period is planned only when its note
+// would get an hours block, because a section turned on has tracked hours, or
+// a positive focus-session or tasks-done count, to show. Driven only through the engine's public
 // operations.
 
 const test = require('node:test');
@@ -179,9 +178,8 @@ test('activity with every detail section off is nothing to backfill', async () =
   assert.equal(plan.trackedDays, 0);
   assert.equal(
     plan.notice,
-    'Super Productive Time: there are no tracked hours or enabled activity to backfill. ' +
-      'Track time in Super Productivity, or turn on Focus or Tasks done for a period ' +
-        'that has them, then try again.',
+    'Super Productive Time: there is nothing to backfill in the sections turned on. ' +
+      'Track time in Super Productivity, or turn on more sections, then try again.',
   );
   assert.deepEqual(writes, []);
 });

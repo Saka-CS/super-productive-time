@@ -16,7 +16,7 @@ import {
 import type { EngineEnv } from './env.ts';
 import { prepareSnapshot, snapshotInfo, formatAge } from './snapshot.ts';
 import type { MissingSnapshotReason, PreparedSnapshot, SnapshotInfo } from './snapshot.ts';
-import { renderBlock, hasRenderableActivity } from './render.ts';
+import { renderPeriod } from './render.ts';
 import * as hoursBlock from './hours-block.ts';
 import type { MarkerReason, NoteMarkers, SkippedRegion } from './hours-block.ts';
 import type { Period } from './settings.ts';
@@ -196,10 +196,12 @@ export async function decorateNote(
       return outcome;
     }
 
-    // Nothing renderable (no tracked hours and no section turned on with a
-    // positive count): write nothing, not even an old
-    // `No tracked time.` replacement, and say why.
-    if (!hasRenderableActivity(recognition.period, recognition.days, snapshot, settings)) {
+    // Nothing to show: write nothing, leave any block already there, and say so.
+    const rendered = renderPeriod(recognition, snapshot, settings, {
+      calendar: calendarConfig,
+      now: calendarConfig.now(),
+    });
+    if (rendered.nothing) {
       outcome.reason = 'no-renderable-data';
       outcome.notice = `${NOTICE_PREFIX}${noRenderableActivityText(recognition.key, action)}`;
       return outcome;
@@ -210,12 +212,7 @@ export async function decorateNote(
     const result = await hoursBlock.write(env.vault, path, {
       insertion: settings.insertion,
       existing: action === 'create' ? 'keep' : 'replace',
-      render: (eol) =>
-        renderBlock(recognition, snapshot, settings, {
-          calendar: calendarConfig,
-          now: calendarConfig.now(),
-          eol,
-        }),
+      block: rendered.block,
     });
 
     if (result.status === 'not-found') {

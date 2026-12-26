@@ -2306,12 +2306,11 @@ async function scenarioL(runRoot) {
     );
     notices.clearNotices();
     await notices.command('backfill').callback();
-    await waitFor(() => notices.notes().length > 0, 'the no-tracked-hours Notice');
+    await waitFor(() => notices.notes().length > 0, 'the nothing-to-backfill Notice');
     assert.equal(
       notices.lastNotice(),
-      'Super Productive Time: there are no tracked hours or enabled activity to backfill. ' +
-        'Track time in Super Productivity, or turn on Focus or Tasks done for a period ' +
-        'that has them, then try again.',
+      'Super Productive Time: there is nothing to backfill in the sections turned on. ' +
+        'Track time in Super Productivity, or turn on more sections, then try again.',
     );
   });
 
@@ -2487,7 +2486,7 @@ async function scenarioM(runRoot) {
     assert.equal(note.text, note.preDecoration, 'the note must stay byte-identical');
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: 2026-12-10 has no tracked hours or enabled details; nothing was added.',
+      'Super Productive Time: 2026-12-10 has nothing to show in the sections turned on; nothing was added.',
     );
   });
 
@@ -2498,7 +2497,7 @@ async function scenarioM(runRoot) {
     assert.equal(ctx.read(oldBlockDay), oldNoTrackedTimeNote('2026-12-09'));
     assert.equal(
       ctx.lastNotice(),
-      'Super Productive Time: 2026-12-09 has no tracked hours or enabled details; left the note unchanged.',
+      'Super Productive Time: 2026-12-09 has nothing to show in the sections turned on; left the note unchanged.',
     );
   });
 
@@ -2512,7 +2511,7 @@ async function scenarioM(runRoot) {
     assert.equal(
       ctx.lastNotice(),
       'Super Productive Time: refreshed 10 periodic notes (snapshot just now); ' +
-        'skipped 2 notes with no tracked hours or enabled details.',
+        'skipped 2 notes with nothing to show in the sections turned on.',
     );
     assert.equal(treeHash(ctx.vaultRoot, Object.values(FOLDER)), before, 'every note was already current');
     assert.equal(ctx.read(emptyDay), emptyText);
@@ -2594,7 +2593,7 @@ async function scenarioM(runRoot) {
     assert.equal(note.text, note.preDecoration);
     assert.equal(
       phone.lastNotice(),
-      'Super Productive Time: 2026-12-12 has no tracked hours or enabled details; nothing was added.',
+      'Super Productive Time: 2026-12-12 has nothing to show in the sections turned on; nothing was added.',
     );
     assert.equal(phone.harness.fsOpens.includes('fs'), false, 'the phone never opens the filesystem');
   });
@@ -3027,6 +3026,7 @@ function previewCard(tab) {
   return {
     periods: options('spt-preview-periods'),
     views: options('spt-preview-views'),
+    why: settingsText(one('spt-preview-why')).join(''),
     path: page ? page.findAll((el) => el.hasClass('spt-preview-path'))[0].text : null,
     title: page ? page.findAll((el) => el.hasClass('spt-preview-title'))[0].text : null,
     block: page ? settingsText(page.findAll((el) => el.hasClass('spt-preview-block'))[0]).join('\n') : null,
@@ -3101,6 +3101,33 @@ async function scenarioS(runRoot) {
     await openSettings(tab, 'notes');
     const shown = await previewShows(tab, (card) => card.title === '2025-06-18', 'the daily note');
     assert.equal(shown.block, 'Nothing is turned on, so this note gets no block.');
+    Object.assign(settings.periods.daily.sections, before);
+  });
+
+  await check('a view with nothing to show says so, and ticking a section there switches to Example', async () => {
+    const before = { ...settings.periods.daily.sections };
+    for (const name of Object.keys(before)) settings.periods.daily.sections[name] = name === 'focusSessions';
+    await openSettings(tab, 'notes');
+    let shown = await previewShows(tab, (card) => card.views.length === 3, 'three views');
+    await shown.views.find((option) => option.key === 'soFar').el.dispatch('click');
+    shown = await previewShows(tab, (card) => card.title === '2026-12-14', 'today');
+    assert.equal(shown.block, 'The sections turned on have nothing to show, so this note gets no block.');
+    assert.equal(shown.views.length, 3, 'the empty view stays in the data switch');
+
+    await setGridBox(tab, 'daily', 'tasksDone', true);
+    shown = await previewShows(tab, (card) => card.title === '2025-06-18', 'the Example fallback');
+    assert.equal(shown.views.find((option) => option.pressed).key, 'example');
+    assert.match(shown.block, /Tasks done/);
+
+    for (const name of Object.keys(before)) settings.periods.daily.sections[name] = name === 'focusSessions';
+    await openSettings(tab, 'notes');
+    shown = await previewShows(tab, (card) => card.views.length === 3, 'three views');
+    await shown.views.find((option) => option.key === 'soFar').el.dispatch('click');
+    await previewShows(tab, (card) => card.title === '2026-12-14', 'today');
+    await setGridBox(tab, 'daily', 'focusSessions', false);
+    shown = await previewShows(tab, (card) => /^Nothing is turned on/.test(card.block), 'the cleared section gone');
+    assert.equal(shown.views.find((option) => option.pressed).key, 'example');
+    assert.equal(shown.why, 'Today has no Focus to show, so the preview switched to Example to show it being removed.');
     Object.assign(settings.periods.daily.sections, before);
   });
 
